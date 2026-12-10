@@ -14,6 +14,8 @@ function serverKey() {
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
 // Haiku: the low-cost model. It only runs when the free answer search below finds nothing.
 const MODEL = 'claude-haiku-5-5'
+// The current chat bubble version (see VERSION in widget/support-ai.js). Older cached copies update themselves.
+const WIDGET_VERSION = 3
 const MAX_TEXT = 2000
 const MAX_KNOWLEDGE_CHARS = 400_000
 
@@ -281,7 +283,7 @@ async function handle(body: any) {
   // Chat bubble (public)
   if (a === 'widget.config') {
     const b = await botByKey(body.key)
-    return { bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, business_name: b.business_name }
+    return { bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, business_name: b.business_name, widget_version: WIDGET_VERSION }
   }
   if (a === 'widget.send') {
     const b = await botByKey(body.key)
