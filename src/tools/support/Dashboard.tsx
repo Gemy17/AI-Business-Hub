@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { AlertTriangle, BookOpen, Code2, MessageSquareText, Sparkles } from 'lucide-react'
 import { ToolWidgetCard } from '@/components/ToolWidget'
-import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { useStats, useSupport } from './api'
 import { TryChat } from './TryChat'
@@ -20,10 +19,9 @@ export function SupportDashboard() {
         <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-3 rounded-2xl border border-accent/30 bg-accent/[0.06] px-5 py-4">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
           <div className="flex-1 text-[14.5px]">
-            <p className="font-semibold">Basic mode: the AI brain isn’t connected yet</p>
-            <p className="mt-0.5 text-muted">Right now it only answers questions that match your saved FAQs and sends everything else to your team.{bot.auto_answer ? ' “AI answers new questions” is switched on but can’t work until the AI is connected.' : ''} Connect the AI to let it answer anything your knowledge covers.</p>
+            <p className="font-semibold">The AI isn’t switched on yet</p>
+            <p className="mt-0.5 text-muted">For now it answers questions that match your saved answers and sends the rest to your team. There’s nothing for you to set up.</p>
           </div>
-          <Button size="sm" variant="accent" onClick={() => nav('/tools/support/install#ai')}>Connect AI</Button>
         </motion.div>
       )}
 
