@@ -70,9 +70,9 @@
     '.brand{text-align:center;font-size:11px;color:#a3a3a0;padding:0 0 8px;background:#fff}' +
     '@media (max-width:480px){.panel{position:fixed;inset:0;width:auto;max-width:none;height:auto;max-height:none;border-radius:0;bottom:0}}' +
     '</style>' +
-    '<div class="panel" part="panel"><div class="head"><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Usually replies straight away</div></div><button class="x" aria-label="Close">×</button></div>' +
+    '<div class="panel" part="panel"><div class="head"><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Usually replies straight away</div></div><button class="x" aria-label="Close">\u00d7</button></div>' +
     '<div class="body"></div>' +
-    '<div class="foot"><textarea rows="1" placeholder="Type your question…"></textarea><button class="send" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>' +
+    '<div class="foot"><textarea rows="1" placeholder="Type your question\u2026"></textarea><button class="send" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>' +
     '<div class="brand">Powered by AI Business Hub</div></div>' +
     '<button class="btn" aria-label="Open chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="dot"></span></button>'
   var $ = function (s) { return root.querySelector(s) }
@@ -144,7 +144,7 @@
       convId = r.conversation_id; store.set('conv', convId)
       show(r.messages); setStatus(r.status)
     }).catch(function (e) {
-      typing(false); note(e.message || 'Couldn’t send. Please try again.')
+      typing(false); note(e.message || 'Couldn\u2019t send. Please try again.')
     }).then(function () { sending = false; sendBtn.disabled = false; input.focus() })
   }
   function open() {

@@ -39,7 +39,7 @@ function EmbedCard({ bot }: { bot: Bot }) {
       <p className="mt-1 text-[14.5px] text-muted">Paste this one line into your site, just before <code className="rounded bg-subtle px-1 py-0.5 text-[13px]">&lt;/body&gt;</code>. The chat bubble appears in the bottom-right corner for every visitor, signed in or not. Everything stays connected to this hub.</p>
       <div className="relative mt-4 overflow-hidden rounded-xl bg-ink text-bg">
         <pre className="overflow-x-auto whitespace-pre-wrap break-all p-4 pr-28 font-mono text-[13px] leading-relaxed">{code}</pre>
-        <Button size="sm" variant="accent" className="absolute right-3 top-3" onClick={copy}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Copied' : 'Copy'}</Button>
+        <div className="absolute right-3 top-3"><Button size="sm" variant="accent" onClick={copy}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Copied' : 'Copy'}</Button></div>
       </div>
       <div className="mt-5 grid grid-cols-2 gap-3 text-[13.5px]">
         {[
