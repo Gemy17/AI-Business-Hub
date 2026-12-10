@@ -9,9 +9,9 @@ import { persist } from 'zustand/middleware'
  * business's bot, and small hooks the screens use.
  */
 
-export const API_URL: string = import.meta.env.VITE_SUPPORT_API || 'https://SUPABASE_PROJECT.supabase.co/functions/v1/support'
+export const API_URL: string = import.meta.env.VITE_SUPPORT_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
 export const WIDGET_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/support-ai.js'
-export const backendReady = !API_URL.includes('SUPABASE_PROJECT')
+export const backendReady = !!API_URL
 
 export interface Bot {
   id: string

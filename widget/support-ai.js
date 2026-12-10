@@ -6,7 +6,7 @@
 (function () {
   if (window.__supportAI) return
   window.__supportAI = true
-  var DEFAULT_API = 'https://SUPABASE_PROJECT.supabase.co/functions/v1/support'
+  var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
   var script = document.currentScript || document.querySelector('script[data-bot]')
   if (!script) return
   var KEY = script.getAttribute('data-bot')
