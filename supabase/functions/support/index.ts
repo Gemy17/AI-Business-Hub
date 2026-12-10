@@ -80,7 +80,7 @@ async function loadKnowledge(botId: string) {
 }
 const topicList = (bot: Bot) => (bot.human_topics ?? '').split('\n').map((t) => t.trim()).filter(Boolean)
 
-function systemPrompt(bot: Bot) {
+function systemPrompt(bot: Bot, sites: string[] = []) {
   const topics = topicList(bot)
   const name = bot.business_name || 'this business'
   return `You are ${bot.bot_name}, the support assistant in the chat bubble on ${name}'s website and app. You answer visitors' questions about ${name} using ONLY the knowledge provided below (the business's own website, documents and saved answers).
@@ -93,8 +93,8 @@ How to answer:
 - If someone describes an emergency or immediate danger, tell them to call 000 first, and hand off.
 ${bot.auto_answer
     ? `- If the knowledge states the answer, answer it (found_in "stated").
-- If the knowledge doesn't state it directly but you can fully work out a correct answer by putting together facts that ARE in the knowledge, answer it (found_in "worked_out"). Only do this when you're confident; it will be checked later.
-- If the knowledge doesn't contain what's needed, say so by handing off. Don't fill gaps with general knowledge.`
+- If the knowledge doesn't state it directly, try hard to find it: put together facts that ARE in the knowledge${sites.length ? `, and use the web_fetch tool to read pages of the business's own website (${sites.join(', ')}) when that could help` : ''}. If you find a correct answer this way, answer it (found_in "worked_out"). It will be checked later.
+- Only if you still can't find what's needed, hand off. Don't fill gaps with general knowledge or guesses.`
     : `- Only answer when the knowledge clearly states the answer (found_in "stated"). Otherwise hand off.`}
 - Hand off (action "handoff") when: the knowledge can't answer it, the visitor asks for a person, or it's about a complaint or dispute.
 ${topics.length ? `- ALWAYS hand off, even if you know the answer, when the question is about any of these topics:\n${topics.map((t) => `  * ${t}`).join('\n')}` : ''}
@@ -122,10 +122,24 @@ const replySchema = {
 
 type Reply = { text: string; handoff: boolean; reason?: string; learned?: { question: string } }
 
-async function askClaude(bot: Bot, history: { role: string; content: string }[]): Promise<Reply> {
+// The business's own websites: where the chat bubble is installed, and websites added as knowledge.
+async function businessSites(bot: Bot, pageUrl?: string | null) {
+  const hosts = new Set<string>()
+  const add = (u?: string | null) => {
+    try { const h = new URL(String(u)).hostname.replace(/^www\./, ''); if (h && h.includes('.') && !/^(localhost|127\.|192\.168\.)/.test(h)) hosts.add(h) } catch { /* not a URL */ }
+  }
+  add(pageUrl)
+  const { data } = await db.from('knowledge').select('source').eq('bot_id', bot.id).eq('kind', 'website')
+  for (const k of data ?? []) add(k.source && !/^https?:/.test(k.source) ? 'https://' + k.source : k.source)
+  if (/junior\s*jobs/i.test(bot.business_name)) hosts.add('juniorjobs.au')
+  return [...hosts].slice(0, 5)
+}
+
+async function askClaude(bot: Bot, history: { role: string; content: string }[], pageUrl?: string | null): Promise<Reply> {
   const apiKey = aiKey(bot)
   if (!apiKey) return answerWithoutAI(bot, history)
   const knowledge = await loadKnowledge(bot.id)
+  const sites = bot.auto_answer ? await businessSites(bot, pageUrl) : []
   // Visitor and team messages become a simple user/assistant conversation.
   const msgs: { role: 'user' | 'assistant'; content: string }[] = []
   for (const m of history) {
@@ -140,23 +154,35 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[])
   if (!msgs.length) return { text: bot.greeting, handoff: false }
 
   const client = new Anthropic({ apiKey })
-  const res: any = await client.beta.messages.create({
-    model: MODEL,
-    max_tokens: 2000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: replySchema } },
-    system: [
-      { type: 'text', text: `<knowledge>${knowledge || '\n(No knowledge has been added yet.)\n'}</knowledge>`, cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: systemPrompt(bot) },
-    ],
-    messages: msgs,
-  } as any)
+  const convo: any[] = [...msgs]
+  let res: any
+  let container: string | undefined
+  // The AI may read the business's own website pages; the server pauses long searches, so resume a few times.
+  for (let i = 0; i < 4; i++) {
+    res = await client.beta.messages.create({
+      model: MODEL,
+      max_tokens: 4000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: replySchema } },
+      system: [
+        { type: 'text', text: `<knowledge>${knowledge || '\n(No knowledge has been added yet.)\n'}</knowledge>`, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: systemPrompt(bot, sites) },
+      ],
+      ...(sites.length ? { tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', allowed_domains: sites, max_uses: 4 }] } : {}),
+      ...(container ? { container } : {}),
+      messages: convo,
+    } as any)
+    if (res.container?.id) container = res.container.id
+    if (res.stop_reason !== 'pause_turn') break
+    convo.push({ role: 'assistant', content: res.content })
+  }
 
   if (res.stop_reason === 'refusal') return { text: HANDOFF_TEXT, handoff: true, reason: 'The AI could not answer this one.' }
-  const raw = (res.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('').trim()
+  const texts = (res.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text)
   let out: any
-  try { out = JSON.parse(raw) } catch { return { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
+  try { out = JSON.parse(texts.join('').trim()) } catch { try { out = JSON.parse(String(texts[texts.length - 1] ?? '').trim()) } catch { /* below */ } }
+  if (!out) return { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' }
   const reply = clean(out.reply, 4000)
   if (out.action !== 'answer' || !reply) return { text: HANDOFF_TEXT, handoff: true, reason: clean(out.reason, 300) || 'Needs a person' }
   if (out.found_in === 'worked_out') {
@@ -242,7 +268,7 @@ async function handle(body: any) {
     let conv: any
     if (body.conversation_id) conv = await conversationFor(b, body.conversation_id, visitor)
     else {
-      const { data, error } = await db.from('conversations').insert({ bot_id: b.id, visitor_id: visitor, page_url: clean(body.page_url, 500) || null }).select().single()
+      const { data, error } = await db.from('conversations').insert({ bot_id: b.id, visitor_id: visitor, visitor_name: clean(body.visitor_name, 120) || null, page_url: clean(body.page_url, 500) || null }).select().single()
       if (error) throw error
       conv = data
       await addMessage(conv.id, 'ai', b.greeting)
@@ -252,11 +278,16 @@ async function handle(body: any) {
     const after = Number(body.after_id ?? 0)
     await addMessage(conv.id, 'visitor', text)
     const now = new Date().toISOString()
-    if (conv.status === 'ai' || conv.status === 'closed') {
+    // The AI always tries first. Only while a team member is actively chatting (status "human") does it stay quiet.
+    if (conv.status !== 'human') {
       const { data: hist } = await db.from('messages').select('role, content').eq('conversation_id', conv.id).order('id', { ascending: false }).limit(30)
       let reply: Reply
-      try { reply = await askClaude(b, (hist ?? []).reverse()) } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
-      if (reply.handoff) {
+      try { reply = await askClaude(b, (hist ?? []).reverse(), conv.page_url) } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
+      if (reply.handoff && conv.status === 'waiting') {
+        await addMessage(conv.id, 'ai', 'I couldn’t find that one either, so I’ve added it to your message for the team. They’ll reply right here.')
+        await addMessage(conv.id, 'system', `Also asked: ${reply.reason ?? text.slice(0, 200)}`)
+        await db.from('conversations').update({ last_message_at: now, seen_by_owner: false }).eq('id', conv.id)
+      } else if (reply.handoff) {
         await handOff(conv, reply.reason ?? 'needs a person', reply.text)
       } else {
         let answerId: string | null = null
@@ -265,7 +296,7 @@ async function handle(body: any) {
           answerId = saved?.id ?? null
         }
         await addMessage(conv.id, 'ai', reply.text, answerId)
-        await db.from('conversations').update({ status: 'ai', ai_answers: (conv.ai_answers ?? 0) + 1, last_message_at: now }).eq('id', conv.id)
+        await db.from('conversations').update({ status: conv.status === 'waiting' ? 'waiting' : 'ai', ai_answers: (conv.ai_answers ?? 0) + 1, last_message_at: now }).eq('id', conv.id)
       }
     } else {
       await db.from('conversations').update({ last_message_at: now, seen_by_owner: false }).eq('id', conv.id)

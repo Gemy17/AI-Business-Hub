@@ -2,6 +2,8 @@
  * Add to any website or web app with one tag:
  *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/support-ai.js" data-bot="YOUR_BOT_KEY" async></script>
  * Optional: data-api="https://<project>.supabase.co/functions/v1/support", data-position="left".
+ * Sites with logins: add data-user="THE_USER_ID" (and data-user-name="Sam"), or call
+ *   window.SupportAI.identify('THE_USER_ID', 'Sam') after sign-in, so each user has their own private chat.
  */
 (function () {
   if (window.__supportAI) return
@@ -18,8 +20,15 @@
     get: function (k) { try { return localStorage.getItem('supportai:' + KEY + ':' + k) } catch (e) { return null } },
     set: function (k, v) { try { v == null ? localStorage.removeItem('supportai:' + KEY + ':' + k) : localStorage.setItem('supportai:' + KEY + ':' + k, v) } catch (e) {} },
   }
-  var visitor = store.get('visitor')
-  if (!visitor) { visitor = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('visitor', visitor) }
+  // Each person gets their own private chat: signed-in users by their user id, everyone else by a random id kept in this browser.
+  var anon = store.get('visitor')
+  if (!anon) { anon = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('visitor', anon) }
+  var userId = script.getAttribute('data-user') || ''
+  var userName = script.getAttribute('data-user-name') || ''
+  var visitor = userId ? 'u_' + String(userId).slice(0, 90) : anon
+  var EXPIRE_MS = 30 * 60 * 1000 // a chat disappears after 30 minutes with no messages
+  function touch() { store.set('seen:' + visitor, String(Date.now())) }
+  function expired() { var t = Number(store.get('seen:' + visitor) || 0); return !t || Date.now() - t > EXPIRE_MS }
   // Every time the bubble is opened a fresh, private chat starts. Old chats stay with the business's team, not on screen.
   var convId = null
   var lastId = 0
@@ -31,7 +40,7 @@
   var contactDone = false
 
   function call(action, data) {
-    var body = Object.assign({ action: action, key: KEY, visitor_id: visitor }, data || {})
+    var body = Object.assign({ action: action, key: KEY, visitor_id: visitor, visitor_name: userName || undefined }, data || {})
     return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
       return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Error'); return j })
     })
@@ -48,16 +57,18 @@
     '.dot{position:absolute;top:2px;' + (LEFT ? 'left' : 'right') + ':2px;width:14px;height:14px;border-radius:50%;background:#e11d48;border:2px solid #fff;display:none}' +
     '.panel{position:absolute;bottom:76px;' + (LEFT ? 'left' : 'right') + ':0;width:370px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 120px);background:#fff;color:#111;border-radius:18px;box-shadow:0 18px 60px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden;opacity:0;transform:translateY(12px) scale(.98);pointer-events:none;transition:opacity .2s,transform .2s}' +
     '.panel.open{opacity:1;transform:none;pointer-events:auto}' +
-    '.head{background:var(--a);color:#fff;padding:16px 18px;display:flex;align-items:center;gap:12px}' +
+    '.head{background:var(--a);color:#fff;padding:12px 14px 12px 12px;display:flex;align-items:center;gap:10px}' +
+    '.new{display:flex;align-items:center;gap:5px;background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:999px;padding:6px 10px 6px 8px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}.new:hover{background:rgba(255,255,255,.3)}' +
+    '.typing .t{font-size:13px;color:#555;margin-right:6px}' +
     '.av{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.22);display:grid;place-items:center;font-weight:700}' +
-    '.ht{flex:1;min-width:0}.hn{font-weight:650;font-size:15px}.hs{font-size:12.5px;opacity:.85;margin-top:1px}' +
+    '.ht{flex:1;min-width:0}.hn{font-weight:650;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hs{font-size:12.5px;opacity:.85;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.x{background:none;border:0;color:#fff;cursor:pointer;opacity:.85;font-size:22px;line-height:1;padding:4px}' +
     '.body{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px;background:#f7f7f6}' +
     '.m{max-width:85%;padding:10px 13px;border-radius:16px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}' +
     '.m.v{align-self:flex-end;background:var(--a);color:#fff;border-bottom-right-radius:5px}' +
     '.m.ai,.m.team{align-self:flex-start;background:#fff;border:1px solid #e8e8e6;border-bottom-left-radius:5px}' +
     '.who{font-size:11px;color:#6b6b68;margin:4px 4px -4px;align-self:flex-start}' +
-    '.typing{align-self:flex-start;background:#fff;border:1px solid #e8e8e6;border-radius:16px;padding:12px 14px;display:flex;gap:4px}' +
+    '.typing{align-self:flex-start;background:#fff;border:1px solid #e8e8e6;border-radius:16px;padding:10px 14px;display:flex;align-items:center;gap:4px}' +
     '.typing i{width:6px;height:6px;border-radius:50%;background:#a3a3a0;animation:b 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}' +
     '@keyframes b{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-4px);opacity:1}}' +
     '.note{align-self:center;font-size:12px;color:#6b6b68;background:#efefed;border-radius:999px;padding:5px 11px;text-align:center}' +
@@ -74,7 +85,7 @@
     '.brand{text-align:center;font-size:11px;color:#a3a3a0;padding:0 0 8px;background:#fff}' +
     '@media (max-width:480px){.panel{position:fixed;inset:0;width:auto;max-width:none;height:auto;max-height:none;border-radius:0;bottom:0}}' +
     '</style>' +
-    '<div class="panel" part="panel"><div class="head"><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Usually replies straight away</div></div><button class="x" aria-label="Close">\u00d7</button></div>' +
+    '<div class="panel" part="panel"><div class="head"><button class="new" title="Start a new chat"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New chat</button><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Usually replies straight away</div></div><button class="x" aria-label="Close">\u00d7</button></div>' +
     '<div class="body"></div>' +
     '<button class="human">Talk to a person</button>' +
     '<div class="foot"><textarea rows="1" placeholder="Type your question\u2026"></textarea><button class="send" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>' +
@@ -100,7 +111,7 @@
   function note(text) { var n = document.createElement('div'); n.className = 'note'; n.textContent = text; body.appendChild(n); scroll() }
   var typingEl = null
   function typing(on) {
-    if (on && !typingEl) { typingEl = document.createElement('div'); typingEl.className = 'typing'; typingEl.innerHTML = '<i></i><i></i><i></i>'; body.appendChild(typingEl); scroll() }
+    if (on && !typingEl) { typingEl = document.createElement('div'); typingEl.className = 'typing'; typingEl.innerHTML = '<span class="t">One sec, working on that</span><i></i><i></i><i></i>'; body.appendChild(typingEl); scroll() }
     if (!on && typingEl) { typingEl.remove(); typingEl = null }
   }
   function show(list) {
@@ -170,15 +181,17 @@
     sending = true; sendBtn.disabled = true
     input.value = ''; input.style.height = ''
     var tmp = document.createElement('div'); tmp.className = 'm v'; tmp.textContent = text; body.appendChild(tmp); scroll()
-    if (status === 'ai') typing(true)
+    if (status !== 'human') typing(true)
+    touch()
     call('widget.send', { conversation_id: convId, text: text, page_url: location.href, after_id: lastId }).then(function (r) {
       typing(false); tmp.remove()
       if (!convId) { body.innerHTML = '' }
-      convId = r.conversation_id
+      convId = r.conversation_id; store.set('conv:' + visitor, convId); touch()
       show(r.messages); setStatus(r.status)
       var last = r.messages[r.messages.length - 1]
       if (wantPerson === true && r.status === 'ai') { sending = false; talkToPerson(); return }
       if (r.status === 'ai' && last && last.role === 'ai') askRating()
+      if (r.status !== 'human') typing(false)
     }).catch(function (e) {
       typing(false); note(e.message || 'Couldn\u2019t send. Please try again.')
     }).then(function () { sending = false; sendBtn.disabled = false; input.focus() })
@@ -186,12 +199,13 @@
   function newChat() {
     stopPoll(); hideRate(); typing(false)
     convId = null; lastId = 0; shown = {}; contactDone = false
+    store.set('conv:' + visitor, null); store.set('seen:' + visitor, null)
     body.innerHTML = ''
     setStatus('ai')
     bubble('ai', cfg.greeting)
   }
   function open() {
-    if (!sending) newChat()
+    if (!sending && convId && expired()) newChat()
     panel.classList.add('open'); dot.style.display = 'none'
     setTimeout(function () { input.focus() }, 150)
   }
@@ -204,8 +218,33 @@
 
   applyCfg()
   ;(document.body || document.documentElement).appendChild(host)
+  // Pick up this person's chat if it's still recent, otherwise start fresh.
+  function restore() {
+    stopPoll(); hideRate(); typing(false)
+    var saved = store.get('conv:' + visitor)
+    if (!saved || expired()) { newChat(); return }
+    convId = saved; lastId = 0; shown = {}; body.innerHTML = ''
+    call('widget.poll', { conversation_id: convId, after_id: 0 }).then(function (r) {
+      show(r.messages); setStatus(r.status)
+      var last = r.messages[r.messages.length - 1]
+      if (r.status === 'ai' && !r.rating && r.messages.length > 1 && last && last.role === 'ai') askRating()
+    }).catch(function () { newChat() })
+  }
+  $('.new').onclick = function () { if (!sending) { newChat(); input.focus() } }
+  setInterval(function () { if (convId && !sending && expired()) newChat() }, 60000)
+  window.SupportAI = {
+    // Call after your user signs in (or with no id after they sign out) so each user sees only their own chat.
+    identify: function (id, name) {
+      var next = id ? 'u_' + String(id).slice(0, 90) : anon
+      userName = name || ''
+      if (next === visitor) return
+      visitor = next; restore()
+    },
+    open: function () { open() },
+  }
   call('widget.config').then(function (c) {
     cfg = c; applyCfg()
     store.set('conv', null); store.set('contact', null)
+    restore()
   }).catch(function () { host.remove() })
 })()
