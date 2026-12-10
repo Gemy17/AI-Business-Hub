@@ -8,6 +8,9 @@
 (function () {
   if (window.__supportAI) return
   window.__supportAI = true
+  // Browsers keep a copy of this file for days. The server says which version is current, and an
+  // older copy swaps itself for the new one straight away. Bump this together with WIDGET_VERSION in the server.
+  var VERSION = 3
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
   var script = document.currentScript || document.querySelector('script[data-bot]')
   if (!script) return
@@ -242,7 +245,17 @@
     },
     open: function () { open() },
   }
+  function upgrade(v) {
+    if (!script.src || script.src.indexOf('v=' + v) !== -1) return false
+    var s2 = document.createElement('script')
+    Array.prototype.forEach.call(script.attributes, function (a) { if (a.name !== 'src') s2.setAttribute(a.name, a.value) })
+    s2.src = script.src.split('?')[0] + '?v=' + v
+    stopPoll(); host.remove(); window.__supportAI = false
+    document.head.appendChild(s2)
+    return true
+  }
   call('widget.config').then(function (c) {
+    if (c.widget_version > VERSION && upgrade(c.widget_version)) return
     cfg = c; applyCfg()
     store.set('conv', null); store.set('contact', null)
     restore()
