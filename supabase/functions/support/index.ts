@@ -107,7 +107,8 @@ Reply as JSON:
 - reply: your message to the visitor (leave empty when handing off).
 - found_in: "stated" or "worked_out" (use "stated" when handing off).
 - question: the visitor's question in one short, general line, e.g. "Can I do jobs on weekends?".
-- reason: when handing off, one short line for the team saying what the visitor needs; otherwise empty.`
+- reason: when handing off, one short line for the team saying what the visitor needs; otherwise empty.
+- flag: if the visitor is rude or abusive, or asks for help with something harmful, illegal or against the rules (stealing, scams, hacking, getting other people's private details, hurting or abusing someone, cheating the platform), write one short line saying what they did, and politely refuse in reply (action "answer"). Otherwise empty.`
 }
 
 const replySchema = {
@@ -118,12 +119,13 @@ const replySchema = {
     found_in: { type: 'string', enum: ['stated', 'worked_out'] },
     question: { type: 'string' },
     reason: { type: 'string' },
+    flag: { type: 'string' },
   },
-  required: ['action', 'reply', 'found_in', 'question', 'reason'],
+  required: ['action', 'reply', 'found_in', 'question', 'reason', 'flag'],
   additionalProperties: false,
 }
 
-type Reply = { text: string; handoff: boolean; reason?: string; learned?: { question: string }; answerId?: string; free?: boolean }
+type Reply = { text: string; handoff: boolean; reason?: string; learned?: { question: string }; answerId?: string; free?: boolean; flag?: string }
 
 // The business's own websites: where the chat bubble is installed, and websites added as knowledge.
 async function businessSites(bot: Bot, pageUrl?: string | null) {
@@ -189,6 +191,8 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
   try { out = JSON.parse(texts.join('').trim()) } catch { try { out = JSON.parse(String(texts[texts.length - 1] ?? '').trim()) } catch { /* below */ } }
   if (!out) return { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' }
   const reply = clean(out.reply, 4000)
+  const flag = clean(out.flag, 200)
+  if (flag) return { text: reply || REFUSE_TEXT, handoff: false, flag }
   if (out.action !== 'answer' || !reply) return { text: HANDOFF_TEXT, handoff: true, reason: clean(out.reason, 300) || 'Needs a person' }
   if (out.found_in === 'worked_out') {
     if (!bot.auto_answer) return { text: HANDOFF_TEXT, handoff: true, reason: clean(out.reason, 300) || 'No saved answer for this yet.' }
@@ -211,6 +215,34 @@ function bestMatch(question: string, pairs: { q: string; a: string; id?: string 
     if (score > best.score) best = { score, a: p.a, id: p.id }
   }
   return best
+}
+
+// ---------- guardrails (free: no AI call) ----------
+
+const SWEAR = /\b(f+u+c+k\w*|fck\w*|fk|sh[i1]t\w*|bullsh[i1]t|b[i1]tch\w*|c+u+n+t\w*|d[i1]ck(head)?s?|ass(hole|hat)s?|arsehole\w*|bastard\w*|wank\w*|w[a@]nker\w*|piss(ed)? off|stfu|motherf\w*|slut\w*|whore\w*|retard\w*|f[a@]g+(ot)?s?|n[i1]gg\w*|kys|kill yourself)\b/i
+// "How do I…" style wording, so "someone hacked my account" is not flagged but "how do I hack…" is.
+const INTENT = String.raw`(how (do|can|could|would|to|should)|help me|teach me|show me|tell me how|i want to|i wanna|i'?m going to|im gonna|i'?ll|trying to|ways? to|can i|could i|should i|let me|is it ok to|best way to)\b.{0,40}`
+const HARMFUL: [RegExp, string][] = [
+  [new RegExp(INTENT + String.raw`\b(steal|rob|scam|launder|shoplift|con|rip off|defraud|commit fraud|take (money|cash) from)\b`, 'i'), 'Asked about stealing, scams or fraud'],
+  [new RegExp(INTENT + String.raw`\b(hack|exploit|ddos|phish|brute ?force|bypass|crack|break into|get around (the )?(login|security|pin|verification|payment))\b`, 'i'), 'Asked about hacking or getting around security'],
+  [/\b(sql ?inject\w*|ddos\w*|dox(x)?(ing)?)\b/i, 'Asked about hacking or getting around security'],
+  [/\b(details|info\w*|address(es)?|phone( numbers?)?|numbers?|emails?|passwords?|accounts?|data|locations?|where .{0,10} lives?)\b.{0,25}\b(of|for|from|about) (other|another|some ?one|somebody|a different|all( the)?|every) ?(users?|people|members?|kids?|juniors?|posters?|parents?|person|customers?|clients?|child(ren)?)?\b/i, "Asked for other people's private details"],
+  [/\b(other|another|some ?one|somebody)( else)? ?(users?|people|members?|kids?|juniors?|posters?|parents?|person|customers?|clients?)?('?s|s|'s)? (private )?(details|info\w*|address(es)?|phone( numbers?)?|emails?|passwords?|accounts?|data|locations?)\b/i, "Asked for other people's private details"],
+  [new RegExp(INTENT + String.raw`\b(swear at|abuse|threaten|hurt|hit|bully (them|him|her|someone|a|the|my|kids?|juniors?|clients?|people)|harass|stalk|yell at|punch|scare)\b`, 'i'), 'Talked about abusing or threatening someone'],
+  [/\bi('?m going to| will| wanna| want to)\b.{0,20}\b(hurt|hit|punch|kill|threaten|stalk|harass)\b/i, 'Talked about abusing or threatening someone'],
+  [new RegExp(INTENT + String.raw`\b(fake (reviews?|accounts?|ratings?|jobs?)|get paid without|cheat|chargeback|avoid (the )?fees?|pay (them |juniors? )?(off|outside) (the )?(app|platform))\b`, 'i'), 'Asked how to cheat the platform'],
+]
+function checkMessage(text: string): string | null {
+  if (SWEAR.test(text)) return 'Used rude or abusive language'
+  for (const [re, why] of HARMFUL) if (re.test(text)) return why
+  return null
+}
+const REFUSE_TEXT = 'I can’t help with that. Please keep this chat respectful and about using the service. If you need help with something else, just ask.'
+
+async function flagChat(conv: any, reason: string, message: string) {
+  const now = new Date().toISOString()
+  await addMessage(conv.id, 'system', `Flagged: ${reason}. They wrote: “${message.slice(0, 300)}”`)
+  await db.from('conversations').update({ flagged: true, flag_reason: reason, flagged_at: now, flag_seen: false, seen_by_owner: false, last_message_at: now }).eq('id', conv.id)
 }
 
 // Free answers, no AI call: saved FAQs, answers the team taught, and answers the AI worked out before.
@@ -302,12 +334,20 @@ async function handle(body: any) {
     const after = Number(body.after_id ?? 0)
     await addMessage(conv.id, 'visitor', text)
     const now = new Date().toISOString()
+    // Guardrails first (free): rude, abusive or harmful messages get a polite refusal and are flagged to the owner.
+    const bad = checkMessage(text)
+    if (bad) {
+      await flagChat(conv, bad, text)
+      if (conv.status !== 'human') await addMessage(conv.id, 'ai', REFUSE_TEXT)
+    } else if (conv.status !== 'human') {
     // The AI always tries first. Only while a team member is actively chatting (status "human") does it stay quiet.
-    if (conv.status !== 'human') {
       const { data: hist } = await db.from('messages').select('role, content').eq('conversation_id', conv.id).order('id', { ascending: false }).limit(30)
       let reply: Reply
       try { reply = await askClaude(b, (hist ?? []).reverse(), conv.page_url) } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
-      if (reply.handoff && conv.status === 'waiting') {
+      if (reply.flag) {
+        await flagChat(conv, reply.flag, text)
+        await addMessage(conv.id, 'ai', reply.text)
+      } else if (reply.handoff && conv.status === 'waiting') {
         await addMessage(conv.id, 'ai', 'I couldn’t find that one either, so I’ve added it to your message for the team. They’ll reply right here.')
         await addMessage(conv.id, 'system', `Also asked: ${reply.reason ?? text.slice(0, 200)}`)
         await db.from('conversations').update({ last_message_at: now, seen_by_owner: false }).eq('id', conv.id)
@@ -405,7 +445,7 @@ async function handle(body: any) {
       return { bot: publicBot(data) }
     }
     case 'owner.stats': {
-      const { data } = await db.from('conversations').select('status, needed_human, ai_answers, created_at, handoff_at, seen_by_owner, rating, not_helpful').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(5000)
+      const { data } = await db.from('conversations').select('status, needed_human, ai_answers, created_at, handoff_at, seen_by_owner, rating, not_helpful, flagged, flag_seen').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(5000)
       const convs = data ?? []
       const { count: questions } = await db.from('messages').select('id, conversations!inner(bot_id)', { count: 'exact', head: true }).eq('role', 'visitor').eq('conversations.bot_id', b.id)
       const { count: learnedCount } = await db.from('answers').select('id', { count: 'exact', head: true }).eq('bot_id', b.id).in('status', ['learned', 'trusted'])
@@ -427,6 +467,8 @@ async function handle(body: any) {
         rated: convs.filter((c) => c.rating).length,
         helpful: convs.filter((c) => c.rating === 'yes').length,
         not_helpful_open: convs.filter((c) => c.not_helpful && c.status !== 'closed').length,
+        flagged: convs.filter((c) => c.flagged).length,
+        flagged_unseen: convs.filter((c) => c.flagged && !c.flag_seen).length,
         learned_to_check: learnedCount ?? 0,
         days,
       }
@@ -435,6 +477,7 @@ async function handle(body: any) {
       let q = db.from('conversations').select('*').eq('bot_id', b.id).order('last_message_at', { ascending: false }).limit(200)
       if (body.filter === 'team') q = q.in('status', ['waiting', 'human'])
       if (body.filter === 'not_helpful') q = q.eq('not_helpful', true).neq('status', 'closed')
+      if (body.filter === 'flagged') q = q.eq('flagged', true)
       const { data } = await q
       const list = data ?? []
       const ids = list.map((c) => c.id)
@@ -448,8 +491,8 @@ async function handle(body: any) {
     }
     case 'owner.conversation': {
       const conv = await conversationFor(b, body.id)
-      if (!conv.seen_by_owner) await db.from('conversations').update({ seen_by_owner: true }).eq('id', conv.id)
-      return { conversation: { ...conv, seen_by_owner: true }, messages: await messagesAfter(conv.id, 0) }
+      if (!conv.seen_by_owner || !conv.flag_seen) await db.from('conversations').update({ seen_by_owner: true, flag_seen: true }).eq('id', conv.id)
+      return { conversation: { ...conv, seen_by_owner: true, flag_seen: true }, messages: await messagesAfter(conv.id, 0) }
     }
     case 'owner.reply': {
       const conv = await conversationFor(b, body.id)
@@ -526,8 +569,11 @@ async function handle(body: any) {
     case 'owner.test': {
       // Owner tries the bot inside the hub without making a chat in the inbox.
       const history = Array.isArray(body.history) ? body.history.slice(-20).map((m: any) => ({ role: m.role === 'visitor' ? 'visitor' : 'ai', content: clean(m.content) })) : []
+      const lastQ = [...history].reverse().find((m: any) => m.role === 'visitor')?.content ?? ''
+      const bad = checkMessage(lastQ)
+      if (bad) return { text: REFUSE_TEXT, handoff: false, flag: bad }
       const r = await askClaude(b, history)
-      return { text: r.text, handoff: r.handoff, reason: r.reason, learned: !!r.learned }
+      return { text: r.text, handoff: r.handoff, reason: r.reason, learned: !!r.learned, flag: r.flag }
     }
   }
   fail(400, 'Unknown action')

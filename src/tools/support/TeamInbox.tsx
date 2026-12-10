@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Bot as BotIcon, Check, CheckCircle2, ExternalLink, Inbox, Mail, Send, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Bot as BotIcon, Check, CheckCircle2, ExternalLink, Flag, Inbox, Mail, Send, ThumbsDown, ThumbsUp, User } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Empty, Segmented } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
@@ -17,7 +17,7 @@ const STATUS: Record<Conversation['status'], { label: string; cls: string }> = {
 
 export function TeamInbox() {
   const [params, setParams] = useSearchParams()
-  const [filter, setFilter] = useState<'team' | 'not_helpful' | 'all'>(() => { const l = params.get('list'); return l === 'not_helpful' || l === 'all' ? l : 'team' })
+  const [filter, setFilter] = useState<'team' | 'not_helpful' | 'flagged' | 'all'>(() => { const l = params.get('list'); return l === 'not_helpful' || l === 'flagged' || l === 'all' ? l : 'team' })
   const { value, error, reload } = useLive<{ conversations: Conversation[] }>('owner.conversations', filter === 'all' ? {} : { filter }, 8000)
   const selected = params.get('chat')
   const list = value?.conversations ?? []
@@ -30,13 +30,13 @@ export function TeamInbox() {
     <div className="grid h-[calc(100vh-290px)] min-h-[520px] grid-cols-[340px_1fr] overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
       <aside className="flex min-h-0 flex-col border-r border-line">
         <div className="border-b border-line p-3">
-          <Segmented id="inbox-filter" value={filter} onChange={(v) => setFilter(v)} options={[{ value: 'team', label: 'Team needed' }, { value: 'not_helpful', label: 'Not helpful' }, { value: 'all', label: 'All chats' }]} />
+          <Segmented id="inbox-filter" value={filter} onChange={(v) => setFilter(v)} options={[{ value: 'team', label: 'Team needed' }, { value: 'not_helpful', label: 'Not helpful' }, { value: 'flagged', label: 'Flagged' }, { value: 'all', label: 'All' }]} />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {!value && !error && <div className="space-y-2 p-3">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-subtle" />)}</div>}
           {error && <p className="p-5 text-[14px] text-muted">{error}</p>}
           {value && !list.length && (
-            <div className="p-8 text-center text-[14px] text-muted"><Inbox className="mx-auto mb-3 h-6 w-6 text-faint" />{filter === 'team' ? 'No chats need you right now.' : filter === 'not_helpful' ? 'No one has said an answer didn’t help. Nice.' : 'No chats yet. They’ll show here once the chat is on your website.'}</div>
+            <div className="p-8 text-center text-[14px] text-muted"><Inbox className="mx-auto mb-3 h-6 w-6 text-faint" />{filter === 'team' ? 'No chats need you right now.' : filter === 'not_helpful' ? 'No one has said an answer didn’t help. Nice.' : filter === 'flagged' ? 'Nobody has been rude or asked for anything harmful.' : 'No chats yet. They’ll show here once the chat is on your website.'}</div>
           )}
           {list.map((c) => (
             <button key={c.id} onClick={() => setParams({ chat: c.id })} className={cn('block w-full border-b border-line px-4 py-3.5 text-left transition-colors', selected === c.id ? 'bg-subtle' : 'hover:bg-subtle/60')}>
@@ -47,6 +47,7 @@ export function TeamInbox() {
               </div>
               <div className="mt-1 flex items-center gap-2">
                 <span className={cn('rounded-md px-1.5 py-0.5 text-[11px] font-medium', STATUS[c.status].cls)}>{STATUS[c.status].label}</span>
+                {c.flagged && <span className="inline-flex items-center gap-1 rounded-md bg-red-500/10 px-1.5 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400"><Flag className="h-3 w-3" /> Flagged</span>}
                 {c.rating === 'no' && <span className="inline-flex items-center gap-1 rounded-md bg-red-500/10 px-1.5 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400"><ThumbsDown className="h-3 w-3" /> Not helpful</span>}
                 {c.rating === 'yes' && <ThumbsUp className="h-3.5 w-3.5 text-emerald-600" />}
                 <span className="truncate text-[12.5px] text-muted">{c.visitor_name || 'Website visitor'}</span>
@@ -110,6 +111,20 @@ function ChatView({ id, onChange }: { id: string; onChange: () => void }) {
         {c.status !== 'ai' && <Button size="sm" variant="secondary" onClick={() => setStatus('ai')}><BotIcon className="h-4 w-4" /> Hand back to AI</Button>}
         {c.status !== 'closed' && <Button size="sm" variant="secondary" onClick={() => setStatus('closed')}><CheckCircle2 className="h-4 w-4" /> Done</Button>}
       </header>
+      {c.flagged && (
+        <div className="flex items-start gap-3 border-b border-red-500/20 bg-red-500/[0.06] px-5 py-3 text-[13.5px]">
+          <Flag className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+          <div>
+            <p className="font-semibold text-red-700 dark:text-red-300">Flagged: {c.flag_reason || 'rude or harmful message'}</p>
+            <p className="mt-0.5 text-muted">
+              <span className="inline-flex items-center gap-1"><User className="h-3.5 w-3.5" />{c.visitor_name || (c.visitor_id.startsWith('u_') ? `Signed-in user ${c.visitor_id.slice(2)}` : `Visitor ${c.visitor_id.slice(2, 10)}`)}</span>
+              {c.flagged_at && <> · {new Date(c.flagged_at).toLocaleString()}</>}
+              {c.page_url && <> · on {c.page_url.replace(/^https?:\/\//, '')}</>}
+            </p>
+            <p className="mt-0.5 text-muted">The AI refused politely. Their exact words are in the chat below.</p>
+          </div>
+        </div>
+      )}
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-subtle/60 px-5 py-5">
         {messages.map((m) => m.role === 'system'
           ? <p key={m.id} className="mx-auto w-fit rounded-full bg-line/60 px-3 py-1 text-center text-[12px] text-muted">{m.content}</p>
