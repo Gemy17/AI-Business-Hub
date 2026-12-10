@@ -4,6 +4,7 @@ import { CloudOff, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useStore } from '@/lib/store'
 import { api, backendReady, isJuniorJobs, useSupport, type Bot } from './api'
+import { useSyncBusinessProfile } from './syncProfile'
 
 /**
  * Every Support AI page sits inside this. The first time, it creates this
@@ -25,6 +26,9 @@ export function EnsureBot({ children }: { children: React.ReactNode }) {
         template: isJuniorJobs(name) ? 'junior-jobs' : undefined,
       })
       useSupport.getState().set({ secret: r.owner_secret, bot: r.bot })
+      // Start the chat bubble in the business's brand colour.
+      const accent = cssAccentHex()
+      if (accent) api<{ bot: Bot }>('owner.update', { patch: { accent } }).then((u) => useSupport.getState().set({ bot: u.bot })).catch(() => {})
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -34,7 +38,7 @@ export function EnsureBot({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { if (!secret && backendReady) create() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (secret) return <>{children}</>
+  if (secret) return <Synced>{children}</Synced>
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="card grid place-items-center px-8 py-20 text-center">
       {error || !backendReady ? (
@@ -57,3 +61,14 @@ export function EnsureBot({ children }: { children: React.ReactNode }) {
 
 /** Wraps a page component so it only shows once the assistant exists. */
 export const withBot = (C: React.ComponentType) => function Guarded() { return <EnsureBot><C /></EnsureBot> }
+
+function Synced({ children }: { children: React.ReactNode }) {
+  useSyncBusinessProfile()
+  return <>{children}</>
+}
+
+function cssAccentHex() {
+  const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().split(/[\s,/]+/).map(Number)
+  if (v.length < 3 || v.slice(0, 3).some((n) => Number.isNaN(n))) return undefined
+  return '#' + v.slice(0, 3).map((n) => Math.round(n).toString(16).padStart(2, '0')).join('')
+}

@@ -1,5 +1,6 @@
 import { useStore } from '@/lib/store'
 import { api, backendReady, useSupport, type Conversation } from './api'
+import { syncProfileNow } from './syncProfile'
 
 /*
  * While the hub is open, checks every 30 seconds for chats that need a person
@@ -13,6 +14,7 @@ export function startSupportNotifier() {
     const { secret, notified } = useSupport.getState()
     const subscribed = useStore.getState().subscriptions.some((s) => s.toolId === 'support')
     if (!secret || !subscribed) return
+    syncProfileNow()
     try {
       const { conversations } = await api<{ conversations: Conversation[] }>('owner.conversations', { filter: 'team' })
       const fresh = conversations.filter((c) => c.status === 'waiting' && !notified.includes(c.id))
