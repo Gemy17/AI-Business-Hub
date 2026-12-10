@@ -15,7 +15,7 @@ function AuthLayout({ title, sub, children, footer }: { title: string; sub: stri
       <TitleBar>
         <button onClick={() => nav('/welcome')} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-muted hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" /> Back</button>
       </TitleBar>
-      <main className="flex flex-1 items-center justify-center px-6 pb-10 pt-[72px]">
+      <main className="flex flex-1 items-center justify-center px-6 pb-10 pt-[80px]">
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }} className="w-full max-w-[380px]">
           <h1 className="h1">{title}</h1>
           <p className="mt-2 text-[15px] text-muted">{sub}</p>

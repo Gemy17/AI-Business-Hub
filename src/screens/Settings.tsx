@@ -88,8 +88,8 @@ function Appearance() {
 function BusinessSettings() {
   const b = useStore((s) => s.business)!
   const update = useStore((s) => s.updateBusiness)
-  const [f, setF] = useState({ name: b.name, abn: b.abn, state: b.state, notes: b.notes })
-  const dirty = f.name !== b.name || f.abn !== b.abn || f.state !== b.state || f.notes !== b.notes
+  const [f, setF] = useState({ name: b.name, abn: b.abn, state: b.state, about: b.about ?? '', notes: b.notes })
+  const dirty = f.name !== b.name || f.abn !== b.abn || f.state !== b.state || f.about !== (b.about ?? '') || f.notes !== b.notes
   return (
     <>
       <Section title="Business profile">
@@ -109,13 +109,14 @@ function BusinessSettings() {
             <Input label="ABN" value={f.abn} placeholder="Not added yet" onChange={(e) => setF({ ...f, abn: e.target.value })} />
             <Input label="State" value={f.state} onChange={(e) => setF({ ...f, state: e.target.value.toUpperCase() })} />
           </div>
-          <div className="flex flex-wrap gap-1.5">{b.buildTypes.map((t) => <Badge key={t}>{t}</Badge>)}<Badge>{b.teamSize}</Badge></div>
+          <Textarea label="What your business does" rows={3} value={f.about} onChange={(e) => setF({ ...f, about: e.target.value })} />
+          <div className="flex flex-wrap gap-1.5"><Badge>{b.industry}</Badge>{b.buildTypes.map((t) => <Badge key={t}>{t}</Badge>)}<Badge>{b.teamSize}</Badge></div>
         </div>
       </Section>
       <Section title="Tell your AI tools about your business">
         <div className="space-y-3 p-5">
-          <p className="text-[13.5px] text-muted">Anything you write here, every tool will know. For example: your service areas, how you price, your build process, or what makes you different.</p>
-          <Textarea rows={6} placeholder="e.g. We build in the Sutherland Shire and St George. Most jobs are double-storey new homes, 6–9 months. We use Cbus for super and pay fortnightly…" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+          <p className="text-[13.5px] text-muted">Anything you write here, every tool will know. For example: who your customers are, how things work, your prices and policies, or what makes you different.</p>
+          <Textarea rows={6} placeholder="e.g. Who your customers are, how bookings work, your prices and policies, opening hours, and anything customers often ask." value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
         </div>
         <div className="flex justify-end border-t border-line px-5 py-3">
           <Button disabled={!dirty || f.name.trim().length < 2} onClick={() => { update(f); toast.success('Business details saved') }}>Save changes</Button>

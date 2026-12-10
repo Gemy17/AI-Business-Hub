@@ -32,7 +32,7 @@ function UserMenu() {
   return (
     <div ref={ref} className="relative">
       <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1.5 rounded-full p-0.5 pr-1.5 transition-colors hover:bg-subtle" aria-label="Account menu">
-        <Avatar name={user?.name ?? ''} size={28} className="!rounded-full" />
+        <Avatar name={user?.name ?? ''} size={34} className="!rounded-full" />
         <ChevronDown className={cn('h-3.5 w-3.5 text-muted transition-transform', open && 'rotate-180')} />
       </button>
       <AnimatePresence>
@@ -61,18 +61,18 @@ export function AppShell() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="drag tb-pad sticky top-0 z-30 grid h-[52px] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-line bg-bg/80 backdrop-blur-xl">
+      <header className="drag tb-pad sticky top-0 z-30 grid h-[60px] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-line bg-bg/80 backdrop-blur-xl">
         <button onClick={() => nav('/')} className="flex min-w-0 items-center gap-2.5 justify-self-start rounded-lg py-1 pr-2">
-          {business.logo ? <Avatar name={business.name} src={business.logo} size={26} className="!rounded-lg" /> : <LogoMark size={26} />}
-          <span className="truncate text-[14px] font-semibold tracking-tightish">{business.name}</span>
+          {business.logo ? <Avatar name={business.name} src={business.logo} size={30} className="!rounded-lg" /> : <LogoMark size={30} />}
+          <span className="truncate text-[15px] font-semibold tracking-tightish">{business.name}</span>
         </button>
         <nav className="flex items-center gap-0.5 rounded-xl bg-subtle p-1 ring-1 ring-inset ring-line">
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cn('relative flex h-8 items-center gap-2 rounded-lg px-3.5 text-[13.5px] font-medium transition-colors', isActive ? 'text-ink' : 'text-muted hover:text-ink')}>
+            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cn('relative flex h-10 items-center gap-2 rounded-[10px] px-4 text-[14.5px] font-medium transition-colors', isActive ? 'text-ink' : 'text-muted hover:text-ink')}>
               {({ isActive }) => (
                 <>
-                  {isActive && <motion.span layoutId="top-nav" className="absolute inset-0 rounded-lg bg-surface shadow-card ring-1 ring-line" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
-                  <n.icon className="relative h-4 w-4" strokeWidth={isActive ? 2.2 : 1.9} />
+                  {isActive && <motion.span layoutId="top-nav" className="absolute inset-0 rounded-[10px] bg-surface shadow-card ring-1 ring-line" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+                  <n.icon className="relative h-[18px] w-[18px]" strokeWidth={isActive ? 2.2 : 1.9} />
                   <span className="relative hidden md:inline">{n.label}</span>
                   {n.to === '/notifications' && unread > 0 && <span className="relative grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[10.5px] font-semibold text-accent-ink">{unread}</span>}
                 </>
@@ -98,12 +98,12 @@ export function PageHeader({ title, sub, action }: { title: string; sub?: React.
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-[30px] font-semibold leading-tight tracking-[-0.025em]">{title}</h1>
-        {sub && <p className="mt-1.5 text-[15px] text-muted">{sub}</p>}
+        <h1 className="text-[34px] font-semibold leading-tight tracking-[-0.025em]">{title}</h1>
+        {sub && <p className="mt-1.5 text-[16px] text-muted">{sub}</p>}
       </div>
       {action}
     </div>
   )
 }
 
-export const Page = ({ children }: { children: React.ReactNode }) => <div className="mx-auto w-full max-w-[1120px] px-8 py-10">{children}</div>
+export const Page = ({ children }: { children: React.ReactNode }) => <div className="mx-auto w-full max-w-[1240px] px-10 py-10">{children}</div>

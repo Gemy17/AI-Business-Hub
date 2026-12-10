@@ -147,11 +147,12 @@ export const useStore = create<State>()(
       // Version 1 held sample data: drop it, keep what the person entered.
       migrate: (old: unknown, version: number) => {
         const o = (old ?? {}) as Record<string, unknown>
-        if (version >= 2) return { subscriptions: [], pinned: [], ...o } as unknown as State
+        const fixBiz = (b: unknown) => (b ? { industry: 'Building & construction', about: '', ...(b as object) } : b)
+        if (version >= 2) return { subscriptions: [], pinned: [], ...o, business: fixBiz(o.business) } as unknown as State
         const { employees: _e, finances: _f, subscriptions: _s, payment: _p, ...rest } = o
         void _e; void _f; void _s; void _p
         const notifications = Array.isArray(rest.notifications) ? (rest.notifications as Notification[]).filter((n) => n.toolId === 'hub') : []
-        return { ...rest, notifications, subscriptions: [], pinned: [] } as unknown as State
+        return { ...rest, business: fixBiz(rest.business), notifications, subscriptions: [], pinned: [] } as unknown as State
       },
     },
   ),

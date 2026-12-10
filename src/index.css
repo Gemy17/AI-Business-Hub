@@ -62,6 +62,6 @@ body {
 .drag { -webkit-app-region: drag; app-region: drag; }
 .no-drag, .drag button, .drag a, .drag input { -webkit-app-region: no-drag; app-region: no-drag; }
 :root { --tb-left: 0px; --tb-right: 0px; }
-[data-platform="win32"], [data-platform="linux"] { --tb-right: 140px; }
+[data-platform="win32"], [data-platform="linux"] { --tb-right: 150px; }
 [data-platform="darwin"] { --tb-left: 78px; }
 .tb-pad { padding-left: max(var(--tb-left), 20px); padding-right: max(var(--tb-right), 20px); }

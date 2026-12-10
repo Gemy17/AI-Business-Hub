@@ -16,6 +16,11 @@ export interface Business {
   abn: string
   state: string
   logo?: string // data URL
+  /** e.g. 'Building & construction', 'Online platform or marketplace' */
+  industry: string
+  /** What the business does, in the owner's words. */
+  about: string
+  /** Only for building businesses. */
   buildTypes: string[]
   teamSize: string
   helpWith: string[]

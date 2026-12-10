@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { useStore } from '@/lib/store'
 
 const slides = [
-  { kicker: 'AI Business Hub', title: 'Your AI team for your building business', body: 'Bookkeeping, customer enquiries, paperwork and more, each handled by an AI that understands building.' },
+  { kicker: 'AI Business Hub', title: 'Your AI team for your business', body: 'Customer questions, bookkeeping, paperwork and more, each handled by an AI that learns how your business works.' },
   { kicker: 'One business profile', title: 'Tell it once. Every tool knows.', body: 'Your business details live in one place, so every tool already knows how you work. Nothing gets typed twice.' },
   { kicker: 'One dashboard', title: 'It tells you what needs doing', body: 'No digging through apps. Your dashboard shows what each tool needs from you, in plain English.' },
 ]
@@ -49,7 +49,7 @@ function VisualTeam() {
 }
 
 function VisualShared() {
-  const rows = [{ icon: Building2, k: 'Business', v: 'Your business name' }, { icon: MapPin, k: 'Builds in', v: 'Your state' }, { icon: HardHat, k: 'Builds', v: 'New homes, extensions' }, { icon: Users, k: 'Team', v: 'Your crew' }]
+  const rows = [{ icon: Building2, k: 'Business', v: 'Your business name' }, { icon: MapPin, k: 'Builds in', v: 'Your state' }, { icon: HardHat, k: 'Does', v: 'What your business does' }, { icon: Users, k: 'Team', v: 'Your crew' }]
   return (
     <div className="relative w-[380px]">
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="rounded-3xl bg-white p-5 text-[#0A0A0A] shadow-[0_40px_100px_-30px_rgba(0,0,0,0.8)]">
@@ -77,8 +77,8 @@ function VisualShared() {
 
 function VisualNotes() {
   const notes = [
+    { icon: MessageCircle, tool: 'Support AI', text: 'A customer question needs your answer', dot: true },
     { icon: Calculator, tool: 'Bookkeeping AI', text: 'A new starter needs their super fund added', dot: true },
-    { icon: MessageCircle, tool: 'Support AI', text: 'New enquiry about a rear extension', dot: true },
     { icon: FileText, tool: 'Paperwork AI', text: 'Variation ready for you to check' },
   ]
   return (
@@ -167,7 +167,7 @@ export function Intro() {
             </div>
           </div>
         </div>
-        <p className="px-10 pb-6 text-[12.5px] text-faint xl:px-16">Made for Australian builders.</p>
+        <p className="px-10 pb-6 text-[12.5px] text-faint xl:px-16">Made for Australian businesses.</p>
       </div>
     </motion.div>
   )

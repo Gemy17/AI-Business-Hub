@@ -8,7 +8,7 @@ const isMac = process.platform === 'darwin'
 let win
 
 function overlay(dark) {
-  return { color: dark ? '#0A0A0A' : '#FFFFFF', symbolColor: dark ? '#F5F5F4' : '#0A0A0A', height: 52 }
+  return { color: dark ? '#0A0A0A' : '#FFFFFF', symbolColor: dark ? '#F5F5F4' : '#0A0A0A', height: 60 }
 }
 
 function createWindow() {

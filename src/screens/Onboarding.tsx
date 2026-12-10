@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, ArrowRight, Check, CornerDownLeft, Home, Hammer, Expand, RefreshCw, House, Building, Warehouse, Plus, ImagePlus, X, Calculator, MessageCircle, Megaphone, FileText, UserPlus, ClipboardList, Globe, Table2, Ban } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CornerDownLeft, Home, Hammer, Expand, RefreshCw, House, Building, Warehouse, Plus, ImagePlus, X, Calculator, MessageCircle, Megaphone, FileText, UserPlus, ClipboardList, Globe, Table2, Ban, HardHat, Wrench, ShoppingBag, Coffee, Briefcase, HeartPulse, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
+import { Input, Textarea } from '@/components/ui/Input'
 import { OptionCard } from '@/components/ui/Controls'
 import { Logo, LogoMark } from '@/components/Logo'
 import { TitleBar } from '@/components/TitleBar'
@@ -16,7 +16,14 @@ import { cn } from '@/lib/cn'
 const STATES = [
   ['NSW', 'New South Wales'], ['VIC', 'Victoria'], ['QLD', 'Queensland'], ['WA', 'Western Australia'],
   ['SA', 'South Australia'], ['TAS', 'Tasmania'], ['ACT', 'Australian Capital Territory'], ['NT', 'Northern Territory'],
+  ['AUS', 'All of Australia or online'],
 ] as const
+const INDUSTRY = [
+  { v: 'Building & construction', icon: HardHat }, { v: 'Trades & home services', icon: Wrench },
+  { v: 'Online platform or marketplace', icon: Globe }, { v: 'Retail & online store', icon: ShoppingBag },
+  { v: 'Hospitality & food', icon: Coffee }, { v: 'Professional services', icon: Briefcase },
+  { v: 'Health & wellness', icon: HeartPulse }, { v: 'Something else', icon: Plus },
+]
 const BUILD = [
   { v: 'New homes', icon: Home }, { v: 'Renovations', icon: Hammer }, { v: 'Extensions', icon: Expand }, { v: 'Knockdown rebuilds', icon: RefreshCw },
   { v: 'Granny flats', icon: House }, { v: 'Townhouses & duplexes', icon: Building }, { v: 'Commercial', icon: Warehouse }, { v: 'Something else', icon: Plus },
@@ -26,24 +33,24 @@ const TEAM = [
   { v: '16–50 people', sub: 'Established builder' }, { v: '50+ people', sub: 'Large builder' },
 ]
 const HELP = [
-  { v: 'Bookkeeping & invoices', icon: Calculator, tool: 'bookkeeping' }, { v: 'Answering customer enquiries', icon: MessageCircle, tool: 'support' },
-  { v: 'Getting more leads', icon: Megaphone, tool: 'marketing' }, { v: 'Quotes & paperwork', icon: FileText, tool: 'paperwork' },
-  { v: 'Hiring & managing staff', icon: UserPlus, tool: 'staff' }, { v: 'Running jobs & schedules', icon: ClipboardList, tool: 'project' },
+  { v: 'Answering customer questions', icon: MessageCircle, tool: 'support' }, { v: 'Bookkeeping & invoices', icon: Calculator, tool: 'bookkeeping' },
+  { v: 'Getting more customers', icon: Megaphone, tool: 'marketing' }, { v: 'Quotes & paperwork', icon: FileText, tool: 'paperwork' },
+  { v: 'Hiring & managing staff', icon: UserPlus, tool: 'staff' }, { v: 'Running jobs & projects', icon: ClipboardList, tool: 'project' },
 ]
 const CURRENT = [
   { v: 'Xero', icon: Table2 }, { v: 'MYOB', icon: Table2 }, { v: 'QuickBooks', icon: Table2 },
-  { v: 'A website', icon: Globe }, { v: 'Spreadsheets', icon: Table2 }, { v: 'None yet', icon: Ban },
+  { v: 'A website', icon: Globe }, { v: 'An app', icon: Smartphone }, { v: 'Spreadsheets', icon: Table2 }, { v: 'None yet', icon: Ban },
 ]
 
-interface Data { name: string; abn: string; state: string; logo?: string; buildTypes: string[]; teamSize: string; helpWith: string[]; currentTools: string[]; interested: string[] }
+interface Data { name: string; industry: string; about: string; abn: string; state: string; logo?: string; buildTypes: string[]; teamSize: string; helpWith: string[]; currentTools: string[]; interested: string[] }
 
 const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
 const fmtAbn = (s: string) => s.replace(/\D/g, '').slice(0, 11).replace(/^(\d{2})(\d{0,3})(\d{0,3})(\d{0,3}).*/, (_, a, b, c, d) => [a, b, c, d].filter(Boolean).join(' '))
 const ease = [0.22, 1, 0.36, 1] as const
 
 const GROUPS = [
-  { title: 'Your business', steps: ['name', 'abn', 'state', 'logo'] },
-  { title: 'Your work', steps: ['build', 'team'] },
+  { title: 'Your business', steps: ['name', 'industry', 'what', 'abn', 'state', 'logo'] },
+  { title: 'Your team', steps: ['team'] },
   { title: 'What you need', steps: ['help', 'current', 'tools'] },
 ]
 
@@ -54,16 +61,20 @@ export function Onboarding() {
   const [step, setStep] = useState(0)
   const [dir, setDir] = useState(1)
   const [finishing, setFinishing] = useState(false)
-  const [d, setD] = useState<Data>({ name: '', abn: '', state: '', buildTypes: [], teamSize: '', helpWith: [], currentTools: [], interested: [] })
+  const [d, setD] = useState<Data>({ name: '', industry: '', about: '', abn: '', state: '', buildTypes: [], teamSize: '', helpWith: [], currentTools: [], interested: [] })
   const set = (p: Partial<Data>) => setD((x) => ({ ...x, ...p }))
   const first = user?.name.split(' ')[0] ?? ''
+  const building = d.industry === 'Building & construction'
 
   const steps = [
     { key: 'name', q: `Welcome, ${first}. What’s your business called?`, sub: 'This is how it’ll show across the app.', ok: d.name.trim().length > 1 },
+    { key: 'industry', q: 'What kind of business is it?', sub: 'Your tools will be set up to suit it.', ok: !!d.industry },
+    building
+      ? { key: 'what', q: 'What do you build?', sub: 'Pick all that apply.', ok: d.buildTypes.length > 0 }
+      : { key: 'what', q: 'What does your business do?', sub: 'A sentence or two in your own words. Your AI tools will read this.', ok: d.about.trim().length > 10 },
     { key: 'abn', q: 'What’s your ABN?', sub: 'Your tools will use it for invoices and BAS.', ok: d.abn.replace(/\D/g, '').length === 11, skip: 'Add later' },
-    { key: 'state', q: 'Which state do you build in?', sub: 'So your tools follow the right rules.', ok: !!d.state },
+    { key: 'state', q: 'Where are you based?', sub: 'So your tools follow the right rules.', ok: !!d.state },
     { key: 'logo', q: 'Add your logo', sub: 'Optional. It shows on your dashboard.', ok: true, skip: d.logo ? undefined : 'Skip' },
-    { key: 'build', q: 'What do you build?', sub: 'Pick all that apply.', ok: d.buildTypes.length > 0 },
     { key: 'team', q: 'How big is your team?', sub: 'Including yourself.', ok: !!d.teamSize },
     { key: 'help', q: 'What do you want the most help with?', sub: 'Pick all that apply.', ok: d.helpWith.length > 0 },
     { key: 'current', q: 'What do you use right now?', sub: 'So your tools can connect to it later.', ok: d.currentTools.length > 0 },
@@ -75,7 +86,7 @@ export function Onboarding() {
   const finish = () => {
     setFinishing(true)
     setTimeout(() => {
-      complete({ name: d.name.trim(), abn: d.abn, state: d.state, logo: d.logo, buildTypes: d.buildTypes, teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
+      complete({ name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
       nav('/', { replace: true })
       toast.success('Your business is all set up')
     }, 2400)
@@ -92,7 +103,7 @@ export function Onboarding() {
   const skip = () => { if (s.key === 'abn') set({ abn: '' }); setDir(1); setStep((n) => n + 1) }
 
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); next() } }
+    const k = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); next() } }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   })
@@ -104,7 +115,7 @@ export function Onboarding() {
       {/* Left rail: steps + live preview */}
       <aside className="relative hidden w-[360px] shrink-0 flex-col overflow-hidden bg-[#0A0A0A] text-white lg:flex">
         <div className="absolute -bottom-40 -left-32 h-[420px] w-[420px] rounded-full bg-[#FF6B1A]/[0.10] blur-[110px]" />
-        <div className="drag tb-pad relative flex h-[52px] items-center !pr-5"><span className="dark"><Logo className="text-white" /></span></div>
+        <div className="drag tb-pad relative flex h-[60px] items-center !pr-5"><span className="dark"><Logo className="text-white" /></span></div>
         <div className="relative flex-1 overflow-y-auto px-8 pt-8">
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-white/40">Setting up</p>
           <div className="mt-5 space-y-6">
@@ -137,12 +148,12 @@ export function Onboarding() {
               )}
               <div className="min-w-0">
                 <p className="truncate text-[15px] font-semibold">{d.name.trim() || 'Your business'}</p>
-                <p className="truncate text-[12.5px] text-white/50">{[d.state, d.abn && `ABN ${d.abn}`].filter(Boolean).join(' · ') || 'Builder'}</p>
+                <p className="truncate text-[12.5px] text-white/50">{[d.state === 'AUS' ? 'Australia-wide' : d.state, d.abn && `ABN ${d.abn}`].filter(Boolean).join(' · ') || 'Your details appear here'}</p>
               </div>
             </div>
-            {(d.buildTypes.length > 0 || d.teamSize) && (
+            {(d.industry || d.teamSize) && (
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {[...d.buildTypes, d.teamSize].filter(Boolean).map((t) => <span key={t} className="rounded-full bg-white/10 px-2 py-0.5 text-[11.5px] text-white/80">{t}</span>)}
+                {[d.industry, ...(building ? d.buildTypes : []), d.teamSize].filter(Boolean).map((t) => <span key={t} className="rounded-full bg-white/10 px-2 py-0.5 text-[11.5px] text-white/80">{t}</span>)}
               </div>
             )}
           </motion.div>
@@ -152,7 +163,7 @@ export function Onboarding() {
       {/* Question */}
       <section className="relative flex min-w-0 flex-1 flex-col">
         <TitleBar logo={false} className="lg:hidden" />
-        <div className="drag hidden h-[52px] lg:block" />
+        <div className="drag hidden h-[60px] lg:block" />
         <div className="h-[3px] w-full bg-line/60">
           <motion.div className="h-full bg-accent" animate={{ width: `${((step + 1) / steps.length) * 100}%` }} transition={{ type: 'spring', stiffness: 160, damping: 28 }} />
         </div>
@@ -163,7 +174,7 @@ export function Onboarding() {
                 <p className="text-[13px] font-medium tabular-nums text-muted">Question {step + 1} of {steps.length}</p>
                 <h1 className="mt-2 text-balance text-[32px] font-semibold leading-[1.1] tracking-[-0.025em]">{s.q}</h1>
                 <p className="mt-2.5 text-[16px] text-muted">{s.sub}</p>
-                <div className="mt-9"><StepBody k={s.key} d={d} set={set} /></div>
+                <div className="mt-9"><StepBody k={s.key === 'what' ? (building ? 'build' : 'about') : s.key} d={d} set={set} /></div>
               </motion.div>
             </AnimatePresence>
             <div className="sticky bottom-0 -mx-8 mt-10 flex items-center gap-2 bg-gradient-to-t from-bg via-bg to-bg/0 px-8 pb-2 pt-6">
@@ -190,10 +201,14 @@ function StepBody({ k, d, set }: { k: string; d: Data; set: (p: Partial<Data>) =
   switch (k) {
     case 'name':
       return <Input large autoFocus placeholder="e.g. Harbour Line Homes" value={d.name} onChange={(e) => set({ name: e.target.value })} />
+    case 'industry':
+      return <div className="grid grid-cols-2 gap-2.5">{INDUSTRY.map((b, i) => <motion.div key={b.v} {...st(i)}><OptionCard icon={<b.icon className="h-[18px] w-[18px]" />} selected={d.industry === b.v} onClick={() => set({ industry: b.v })}>{b.v}</OptionCard></motion.div>)}</div>
+    case 'about':
+      return <Textarea autoFocus rows={4} className="text-[17px]" placeholder="e.g. We connect teenagers with locals who need help with small jobs like mowing, pet sitting and tutoring." value={d.about} onChange={(e) => set({ about: e.target.value })} />
     case 'abn':
       return <Input large autoFocus inputMode="numeric" placeholder="12 345 678 901" value={d.abn} onChange={(e) => set({ abn: fmtAbn(e.target.value) })} hint="11 digits, on your ABN registration." />
     case 'state':
-      return <div className="grid grid-cols-2 gap-2.5">{STATES.map(([c, n], i) => <motion.div key={c} {...st(i)}><OptionCard selected={d.state === c} onClick={() => set({ state: c })} sub={n}>{c}</OptionCard></motion.div>)}</div>
+      return <div className="grid grid-cols-2 gap-2.5">{STATES.map(([c, n], i) => <motion.div key={c} {...st(i)} className={c === 'AUS' ? 'col-span-2' : ''}><OptionCard selected={d.state === c} onClick={() => set({ state: c })} sub={n}>{c === 'AUS' ? 'Australia-wide' : c}</OptionCard></motion.div>)}</div>
     case 'logo':
       return (
         <div className="flex items-center gap-6">
@@ -244,7 +259,7 @@ function Finishing({ name, logo }: { name: string; logo?: string }) {
   useEffect(() => { const t = setInterval(() => setDone((n) => Math.min(n + 1, items.length)), 650); return () => clearInterval(t) }, [items.length])
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative flex h-full flex-col items-center justify-center bg-[#0A0A0A] px-6 text-white">
-      <div className="drag absolute inset-x-0 top-0 h-[52px]" />
+      <div className="drag absolute inset-x-0 top-0 h-[60px]" />
       <div className="absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#FF6B1A]/[0.12] blur-[120px]" />
       <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 240, damping: 18 }} className="relative">
         {logo ? <img src={logo} className="h-20 w-20 rounded-[24px] object-cover" alt="" /> : <span className="dark"><LogoMark size={80} /></span>}

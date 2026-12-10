@@ -98,7 +98,7 @@ function ToolAbout({ tool }: { tool: ToolDef }) {
             </ul>
           )}
           <div className="mt-8 flex items-center gap-4">
-            <Button size="lg" variant="accent" loading={loading} onClick={start} className="h-[52px] px-7 text-[16px]">Start 14-day free trial</Button>
+            <Button size="lg" variant="accent" loading={loading} onClick={start} className="h-[60px] px-7 text-[16px]">Start 14-day free trial</Button>
             <p className="text-[13.5px] text-muted">No card needed</p>
           </div>
         </motion.div>
