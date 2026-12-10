@@ -15,7 +15,7 @@ create table if not exists bots (
   accent text not null default '#FF6B1A',
   ai_key text,
   instructions text not null default '',
-  auto_answer boolean not null default false, -- "AI answers new questions"
+  auto_answer boolean not null default true,  -- "AI answers new questions"
   human_topics text not null default '',      -- one per line: always go to a person
   created_at timestamptz not null default now()
 );

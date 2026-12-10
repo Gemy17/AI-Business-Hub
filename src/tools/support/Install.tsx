@@ -41,6 +41,7 @@ function EmbedCard({ bot }: { bot: Bot }) {
         <pre className="overflow-x-auto whitespace-pre-wrap break-all p-4 pr-28 font-mono text-[13px] leading-relaxed">{code}</pre>
         <div className="absolute right-3 top-3"><Button size="sm" variant="accent" onClick={copy}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Copied' : 'Copy'}</Button></div>
       </div>
+      <p className="mt-3 text-[13.5px] text-muted"><span className="font-medium text-ink">Does your site have logins?</span> Add <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">data-user="USER_ID"</code> to the line (using each person’s user id) so every user gets their own private chat. Visitors who aren’t signed in each get their own chat automatically.</p>
       <div className="mt-5 grid grid-cols-2 gap-3 text-[13.5px]">
         {[
           ['Your own web app (React, Vite, plain HTML)', 'Paste it into index.html before </body>. For Junior Jobs, that’s the app’s index.html.'],
