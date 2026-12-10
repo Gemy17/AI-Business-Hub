@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useStore } from './store'
 import { toast } from '@/components/ui/Toast'
 import type { ScanProgress, ScanResult } from './types'
-import { applyBrand } from './brand'
+import { applyTheme, buildTheme } from './theme'
 
 declare const __APP_VERSION__: string
 export const APP_VERSION = __APP_VERSION__
@@ -13,7 +13,7 @@ interface DesktopBridge {
   info: () => Promise<{ version: string; platform: string; packaged: boolean }>
   checkForUpdates: () => Promise<void>
   installUpdate: () => Promise<void>
-  setTheme: (dark: boolean) => Promise<void>
+  setTheme: (dark: boolean, bar?: { color: string; symbol: string } | null) => Promise<void>
   onUpdate: (cb: (s: UpdateStatus) => void) => () => void
   scanWebsite?: (url: string) => Promise<{ ok: true; result: ScanResult } | { ok: false; error: string }>
   onScanProgress?: (cb: (p: ScanProgress) => void) => () => void
@@ -24,10 +24,22 @@ export const platform = desktop?.platform ?? 'web'
 document.documentElement.dataset.platform = platform
 
 /** Keeps light/dark in sync with the setting (and the computer's, when set to Auto). */
+/** The business theme, when the owner has turned it on. */
+export function useBrandTheme() {
+  const brand = useStore((s) => (s.signedIn && s.onboarded && s.settings.design === 'business' ? s.business?.brand : undefined))
+  return useMemo(() => (brand ? buildTheme(brand) : null), [brand])
+}
+/** True while the app is showing dark mode. */
+export function useIsDark() {
+  const theme = useStore((s) => s.settings.theme)
+  const [sys, setSys] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(() => { const mq = matchMedia('(prefers-color-scheme: dark)'); const f = () => setSys(mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f) }, [])
+  return theme === 'dark' || (theme === 'system' && sys)
+}
+
 export function useThemeSync() {
   const theme = useStore((s) => s.settings.theme)
-  const brand = useStore((s) => (s.signedIn && s.onboarded && s.settings.useBrand !== false ? s.business?.brand : undefined))
-  useEffect(() => { applyBrand(brand) }, [brand])
+  const built = useBrandTheme()
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
@@ -36,12 +48,13 @@ export function useThemeSync() {
       root.classList.add('theme-transition')
       setTimeout(() => root.classList.remove('theme-transition'), 400)
       root.classList.toggle('dark', dark)
-      desktop?.setTheme(dark).catch(() => {})
+      const bar = applyTheme(built, dark)
+      desktop?.setTheme(dark, bar).catch(() => {})
     }
     apply()
     mq.addEventListener('change', apply)
     return () => mq.removeEventListener('change', apply)
-  }, [theme])
+  }, [theme, built])
 }
 
 let lastStatus: UpdateStatus | null = null

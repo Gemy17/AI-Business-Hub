@@ -63,9 +63,11 @@ ipcMain.handle('site:scan', async (e, url) => {
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }))
 ipcMain.handle('update:check', () => { if (!app.isPackaged) { send('latest'); return } check() })
 ipcMain.handle('update:install', () => autoUpdater.quitAndInstall(false, true))
-ipcMain.handle('theme:set', (_e, dark) => {
-  if (win && !isMac) { try { win.setTitleBarOverlay(overlay(!!dark)) } catch {} }
-  if (win) win.setBackgroundColor(dark ? '#0A0A0A' : '#FFFFFF')
+const HEX = /^#[\da-f]{6}$/i
+ipcMain.handle('theme:set', (_e, dark, bar) => {
+  const custom = bar && HEX.test(bar.color) && HEX.test(bar.symbol) ? bar : null
+  if (win && !isMac) { try { win.setTitleBarOverlay(custom ? { color: custom.color, symbolColor: custom.symbol, height: 60 } : overlay(!!dark)) } catch {} }
+  if (win) win.setBackgroundColor(custom ? custom.color : dark ? '#0A0A0A' : '#FFFFFF')
 })
 
 if (!app.requestSingleInstanceLock()) app.quit()

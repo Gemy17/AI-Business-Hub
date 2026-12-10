@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, ArrowRight, Check, CornerDownLeft, Home, Hammer, Expand, RefreshCw, House, Building, Warehouse, Plus, ImagePlus, X, Calculator, MessageCircle, Megaphone, FileText, UserPlus, ClipboardList, Globe, Table2, Ban, HardHat, Wrench, ShoppingBag, Coffee, Briefcase, HeartPulse, Smartphone } from 'lucide-react'
@@ -13,7 +13,9 @@ import { useStore } from '@/lib/store'
 import { TOOLS } from '@/tools/registry'
 import { cn } from '@/lib/cn'
 import { desktop } from '@/lib/system'
-import { guessAbout, guessIndustry } from '@/lib/brand'
+import { brandFromScan, guessAbout, guessIndustry } from '@/lib/brand'
+import { buildTheme } from '@/lib/theme'
+import { DesignChoice } from '@/components/DesignPreview'
 import type { ScanProgress, ScanResult } from '@/lib/types'
 
 const STATES = [
@@ -45,14 +47,14 @@ const CURRENT = [
   { v: 'A website', icon: Globe }, { v: 'An app', icon: Smartphone }, { v: 'Spreadsheets', icon: Table2 }, { v: 'None yet', icon: Ban },
 ]
 
-interface Data { site?: ScanResult; siteUrl: string; name: string; industry: string; about: string; abn: string; state: string; logo?: string; buildTypes: string[]; teamSize: string; helpWith: string[]; currentTools: string[]; interested: string[] }
+interface Data { site?: ScanResult; design?: 'business' | 'hub'; siteUrl: string; name: string; industry: string; about: string; abn: string; state: string; logo?: string; buildTypes: string[]; teamSize: string; helpWith: string[]; currentTools: string[]; interested: string[] }
 
 const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
 const fmtAbn = (s: string) => s.replace(/\D/g, '').slice(0, 11).replace(/^(\d{2})(\d{0,3})(\d{0,3})(\d{0,3}).*/, (_, a, b, c, d) => [a, b, c, d].filter(Boolean).join(' '))
 const ease = [0.22, 1, 0.36, 1] as const
 
 const GROUPS = [
-  { title: 'Your business', steps: ['website', 'name', 'industry', 'what', 'abn', 'state', 'logo'] },
+  { title: 'Your business', steps: ['website', 'design', 'name', 'industry', 'what', 'abn', 'state', 'logo'] },
   { title: 'Your team', steps: ['team'] },
   { title: 'What you need', steps: ['help', 'current', 'tools'] },
 ]
@@ -69,8 +71,10 @@ export function Onboarding() {
   const first = user?.name.split(' ')[0] ?? ''
   const building = d.industry === 'Building & construction'
 
+  const preview = useMemo(() => (d.site?.design ? buildTheme({ colors: d.site.colors, font: d.site.font ?? undefined, design: d.site.design }) : null), [d.site])
   const steps = [
     { key: 'website', q: `Welcome, ${first}. Does your business have a website?`, sub: 'We’ll read it to learn about your business, fill in most of this for you, and match the app to your brand.', ok: !!d.site, skip: d.site ? undefined : 'No website' },
+    ...(preview ? [{ key: 'design', q: 'Want your Hub to look like your business?', sub: 'We’ll copy your website’s colours, fonts, buttons and banner onto the whole Hub. It’s free, and you can change it any time in Settings.', ok: !!d.design }] : []),
     { key: 'name', q: d.site ? 'Is this your business name?' : 'What’s your business called?', sub: 'This is how it’ll show across the app.', ok: d.name.trim().length > 1 },
     { key: 'industry', q: 'What kind of business is it?', sub: 'Your tools will be set up to suit it.', ok: !!d.industry },
     building
@@ -87,13 +91,20 @@ export function Onboarding() {
   const s = steps[step]!
   const last = step === steps.length - 1
 
-  const finish = () => {
+  const setSetting = useStore((s) => s.setSetting)
+  const setTheme = useStore((s) => s.setTheme)
+  const finish = async () => {
     setFinishing(true)
+    const started = Date.now()
+    const brand = d.site ? await brandFromScan(d.site) : undefined
+    const useDesign = d.design === 'business' && !!preview
     setTimeout(() => {
-      complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt } : undefined, brand: d.site && (d.site.colors.length || d.site.font) ? { colors: d.site.colors, accent: d.site.colors[0], font: d.site.font ?? undefined } : undefined, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
+      setSetting('design', useDesign ? 'business' : 'hub')
+      if (useDesign && preview) setTheme(preview.native)
+      complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt } : undefined, brand, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
       nav('/', { replace: true })
-      toast.success('Your business is all set up')
-    }, 2400)
+      toast.success(useDesign ? `Your Hub is set up in ${d.name.trim()}’s style` : 'Your business is all set up')
+    }, Math.max(0, (useDesign ? 3200 : 2400) - (Date.now() - started)))
   }
   const next = () => {
     if (!s.ok) return
@@ -104,7 +115,7 @@ export function Onboarding() {
     setDir(1); setStep((n) => n + 1)
   }
   const back = () => { setDir(-1); setStep((n) => Math.max(0, n - 1)) }
-  const skip = () => { if (s.key === 'abn') set({ abn: '' }); if (s.key === 'website') set({ site: undefined }); setDir(1); setStep((n) => n + 1) }
+  const skip = () => { if (s.key === 'abn') set({ abn: '' }); if (s.key === 'website') set({ site: undefined, design: undefined }); setDir(1); setStep((n) => n + 1) }
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement) && !(s.key === 'website' && !d.site)) { e.preventDefault(); next() } }
@@ -112,7 +123,7 @@ export function Onboarding() {
     return () => window.removeEventListener('keydown', k)
   })
 
-  if (finishing) return <Finishing name={d.name} logo={d.logo} />
+  if (finishing) return <Finishing name={d.name} logo={d.logo} design={d.design === 'business' && !!preview} />
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="relative flex h-full">
@@ -124,7 +135,7 @@ export function Onboarding() {
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-white/40">Setting up</p>
           <div className="mt-5 space-y-6">
             {GROUPS.map((g) => {
-              const idx = g.steps.map((k) => steps.findIndex((x) => x.key === k))
+              const idx = g.steps.map((k) => steps.findIndex((x) => x.key === k)).filter((i) => i >= 0)
               const done = idx.every((i) => i < step)
               const active = idx.includes(step)
               return (
@@ -178,7 +189,7 @@ export function Onboarding() {
                 <p className="text-[13px] font-medium tabular-nums text-muted">Question {step + 1} of {steps.length}</p>
                 <h1 className="mt-2 text-balance text-[32px] font-semibold leading-[1.1] tracking-[-0.025em]">{s.q}</h1>
                 <p className="mt-2.5 text-[16px] text-muted">{s.sub}</p>
-                <div className="mt-9"><StepBody k={s.key === 'what' ? (building ? 'build' : 'about') : s.key} d={d} set={set} /></div>
+                <div className="mt-9">{s.key === 'design' && preview ? <DesignChoice theme={preview} value={d.design} onChange={(v) => set({ design: v })} name={d.name.trim() || d.site?.name || 'Your business'} logo={d.logo} /> : <StepBody k={s.key === 'what' ? (building ? 'build' : 'about') : s.key} d={d} set={set} />}</div>
               </motion.div>
             </AnimatePresence>
             <div className="sticky bottom-0 -mx-8 mt-10 flex items-center gap-2 bg-gradient-to-t from-bg via-bg to-bg/0 px-8 pb-2 pt-6">
@@ -258,10 +269,12 @@ function StepBody({ k, d, set }: { k: string; d: Data; set: (p: Partial<Data>) =
   return null
 }
 
-function Finishing({ name, logo }: { name: string; logo?: string }) {
-  const items = ['Saving your business profile', 'Setting up your business database', 'Building your dashboard']
+function Finishing({ name, logo, design }: { name: string; logo?: string; design?: boolean }) {
+  const items = design
+    ? ['Saving your business profile', 'Setting up your business database', 'Copying your colours and fonts', 'Styling your buttons, cards and banner', 'Building your dashboard']
+    : ['Saving your business profile', 'Setting up your business database', 'Building your dashboard']
   const [done, setDone] = useState(0)
-  useEffect(() => { const t = setInterval(() => setDone((n) => Math.min(n + 1, items.length)), 650); return () => clearInterval(t) }, [items.length])
+  useEffect(() => { const t = setInterval(() => setDone((n) => Math.min(n + 1, items.length)), design ? 600 : 650); return () => clearInterval(t) }, [items.length, design])
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative flex h-full flex-col items-center justify-center bg-[#0A0A0A] px-6 text-white">
       <div className="drag absolute inset-x-0 top-0 h-[60px]" />
@@ -326,7 +339,7 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
             <p className="truncate text-[17px] font-semibold tracking-tightish">{site.name}</p>
             <p className="truncate text-[13px] text-muted">{site.url.replace(/^https?:\/\//, '')} · {fmtPages(site.pages.length)}</p>
           </div>
-          <button onClick={() => set({ site: undefined })} className="text-[13px] font-medium text-muted hover:text-ink">Change</button>
+          <button onClick={() => set({ site: undefined, design: undefined })} className="text-[13px] font-medium text-muted hover:text-ink">Change</button>
         </div>
         <div className="grid grid-cols-2 gap-5 p-5">
           <div>
@@ -387,7 +400,7 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
       {!canScan && <p className="mt-3 text-[13px] text-muted">Website reading works in the installed app.</p>}
       <ul className="mt-8 space-y-3 text-[14.5px] text-muted">
         <li className="flex items-center gap-3"><Check className="h-4 w-4 text-accent" strokeWidth={2.5} /> Fills in your business details for you</li>
-        <li className="flex items-center gap-3"><Check className="h-4 w-4 text-accent" strokeWidth={2.5} /> Matches the app to your logo, colours and font</li>
+        <li className="flex items-center gap-3"><Check className="h-4 w-4 text-accent" strokeWidth={2.5} /> Can make the whole Hub look like your business</li>
         <li className="flex items-center gap-3"><Check className="h-4 w-4 text-accent" strokeWidth={2.5} /> Every AI tool learns your business from it</li>
       </ul>
     </div>

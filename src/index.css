@@ -14,6 +14,9 @@
   --accent-ink: 255 255 255;
   --good: 22 163 74;
   --bad: 220 38 38;
+  --btn: 10 10 10;
+  --btn-ink: 255 255 255;
+  --nav: 255 255 255;
   color-scheme: light;
 }
 .dark {
@@ -28,13 +31,26 @@
   --accent-ink: 10 10 10;
   --good: 74 222 128;
   --bad: 248 113 113;
+  --btn: 245 245 244;
+  --btn-ink: 10 10 10;
+  --nav: 10 10 10;
   color-scheme: dark;
 }
+
+/* Business design (see src/lib/theme.ts). Cards, pop-overs and the top bar
+   get their own text colours, so text stays readable on whatever it sits on. */
+html.brand-on .card, html.brand-on .bg-surface, html.brand-on [data-surface] {
+  --ink: var(--s-ink); --muted: var(--s-muted); --faint: var(--s-faint); --line: var(--s-line); --subtle: var(--s-subtle);
+  --accent: var(--s-accent); --accent-ink: var(--s-accent-ink); --bg: var(--surface);
+  color: rgb(var(--ink));
+}
+html.brand-on [data-nav] { --ink: var(--n-ink); --muted: var(--n-muted); --line: var(--n-line); --subtle: var(--n-subtle); color: rgb(var(--ink)); }
+html.brand-on .btn-r { border-radius: var(--r-btn); text-transform: var(--btn-case); }
 
 html, body, #root { height: 100%; }
 body {
   @apply bg-bg text-ink font-sans antialiased;
-  --font-sans: 'Inter var', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif;
+  --font-sans-fallback: 'Inter var', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif;
   font-feature-settings: 'cv11', 'ss01', 'ss03';
   letter-spacing: -0.006em;
   -webkit-tap-highlight-color: transparent;

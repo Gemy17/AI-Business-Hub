@@ -7,8 +7,8 @@ type Variant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger'
 type Size = 'sm' | 'md' | 'lg'
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-ink text-bg hover:bg-ink/90',
-  accent: 'bg-accent text-accent-ink hover:brightness-[1.06]',
+  primary: 'btn-r bg-btn text-btn-ink hover:brightness-[1.08]',
+  accent: 'btn-r bg-accent text-accent-ink hover:brightness-[1.06]',
   secondary: 'bg-surface text-ink border border-line hover:bg-subtle',
   ghost: 'text-ink hover:bg-subtle',
   danger: 'bg-surface text-bad border border-line hover:bg-bad/5',

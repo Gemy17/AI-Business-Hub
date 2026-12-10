@@ -1,10 +1,15 @@
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { NavLink, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Building2, LogOut, Monitor, Moon, Palette, RefreshCw, Sun, User, Laptop, Trash2 } from 'lucide-react'
+import { Building2, LogOut, Monitor, Moon, Palette, RefreshCw, Sun, User, Laptop, Trash2, Sparkles } from 'lucide-react'
+import { AnimatePresence } from 'framer-motion'
 import { Page, PageHeader } from './AppShell'
 import { Section, Row } from '@/components/Bits'
-import { Avatar, Badge, Switch } from '@/components/ui/Controls'
+import { Avatar, Badge, Segmented, Switch } from '@/components/ui/Controls'
+import { DesignChoice } from '@/components/DesignPreview'
+import { DesignBuilder } from '@/components/DesignBuilder'
+import { buildTheme } from '@/lib/theme'
+import { brandFromScan } from '@/lib/brand'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Sheet } from '@/components/ui/Sheet'
@@ -12,7 +17,7 @@ import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { APP_VERSION, desktop, useUpdateStatus } from '@/lib/system'
 import { cn } from '@/lib/cn'
-import type { ThemePref } from '@/lib/types'
+import type { Brand, ScanResult, ThemePref } from '@/lib/types'
 
 const TABS = [
   { slug: 'appearance', label: 'Appearance', icon: Palette },
@@ -31,7 +36,7 @@ export function SettingsPage() {
         <nav className="flex w-52 shrink-0 flex-col gap-0.5">
           {TABS.map((t) => (
             <NavLink key={t.slug} to={`/settings/${t.slug}`} className={cn('relative flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 text-[14px] font-medium transition-colors', t.slug === tab.slug ? 'text-ink' : 'text-muted hover:text-ink')}>
-              {t.slug === tab.slug && <motion.span layoutId="settings-tab" className="absolute inset-0 rounded-lg bg-subtle ring-1 ring-line" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
+              {t.slug === tab.slug && <motion.span layoutId="settings-tab" className="absolute inset-0 rounded-lg bg-ink/[0.06] ring-1 ring-line" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
               <t.icon className="relative h-4 w-4" /><span className="relative">{t.label}</span>
             </NavLink>
           ))}
@@ -69,7 +74,9 @@ function Appearance() {
     { v: 'light', label: 'Light', icon: Sun }, { v: 'dark', label: 'Dark', icon: Moon }, { v: 'system', label: 'Auto', icon: Monitor },
   ]
   return (
-    <Section title="Appearance">
+    <>
+    <BusinessDesign />
+    <Section title="Light and dark">
       <div className="grid grid-cols-3 gap-3 p-5">
         {opts.map((o) => (
           <motion.button key={o.v} whileTap={{ scale: 0.97 }} onClick={() => setTheme(o.v)} className={cn('rounded-xl border p-2 text-left transition-[border-color,box-shadow]', theme === o.v ? 'border-ink shadow-[0_0_0_1px_rgb(var(--ink))]' : 'border-line hover:border-ink/25')}>
@@ -80,16 +87,113 @@ function Appearance() {
           </motion.button>
         ))}
       </div>
-      <p className="px-5 pb-5 text-[13px] text-muted">Auto follows your computer or phone’s setting.</p>
+      <p className="px-5 pb-5 text-[13px] text-muted">Auto follows your computer’s setting.</p>
     </Section>
+    </>
+  )
+}
+
+const CORNERS: { value: NonNullable<Brand['roundness']>; label: string }[] = [
+  { value: 'site', label: 'Like my website' }, { value: 'square', label: 'Square' }, { value: 'soft', label: 'Soft' }, { value: 'round', label: 'Round' },
+]
+
+/** Build the whole Hub's look from the business's website, switch it on or off, and tweak it. */
+function BusinessDesign() {
+  const b = useStore((s) => s.business)!
+  const update = useStore((s) => s.updateBusiness)
+  const design = useStore((s) => s.settings.design) ?? 'hub'
+  const setSetting = useStore((s) => s.setSetting)
+  const setTheme = useStore((s) => s.setTheme)
+  const theme = useMemo(() => (b.brand?.design ? buildTheme(b.brand) : null), [b.brand])
+  const [url, setUrl] = useState(b.website?.url ?? '')
+  const [building, setBuilding] = useState<string | null>(null)
+  const brand = b.brand
+  const tweak = (p: Partial<Brand>) => brand && update({ brand: { ...brand, ...p } })
+
+  const choose = (v: 'business' | 'hub') => {
+    if (v === design) return
+    setSetting('design', v)
+    if (v === 'business' && theme) setTheme(theme.native)
+    toast.success(v === 'business' ? `The Hub now matches ${b.name}` : 'Back to the standard look')
+  }
+  const onDone = useCallback(async (site: ScanResult) => {
+    const next = await brandFromScan(site, useStore.getState().business?.brand)
+    const cur = useStore.getState().business!
+    update({ brand: next, website: { url: site.url, description: site.description, pages: site.pages, scannedAt: site.scannedAt }, logo: cur.logo || site.logo || undefined })
+    const t = next ? buildTheme(next) : null
+    setTimeout(() => {
+      setBuilding(null)
+      if (t) { setSetting('design', 'business'); setTheme(t.native); toast.success(`The Hub now matches ${cur.name}`) }
+      else toast.error('We couldn’t find a design on that website')
+    }, 700)
+  }, [update, setSetting, setTheme])
+  const onFail = useCallback(() => { setBuilding(null); toast.error('We couldn’t open that website. Check the address and try again.') }, [])
+
+  return (
+    <>
+      <AnimatePresence>{building && <DesignBuilder url={building} name={b.name} onDone={onDone} onFail={onFail} />}</AnimatePresence>
+      <Section title="Your business’s design" action={theme ? <Badge>Free, no AI credits</Badge> : undefined}>
+        {theme ? (
+          <div className="space-y-5 p-5">
+            <DesignChoice theme={theme} value={design} onChange={choose} name={b.name} logo={b.logo} />
+            {design === 'business' && brand && (
+              <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-5 border-t border-line pt-5">
+                {theme.accents.length > 1 && (
+                  <div>
+                    <p className="label mb-2">Accent colour</p>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button onClick={() => tweak({ accent: undefined })} className={cn('h-9 rounded-full px-3.5 text-[13px] font-medium ring-offset-2 ring-offset-surface', !brand.accent ? 'ring-2 ring-ink' : 'ring-1 ring-inset ring-line')}>Auto</button>
+                      {theme.accents.map((c) => (
+                        <button key={c} onClick={() => tweak({ accent: c })} title={c} aria-label={`Accent ${c}`} className={cn('h-9 w-9 rounded-full ring-offset-2 ring-offset-surface transition-shadow', brand.accent === c ? 'ring-2 ring-ink' : 'ring-1 ring-inset ring-black/10')} style={{ background: c }} />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <p className="label mb-2">Corners</p>
+                  <Segmented id="corners" value={brand.roundness ?? 'site'} onChange={(v) => tweak({ roundness: v })} options={CORNERS} />
+                </div>
+                {brand.font && (
+                  <div className="flex items-center justify-between gap-4">
+                    <div><p className="text-[14px] font-medium">Use my website’s font</p><p className="text-[12.5px] text-muted">{brand.font.family}{brand.design?.bodyFont && brand.design.bodyFont.family !== brand.font.family ? ` and ${brand.design.bodyFont.family}` : ''}</p></div>
+                    <Switch checked={brand.fonts !== false} onChange={(v) => tweak({ fonts: v })} label="Use my website’s font" />
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-4">
+                  <div><p className="text-[14px] font-medium">Show my banner on the dashboard</p><p className="text-[12.5px] text-muted">{brand.design?.heroImage ? 'Uses the photo from the top of your website' : 'In your brand colour'}</p></div>
+                  <Switch checked={brand.banner !== false} onChange={(v) => tweak({ banner: v })} label="Show my banner" />
+                </div>
+              </motion.div>
+            )}
+            <div className="flex items-center justify-between gap-4 rounded-xl bg-subtle px-4 py-3">
+              <p className="min-w-0 truncate text-[13px] text-muted">Made from {(b.website?.url ?? '').replace(/^https?:\/\//, '').replace(/\/$/, '')}. Changed your website?</p>
+              <Button variant="secondary" size="sm" disabled={!desktop?.scanWebsite || !b.website} onClick={() => b.website && setBuilding(b.website.url)}><RefreshCw className="h-3.5 w-3.5" /> Build again</Button>
+            </div>
+          </div>
+        ) : (
+          <div className="p-5">
+            <div className="flex items-start gap-4">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent"><Sparkles className="h-5 w-5" /></span>
+              <div>
+                <p className="text-[15px] font-semibold">Make the Hub look like your business</p>
+                <p className="mt-1 text-[13.5px] text-muted">We read your website and copy its colours, fonts, buttons, cards and banner onto the whole Hub. It’s free and uses no AI credits. You can switch back any time.</p>
+              </div>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <div className="flex-1"><Input placeholder="yourbusiness.com.au" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && url.trim()) setBuilding(url.trim()) }} /></div>
+              <Button variant="accent" className="h-11" disabled={!desktop?.scanWebsite || !url.trim()} onClick={() => setBuilding(url.trim())}>Build my design</Button>
+            </div>
+            {!desktop?.scanWebsite && <p className="mt-3 text-[13px] text-muted">This works in the installed app.</p>}
+          </div>
+        )}
+      </Section>
+    </>
   )
 }
 
 function WebsiteSettings() {
   const b = useStore((s) => s.business)!
   const update = useStore((s) => s.updateBusiness)
-  const useBrand = useStore((s) => s.settings.useBrand !== false)
-  const setSetting = useStore((s) => s.setSetting)
   const [url, setUrl] = useState(b.website?.url ?? '')
   const [busy, setBusy] = useState(false)
   const scan = async () => {
@@ -99,16 +203,15 @@ function WebsiteSettings() {
     setBusy(false)
     if (!r.ok) { toast.error('Couldn’t open that website'); return }
     const site = r.result
-    const accent = b.brand?.accent && site.colors.includes(b.brand.accent) ? b.brand.accent : site.colors[0]
     update({
       website: { url: site.url, description: site.description, pages: site.pages, scannedAt: site.scannedAt },
-      brand: { colors: site.colors, accent, font: site.font ?? undefined },
+      brand: await brandFromScan(site, b.brand),
       logo: b.logo || site.logo || undefined,
     })
     toast.success(`Read ${site.pages.length} pages. Your tools are up to date`)
   }
   return (
-    <Section title="Website & brand">
+    <Section title="Website">
       <div className="space-y-4 p-5">
         <div className="flex gap-2">
           <div className="flex-1"><Input placeholder="yourbusiness.com.au" value={url} onChange={(e) => setUrl(e.target.value)} /></div>
@@ -117,24 +220,6 @@ function WebsiteSettings() {
         <p className="text-[13px] text-muted">
           {b.website ? `Read ${b.website.pages.length} pages on ${new Date(b.website.scannedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'long' })}. Every AI tool uses this to learn your business.` : 'Add your website and every AI tool will learn your business from it.'}
         </p>
-        {b.brand && (
-          <>
-            <div className="flex items-center justify-between rounded-xl border border-line px-4 py-3">
-              <div><p className="text-[14px] font-medium">Use my brand colour and font</p><p className="text-[12.5px] text-muted">Matches the app to your website{b.brand.font ? ` (${b.brand.font.family})` : ''}</p></div>
-              <Switch checked={useBrand} onChange={(v) => setSetting('useBrand', v)} label="Use brand" />
-            </div>
-            {useBrand && b.brand.colors.length > 1 && (
-              <div>
-                <p className="label mb-2">Accent colour</p>
-                <div className="flex gap-2.5">
-                  {b.brand.colors.map((c) => (
-                    <button key={c} onClick={() => update({ brand: { ...b.brand!, accent: c } })} title={c} className={cn('h-9 w-9 rounded-full ring-offset-2 ring-offset-surface transition-shadow', (b.brand!.accent ?? b.brand!.colors[0]) === c ? 'ring-2 ring-ink' : 'ring-1 ring-inset ring-black/10')} style={{ background: c }} />
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
       </div>
     </Section>
   )

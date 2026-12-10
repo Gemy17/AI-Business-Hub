@@ -7,7 +7,8 @@ import { PinnedWidgets } from '@/components/ToolWidget'
 import { ToolIcon } from '@/components/ToolIcon'
 import { Avatar, Badge, Empty } from '@/components/ui/Controls'
 import { useStore } from '@/lib/store'
-import { greeting } from '@/lib/system'
+import { greeting, useBrandTheme, useIsDark } from '@/lib/system'
+import { darken, isBold, textOn, type Theme } from '@/lib/theme'
 import { TOOLS } from '@/tools/registry'
 import { cn } from '@/lib/cn'
 
@@ -37,6 +38,34 @@ function Stat({ label, value, note, locked, i }: { label: string; value: string;
   )
 }
 
+/** Big banner in the business's own colours, with the photo from the top of their website. */
+function BrandBanner({ theme, dark, name, logo, hello }: { theme: Theme; dark: boolean; name: string; logo?: string; hello: string }) {
+  const p = dark ? theme.dark : theme.light
+  let colour = isBold(p.nav) ? p.nav : isBold(p.bg) ? p.bg : p.accent
+  if (colour === p.bg) colour = darken(colour, 0.12)
+  const ink = textOn(colour)
+  const img = theme.banner?.image
+  const line = theme.banner?.title
+  return (
+    <motion.div {...rise(0)} className="relative mb-8 flex min-h-[230px] items-end overflow-hidden rounded-3xl shadow-card" style={{ background: colour, color: ink }}>
+      {img && (
+        <>
+          <motion.img initial={{ scale: 1.06, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }} src={img} alt="" className="absolute inset-y-0 right-0 h-full w-[62%] object-cover" />
+          <div className="absolute inset-0" style={{ background: `linear-gradient(90deg, ${colour} 0%, ${colour} 38%, ${colour}cc 52%, ${colour}00 80%)` }} />
+        </>
+      )}
+      <div className="relative flex items-center gap-6 p-9">
+        <span className="rounded-[22px] p-1" style={{ background: ink === '#FFFFFF' ? 'rgb(255 255 255 / 0.18)' : 'rgb(0 0 0 / 0.06)' }}><Avatar name={name} src={logo} size={76} className="!rounded-[18px]" /></span>
+        <div className="min-w-0 max-w-[560px]">
+          <p className="text-[16px] opacity-80">{hello}</p>
+          <h1 className="mt-0.5 truncate text-[40px] font-semibold leading-tight tracking-[-0.03em]">{name}</h1>
+          {line && <p className="mt-1.5 line-clamp-2 text-[15px] opacity-85">{line}</p>}
+        </div>
+      </div>
+    </motion.div>
+  )
+}
+
 export function Dashboard() {
   const nav = useNavigate()
   const business = useStore((s) => s.business)!
@@ -44,12 +73,16 @@ export function Dashboard() {
   const notifications = useStore((s) => s.notifications)
   const waitlist = useStore((s) => s.waitlist)
 
+  const theme = useBrandTheme()
+  const dark = useIsDark()
+  const design = useStore((s) => s.settings.design)
   const unread = notifications.filter((n) => !n.read).length
   const setup = [
     { label: 'Create your account', done: true, to: '/settings/account' },
     { label: 'Add your business details', done: true, to: '/settings/business' },
     { label: 'Add your website', done: !!business.website, to: '/settings/business' },
     { label: 'Add your ABN', done: business.abn.replace(/\D/g, '').length === 11, to: '/settings/business' },
+    { label: 'Match the Hub to your brand', done: design === 'business', to: '/settings/appearance' },
     { label: 'Upload your logo', done: !!business.logo, to: '/settings/business' },
     { label: 'Tell your AI about how you work', done: business.notes.trim().length > 20, to: '/settings/business' },
   ]
@@ -62,6 +95,7 @@ export function Dashboard() {
   return (
     <Page>
       {/* Header */}
+      {theme?.banner ? <BrandBanner theme={theme} dark={dark} name={business.name} logo={business.logo} hello={`${greeting()}, ${user?.name.split(' ')[0] ?? ''}`} /> : (
       <motion.div {...rise(0)} className="mb-10 flex items-center gap-6">
         <Avatar name={business.name} src={business.logo} size={76} className="!rounded-[22px]" />
         <div className="min-w-0">
@@ -69,6 +103,7 @@ export function Dashboard() {
           <h1 className="mt-0.5 truncate text-[40px] font-semibold leading-tight tracking-[-0.03em]">{business.name}</h1>
         </div>
       </motion.div>
+      )}
 
       {/* Stats: only real numbers */}
       <div className="grid grid-cols-3 gap-5">

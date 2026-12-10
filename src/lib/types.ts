@@ -47,6 +47,26 @@ export interface Brand {
   /** The one used as the app's accent colour. */
   accent?: string
   font?: { family: string; data: string | null }
+  /** The website's look, as the scanner saw it. The Hub's full theme is built from this. */
+  design?: SiteDesign
+  /** Owner's tweaks to the business design. */
+  roundness?: 'site' | 'square' | 'soft' | 'round'
+  fonts?: boolean
+  banner?: boolean
+}
+export interface SiteDesign {
+  /** How much of the page each background colour covers (hex -> samples; 'image' for photos). */
+  areas: Record<string, number>
+  firstScreen: Record<string, number>
+  /** 'bg|text' -> how often that text colour sits on that background. */
+  pairs: Record<string, number>
+  cards: { bg: string; under: string; radius: number; shadow: boolean; border: string | null }[]
+  buttons: { bg: string; ink: string | null; radius: number; h: number; upper: boolean; weight: number; top: boolean; under: string }[]
+  header: { bg: string; ink: string | null } | null
+  title: string
+  tagline: string
+  heroImage: string | null
+  bodyFont?: { family: string; data: string | null } | null
 }
 
 /** What the website scanner returns. */
@@ -59,6 +79,7 @@ export interface ScanResult {
   colors: string[]
   font: { family: string; data: string | null } | null
   logo: string | null
+  design?: SiteDesign | null
   pages: WebsitePage[]
   scannedAt: string
 }
@@ -78,7 +99,7 @@ export interface Notification {
 
 export interface Settings {
   theme: ThemePref
-  /** Theme the app with the business's brand colour and font. */
-  useBrand?: boolean
+  /** 'business' = the whole Hub styled like the business's website. 'hub' = the standard look. */
+  design?: 'business' | 'hub'
   emailUpdates: boolean
 }

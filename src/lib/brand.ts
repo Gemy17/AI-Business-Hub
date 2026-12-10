@@ -1,41 +1,20 @@
-import type { Brand } from './types'
+import type { Brand, ScanResult } from './types'
+import { shrinkImage } from './theme'
 
-/*
- * Brand theming. The app keeps its black and white base; the business's
- * brand colour replaces the orange accent and its font is used for headings.
- */
-
-const hexToRgb = (h: string) => {
-  const m = h.replace('#', '').match(/^([\da-f]{6})$/i)
-  if (!m) return null
-  return [0, 2, 4].map((i) => parseInt(m[1]!.slice(i, i + 2), 16)) as [number, number, number]
-}
-const lum = ([r, g, b]: number[]) => {
-  const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
-  return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!)
-}
-
-let styleEl: HTMLStyleElement | null = null
-
-export function applyBrand(brand?: Brand) {
-  const root = document.documentElement
-  const accent = brand?.accent ?? brand?.colors[0]
-  const rgb = accent ? hexToRgb(accent) : null
-  if (rgb) {
-    const v = rgb.join(' ')
-    root.style.setProperty('--accent', v)
-    root.style.setProperty('--accent-ink', lum(rgb) > 0.45 ? '10 10 10' : '255 255 255')
-  } else {
-    root.style.removeProperty('--accent')
-    root.style.removeProperty('--accent-ink')
+/** The brand record saved from a website scan. Keeps the owner's earlier tweaks. */
+export async function brandFromScan(site: ScanResult, prev?: Brand): Promise<Brand | undefined> {
+  if (!site.colors.length && !site.font && !site.design) return prev
+  const design = site.design ? { ...site.design, heroImage: site.design.heroImage ? await shrinkImage(site.design.heroImage) : null } : undefined
+  return {
+    colors: site.colors,
+    accent: prev?.accent && site.colors.includes(prev.accent) ? prev.accent : undefined,
+    font: site.font ?? undefined,
+    design, roundness: prev?.roundness, fonts: prev?.fonts, banner: prev?.banner,
   }
-  if (!styleEl) { styleEl = document.createElement('style'); document.head.appendChild(styleEl) }
-  const f = brand?.font
-  styleEl.textContent = f
-    ? `${f.data ? `@font-face{font-family:"Brand ${f.family}";src:url(${f.data}) format("woff2");font-weight:100 900;font-display:swap}` : ''}
-       h1,h2,.brand-font{font-family:"Brand ${f.family}","${f.family}",var(--font-sans,inherit)}`
-    : ''
 }
+
+
+// Guesses from the website's text. The full theme lives in theme.ts.
 
 /** Best guess at the kind of business from its website text. Only pre-fills; the owner confirms. */
 export function guessIndustry(text: string): string {

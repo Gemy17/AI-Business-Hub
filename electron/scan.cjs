@@ -42,6 +42,86 @@ const EXTRACT = `(() => {
   }
 })()`
 
+// Runs inside the scanned page after EXTRACT. Reads the site's look: which
+// background colours cover the page, what text sits on them, and how its
+// cards, buttons, header and hero are styled. Plain data only.
+const DESIGN = `(async () => {
+  const vw = innerWidth, vh = innerHeight
+  const op = (c) => { if (!c || c.indexOf('rgb') !== 0) return null; const p = c.slice(c.indexOf('(') + 1, c.indexOf(')')).split(',').map(parseFloat); if (p.length > 3 && p[3] < 0.85) return null; return 'rgb(' + p.slice(0, 3).map(Math.round).join(',') + ')' }
+  const isImg = (e) => ['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME'].includes(e.tagName)
+  const rootBg = op(getComputedStyle(document.body).backgroundColor) || op(getComputedStyle(document.documentElement).backgroundColor) || 'rgb(255,255,255)'
+  const bgOf = (el) => {
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      if (isImg(e)) return 'image'
+      const cs = getComputedStyle(e)
+      if (e !== document.body && e !== document.documentElement && cs.backgroundImage.indexOf('url(') >= 0) return 'image'
+      const c = op(cs.backgroundColor); if (c) return c
+    }
+    return rootBg
+  }
+  const bump = (o, k, n) => { o[k] = (o[k] || 0) + (n || 1) }
+  const areas = {}, firstScreen = {}
+  const H = Math.max(document.documentElement.scrollHeight, vh)
+  const stops = Math.min(6, Math.ceil(H / vh))
+  for (let s = 0; s < stops; s++) {
+    scrollTo(0, s * vh); await new Promise((r) => setTimeout(r, 150))
+    for (let y = 0; y < 14; y++) for (let x = 0; x < 20; x++) {
+      const el = document.elementFromPoint((x + 0.5) * vw / 20, (y + 0.5) * vh / 14)
+      if (!el) continue
+      const c = bgOf(el); bump(areas, c); if (s === 0) bump(firstScreen, c)
+    }
+  }
+  scrollTo(0, 0); await new Promise((r) => setTimeout(r, 150))
+  const pairs = {}
+  let n = 0
+  for (const el of document.querySelectorAll('p, li, h1, h2, h3, span, a, td')) {
+    if (++n > 1500) break
+    const t = (el.innerText || '').trim(); if (t.length < 3) continue
+    const ink = op(getComputedStyle(el).color); if (!ink) continue
+    const bg = bgOf(el); if (bg !== 'image') bump(pairs, bg + '|' + ink, t.length > 20 ? 2 : 1)
+  }
+  const cards = []; n = 0
+  for (const el of document.querySelectorAll('div, section, article, li, a, form, aside')) {
+    if (++n > 5000 || cards.length >= 80) break
+    const r = el.getBoundingClientRect(); if (r.width < 160 || r.width > vw * 0.75 || r.height < 90 || r.height > 900) continue
+    const cs = getComputedStyle(el)
+    const bg = op(cs.backgroundColor), shadow = cs.boxShadow !== 'none', border = parseFloat(cs.borderTopWidth) > 0 ? op(cs.borderTopColor) : null
+    if (!bg && !shadow && !border) continue
+    const under = bgOf(el.parentElement); if (under === 'image') continue
+    if (bg && bg === under && !shadow && !border) continue
+    cards.push({ bg: bg || under, under, radius: parseFloat(cs.borderTopLeftRadius) || 0, shadow, border })
+  }
+  const buttons = []; n = 0
+  for (const el of document.querySelectorAll('button, a, [role=button], input[type=submit]')) {
+    if (++n > 2000 || buttons.length >= 60) break
+    const r = el.getBoundingClientRect(); if (r.width < 50 || r.width > 420 || r.height < 26 || r.height > 90) continue
+    const cs = getComputedStyle(el); const bg = op(cs.backgroundColor); if (!bg) continue
+    const under = bgOf(el.parentElement); if (bg === under) continue
+    buttons.push({ bg, ink: op(cs.color), radius: parseFloat(cs.borderTopLeftRadius) || 0, h: Math.round(r.height), upper: cs.textTransform === 'uppercase', weight: parseInt(cs.fontWeight) || 400, top: r.top + scrollY < vh * 1.2, under })
+  }
+  let header = null
+  const hdr = [...document.querySelectorAll('header, nav, [class*=header i], [class*=navbar i], [id*=header i]')].find((e) => { const r = e.getBoundingClientRect(); return r.top < 40 && r.width > vw * 0.7 && r.height > 30 && r.height < 220 })
+  if (hdr) { const a = [...hdr.querySelectorAll('a')].find((x) => (x.innerText || '').trim().length > 1); header = { bg: bgOf(hdr), ink: op(getComputedStyle(a || hdr).color) } }
+  const h1 = [...document.querySelectorAll('h1, h2')].find((e) => { const r = e.getBoundingClientRect(); return r.top < vh * 1.4 && r.height > 0 && (e.innerText || '').trim().length > 2 })
+  let tagline = ''
+  if (h1) {
+    const top = h1.getBoundingClientRect().top
+    const p = [...document.querySelectorAll('p')].find((x) => { const t = (x.innerText || '').trim(); const r = x.getBoundingClientRect(); return t.length > 25 && t.length < 260 && r.top >= top && r.top < vh * 1.6 })
+    tagline = p ? p.innerText.trim() : ''
+  }
+  let heroImage = null, best = 0
+  for (const el of document.querySelectorAll('img, picture img, section, div, header, figure')) {
+    const r = el.getBoundingClientRect(); if (r.top > vh * 0.9 || r.bottom < 60 || r.width < vw * 0.35 || r.height < 220) continue
+    let src = null
+    if (el.tagName === 'IMG') src = el.currentSrc || el.src
+    else { const bi = getComputedStyle(el).backgroundImage; const i = bi.indexOf('url('); if (i >= 0) src = bi.slice(i + 4, bi.indexOf(')', i)).split('"').join('').split("'").join('') }
+    if (!src || src.indexOf('data:image/svg') === 0 || src.slice(-4).toLowerCase() === '.svg') continue
+    const area = Math.min(r.width, vw) * Math.min(r.height, vh)
+    if (area > best) { best = area; try { heroImage = new URL(src, location.href).href } catch {} }
+  }
+  return { areas, firstScreen, pairs, cards, buttons, header, title: h1 ? h1.innerText.trim().slice(0, 140) : '', tagline: tagline.slice(0, 240), heroImage }
+})()`
+
 const PAGE_TEXT = `(() => ({ url: location.href, title: document.title, text: (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim() }))()`
 
 function load(win, url, timeout = PAGE_TIMEOUT) {
@@ -116,6 +196,23 @@ async function pickLogo(first) {
   return null
 }
 
+// rgb(...) keys -> hex, so the stored design is small and easy to read
+const toHex = (c) => { const v = parse(c); return v ? '#' + v.map((x) => Math.round(x).toString(16).padStart(2, '0')).join('') : c }
+const hexKeys = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k === 'image' ? k : toHex(k), v]))
+async function tidyDesign(d) {
+  const pairs = {}
+  for (const [k, v] of Object.entries(d.pairs || {})) { const [a, b] = k.split('|'); const key = toHex(a) + '|' + toHex(b); pairs[key] = (pairs[key] || 0) + v }
+  const heroImage = d.heroImage && /^https?:/.test(d.heroImage) ? await fetchDataUrl(d.heroImage, 5_000_000) : null
+  return {
+    areas: hexKeys(d.areas), firstScreen: hexKeys(d.firstScreen), pairs,
+    cards: (d.cards || []).map((c) => ({ ...c, bg: toHex(c.bg), under: toHex(c.under), border: c.border ? toHex(c.border) : null })),
+    buttons: (d.buttons || []).map((b) => ({ ...b, bg: toHex(b.bg), ink: b.ink ? toHex(b.ink) : null, under: toHex(b.under) })),
+    header: d.header ? { bg: d.header.bg === 'image' ? 'image' : toHex(d.header.bg), ink: d.header.ink ? toHex(d.header.ink) : null } : null,
+    title: d.title || '', tagline: d.tagline || '',
+    heroImage: heroImage && /^data:image\/(jpeg|png|webp|gif|avif)/.test(heroImage) ? heroImage : null,
+  }
+}
+
 const ABN_RE = /ABN[:\s]*((?:\d\s?){11})/i
 const STATES = ['NSW', 'VIC', 'QLD', 'WA', 'SA', 'TAS', 'ACT', 'NT']
 
@@ -135,6 +232,8 @@ async function scanSite(rawUrl, progress) {
     progress({ step: 'opening', url: start.href })
     await load(win, start.href)
     const first = await win.webContents.executeJavaScript(EXTRACT)
+    let look = null
+    try { look = await Promise.race([win.webContents.executeJavaScript(DESIGN), new Promise((r) => setTimeout(() => r(null), 12000))]) } catch {}
     const origin = new URL(first.url).origin
     progress({ step: 'reading', pages: 1, title: first.title })
 
@@ -162,7 +261,10 @@ async function scanSite(rawUrl, progress) {
     const headingFamily = firstFamily(first.fonts.heading)
     const bodyFamily = firstFamily(first.fonts.body)
     const font = await getFont(headingFamily, first.fontFaces, first.googleFonts) || await getFont(bodyFamily, first.fontFaces, first.googleFonts)
+    const bodyFont = bodyFamily && bodyFamily !== headingFamily ? await getFont(bodyFamily, first.fontFaces, first.googleFonts) : font
     const logo = await pickLogo(first)
+    const design = look ? await tidyDesign(look) : null
+    if (design) design.bodyFont = bodyFont && bodyFont.family ? bodyFont : null
 
     const all = pages.map((p) => p.text).join('\n')
     const abn = (all.match(ABN_RE)?.[1] || '').replace(/\D/g, '')
@@ -172,7 +274,7 @@ async function scanSite(rawUrl, progress) {
     progress({ step: 'done' })
     return {
       url: first.url, name, description: first.description, abn: abn.length === 11 ? abn : '', state: stateCounts.length === 1 ? stateCounts[0][0] : '',
-      colors, font, logo, pages, scannedAt: new Date().toISOString(),
+      colors, font, logo, design, pages, scannedAt: new Date().toISOString(),
     }
   } finally {
     win.destroy()

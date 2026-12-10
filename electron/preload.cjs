@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('desktop', {
   info: () => ipcRenderer.invoke('app:info'),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
-  setTheme: (dark) => ipcRenderer.invoke('theme:set', dark),
+  setTheme: (dark, bar) => ipcRenderer.invoke('theme:set', dark, bar || null),
   scanWebsite: (url) => ipcRenderer.invoke('site:scan', url),
   onScanProgress: (cb) => {
     const l = (_e, p) => cb(p)

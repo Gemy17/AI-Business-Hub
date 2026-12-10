@@ -61,7 +61,7 @@ export function AppShell() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="drag tb-pad sticky top-0 z-30 grid h-[60px] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-line bg-bg/80 backdrop-blur-xl">
+      <header data-nav className="drag tb-pad sticky top-0 z-30 grid h-[60px] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-line bg-nav/90 backdrop-blur-xl">
         <button onClick={() => nav('/')} className="flex min-w-0 items-center gap-2.5 justify-self-start rounded-lg py-1 pr-2">
           {business.logo ? <Avatar name={business.name} src={business.logo} size={30} className="!rounded-lg" /> : <LogoMark size={30} />}
           <span className="truncate text-[15px] font-semibold tracking-tightish">{business.name}</span>
