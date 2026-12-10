@@ -122,9 +122,9 @@ function LearningCard({ bot }: { bot: Bot }) {
         </div>
       )}
       <ul className="mt-4 space-y-1.5 text-[13.5px] text-muted">
-        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> New answers are saved as “learned, not checked yet”. They’re reused for other customers once a customer says it helped, or you approve it in <span className="font-medium text-ink">Learned answers</span>.</li>
-        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> At the end, customers are asked “Did we answer your question?”. A “No” lands in <span className="font-medium text-ink">Team needed → Not helpful</span> for you to fix.</li>
-        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> Customers can always tap <span className="font-medium text-ink">Talk to a person</span>.</li>
+        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /><span>New answers are saved as “learned, not checked yet”. They’re reused for other customers once a customer says it helped, or you approve it in <span className="font-medium text-ink">Learned answers</span>.</span></li>
+        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /><span>At the end, customers are asked “Did we answer your question?”. A “No” lands in <span className="font-medium text-ink">Team needed → Not helpful</span> for you to fix.</span></li>
+        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /><span>Customers can always tap <span className="font-medium text-ink">Talk to a person</span>.</span></li>
       </ul>
       <div className="mt-5">
         <Textarea label="Always send these to a person (one per line)" rows={4} placeholder={'e.g. Refunds\nComplaints'} value={topics} onChange={(e) => setTopics(e.target.value)} />
