@@ -20,14 +20,15 @@
   }
   var visitor = store.get('visitor')
   if (!visitor) { visitor = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('visitor', visitor) }
-  var convId = store.get('conv')
+  // Every time the bubble is opened a fresh, private chat starts. Old chats stay with the business's team, not on screen.
+  var convId = null
   var lastId = 0
   var status = 'ai'
   var cfg = { bot_name: 'Support', greeting: 'Hi! How can I help?', accent: '#FF6B1A' }
   var shown = {}
   var pollTimer = null
   var sending = false
-  var contactDone = store.get('contact') === convId && !!convId
+  var contactDone = false
 
   function call(action, data) {
     var body = Object.assign({ action: action, key: KEY, visitor_id: visitor }, data || {})
@@ -127,7 +128,7 @@
     f.querySelector('button').onclick = function () {
       if (!ins[1].value.trim()) { ins[1].focus(); return }
       call('widget.contact', { conversation_id: convId, name: ins[0].value, contact: ins[1].value }).then(function () {
-        contactDone = true; store.set('contact', convId); f.remove(); note('Thanks! The team will get back to you.')
+        contactDone = true; f.remove(); note('Thanks! The team will get back to you.')
       }).catch(function () {})
     }
     body.appendChild(f); scroll()
@@ -173,7 +174,7 @@
     call('widget.send', { conversation_id: convId, text: text, page_url: location.href, after_id: lastId }).then(function (r) {
       typing(false); tmp.remove()
       if (!convId) { body.innerHTML = '' }
-      convId = r.conversation_id; store.set('conv', convId)
+      convId = r.conversation_id
       show(r.messages); setStatus(r.status)
       var last = r.messages[r.messages.length - 1]
       if (wantPerson === true && r.status === 'ai') { sending = false; talkToPerson(); return }
@@ -182,7 +183,15 @@
       typing(false); note(e.message || 'Couldn\u2019t send. Please try again.')
     }).then(function () { sending = false; sendBtn.disabled = false; input.focus() })
   }
+  function newChat() {
+    stopPoll(); hideRate(); typing(false)
+    convId = null; lastId = 0; shown = {}; contactDone = false
+    body.innerHTML = ''
+    setStatus('ai')
+    bubble('ai', cfg.greeting)
+  }
   function open() {
+    if (!sending) newChat()
     panel.classList.add('open'); dot.style.display = 'none'
     setTimeout(function () { input.focus() }, 150)
   }
@@ -197,13 +206,6 @@
   ;(document.body || document.documentElement).appendChild(host)
   call('widget.config').then(function (c) {
     cfg = c; applyCfg()
-    if (convId) {
-      call('widget.poll', { conversation_id: convId, after_id: 0 }).then(function (r) {
-        show(r.messages); status = r.status; setStatus(r.status)
-        var last = r.messages[r.messages.length - 1]
-        if (r.status === 'ai' && !r.rating && r.messages.length > 1 && last && last.role === 'ai') askRating()
-      })
-        .catch(function () { convId = null; store.set('conv', null); bubble('ai', cfg.greeting) })
-    } else bubble('ai', cfg.greeting)
+    store.set('conv', null); store.set('contact', null)
   }).catch(function () { host.remove() })
 })()

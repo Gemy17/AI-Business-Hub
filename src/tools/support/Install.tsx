@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { AlertTriangle, Check, Copy, KeyRound, MessageCircle, ShieldCheck, Sparkles } from 'lucide-react'
+import { AlertTriangle, Check, Copy, MessageCircle, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Badge, Switch } from '@/components/ui/Controls'
@@ -22,7 +22,6 @@ export function InstallPage() {
     <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
       <div className="space-y-5">
         <EmbedCard bot={bot} />
-        <AiCard bot={bot} />
         <LearningCard bot={bot} />
       </div>
       <LookCard bot={bot} />
@@ -56,44 +55,6 @@ function EmbedCard({ bot }: { bot: Bot }) {
   )
 }
 
-function AiCard({ bot }: { bot: Bot }) {
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const save = async (value: string) => {
-    setBusy(true)
-    try {
-      const r = await api<{ bot: Bot }>('owner.set_ai_key', { ai_key: value })
-      useSupport.getState().set({ bot: r.bot }); setKey('')
-      toast.success(value ? 'AI connected. Your assistant can answer anything your knowledge covers.' : 'AI disconnected')
-    } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
-  }
-  return (
-    <section id="ai" className="card scroll-mt-6 p-6">
-      <div className="flex items-center gap-2.5">
-        <h3 className="text-[17px] font-semibold tracking-tightish">AI brain</h3>
-        {bot.has_ai_key ? <Badge tone="good">Connected</Badge> : <Badge tone="accent">Basic mode</Badge>}
-      </div>
-      {bot.has_ai_key ? (
-        <p className="mt-1 text-[14.5px] text-muted">Your assistant uses Claude to answer from your knowledge. Chats don’t use anyone’s Claude subscription; they’re billed to the business’s own AI account at roughly one or two cents per message.</p>
-      ) : (
-        <>
-          <p className="mt-1 text-[14.5px] text-muted">Without this, it only answers questions that match your saved FAQs and sends the rest to your team. To let it understand and answer anything, paste an Anthropic API key. Chats then don’t use anyone’s Claude subscription or credits; they’re billed to that AI account, roughly one or two cents per message.</p>
-          <ol className="mt-3 list-decimal space-y-1 pl-5 text-[13.5px] text-muted">
-            <li>Go to <span className="font-medium text-ink">console.anthropic.com</span> and sign in.</li>
-            <li>Click <span className="font-medium text-ink">Billing</span> and add some credit (for example $10).</li>
-            <li>Click <span className="font-medium text-ink">API keys</span> → <span className="font-medium text-ink">Create key</span>, copy it, and paste it here.</li>
-          </ol>
-        </>
-      )}
-      <div className="mt-4 flex gap-2">
-        <div className="flex-1"><Input type="password" placeholder={bot.has_ai_key ? 'Paste a new key to replace it' : 'sk-ant-…'} value={key} onChange={(e) => setKey(e.target.value)} /></div>
-        <Button loading={busy} disabled={!key.trim()} onClick={() => save(key.trim())}><KeyRound className="h-4 w-4" /> {bot.has_ai_key ? 'Replace' : 'Connect'}</Button>
-      </div>
-      <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-muted"><ShieldCheck className="h-3.5 w-3.5" /> The key is stored on Support AI’s server only, never in the website code.</p>
-    </section>
-  )
-}
-
 function LearningCard({ bot }: { bot: Bot }) {
   const [topics, setTopics] = useState(bot.human_topics)
   const [busy, setBusy] = useState(false)
@@ -109,7 +70,7 @@ function LearningCard({ bot }: { bot: Bot }) {
           <div className="flex items-center gap-2.5">
             <h3 className="text-[17px] font-semibold tracking-tightish">AI answers new questions</h3>
             {bot.auto_answer && bot.has_ai_key && <Badge tone="good">On</Badge>}
-            {bot.auto_answer && !bot.has_ai_key && <Badge tone="accent">Waiting for the AI brain</Badge>}
+            {bot.auto_answer && !bot.has_ai_key && <Badge tone="accent">Switching on soon</Badge>}
           </div>
           <p className="mt-1 text-[14.5px] text-muted">When a question isn’t in your saved answers, the AI works out the answer from your own website and documents and replies straight away, instead of sending it to your team. It never makes things up: if your info doesn’t cover it, it passes the chat to you.</p>
         </div>
@@ -118,7 +79,7 @@ function LearningCard({ bot }: { bot: Bot }) {
       {bot.auto_answer && !bot.has_ai_key && (
         <div className="mt-4 flex items-start gap-3 rounded-xl border border-accent/30 bg-accent/[0.06] px-4 py-3 text-[13.5px]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-          <p><span className="font-semibold">This needs the AI brain.</span> <span className="text-muted">Until a key is added above, new questions still go to your team.</span></p>
+          <p><span className="font-semibold">The AI isn’t switched on yet.</span> <span className="text-muted">There’s nothing for you to set up. Until it is, new questions still go to your team.</span></p>
         </div>
       )}
       <ul className="mt-4 space-y-1.5 text-[13.5px] text-muted">

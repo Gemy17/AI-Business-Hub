@@ -27,7 +27,9 @@ const fail = (status: number, msg: string): never => { throw new HttpError(statu
 const clean = (s: unknown, max = MAX_TEXT) => String(s ?? '').replace(/\u0000/g, '').trim().slice(0, max)
 
 type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; auto_answer: boolean; human_topics: string; created_at: string }
-const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', has_ai_key: !!(b.ai_key || Deno.env.get('ANTHROPIC_API_KEY')), created_at: b.created_at })
+const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', has_ai_key: !!aiKey(b), created_at: b.created_at })
+// One platform-wide AI key (a Supabase secret) used for every business, kept hidden from them.
+const aiKey = (b: Bot) => Deno.env.get('ANTHROPIC_API_KEY') || b.ai_key || ''
 const JUNIOR_JOBS_TOPICS = `Payments, charges and refunds
 Problems with someone's own account (signing in, bank details, deleting an account)
 Anything about a child's safety or wellbeing`
@@ -121,7 +123,7 @@ const replySchema = {
 type Reply = { text: string; handoff: boolean; reason?: string; learned?: { question: string } }
 
 async function askClaude(bot: Bot, history: { role: string; content: string }[]): Promise<Reply> {
-  const apiKey = bot.ai_key || Deno.env.get('ANTHROPIC_API_KEY')
+  const apiKey = aiKey(bot)
   if (!apiKey) return answerWithoutAI(bot, history)
   const knowledge = await loadKnowledge(bot.id)
   // Visitor and team messages become a simple user/assistant conversation.
@@ -345,14 +347,6 @@ async function handle(body: any) {
       if (p.instructions !== undefined) patch.instructions = clean(p.instructions, 4000)
       if (p.business_name !== undefined) patch.business_name = clean(p.business_name, 120)
       const { data } = await db.from('bots').update(patch).eq('id', b.id).select().single()
-      return { bot: publicBot(data) }
-    }
-    case 'owner.set_ai_key': {
-      const key = clean(body.ai_key, 300)
-      if (key) {
-        try { await new Anthropic({ apiKey: key }).models.list({ limit: 1 }) } catch (e: any) { fail(400, e?.status === 401 ? 'That key didn’t work. Check you copied all of it.' : 'Couldn’t check the key right now. Try again in a minute.') }
-      }
-      const { data } = await db.from('bots').update({ ai_key: key || null }).eq('id', b.id).select().single()
       return { bot: publicBot(data) }
     }
     case 'owner.stats': {
