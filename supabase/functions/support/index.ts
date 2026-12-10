@@ -12,7 +12,8 @@ function serverKey() {
   try { const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}'); return keys.default ?? Object.values(keys)[0] } catch { return '' }
 }
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
-const MODEL = 'claude-opus-5-5'
+// Haiku: the low-cost model. It only runs when the free answer search below finds nothing.
+const MODEL = 'claude-haiku-5-5'
 const MAX_TEXT = 2000
 const MAX_KNOWLEDGE_CHARS = 400_000
 
@@ -120,7 +121,7 @@ const replySchema = {
   additionalProperties: false,
 }
 
-type Reply = { text: string; handoff: boolean; reason?: string; learned?: { question: string } }
+type Reply = { text: string; handoff: boolean; reason?: string; learned?: { question: string }; answerId?: string; free?: boolean }
 
 // The business's own websites: where the chat bubble is installed, and websites added as knowledge.
 async function businessSites(bot: Bot, pageUrl?: string | null) {
@@ -138,6 +139,10 @@ async function businessSites(bot: Bot, pageUrl?: string | null) {
 async function askClaude(bot: Bot, history: { role: string; content: string }[], pageUrl?: string | null): Promise<Reply> {
   const apiKey = aiKey(bot)
   if (!apiKey) return answerWithoutAI(bot, history)
+  // Try the free answers first; the AI only runs when nothing saved fits.
+  const lastQ = [...history].reverse().find((m) => m.role === 'visitor')?.content ?? ''
+  const free = await freeAnswer(bot, lastQ)
+  if (free) return { text: free.text, handoff: false, answerId: free.answerId, free: true }
   const knowledge = await loadKnowledge(bot.id)
   const sites = bot.auto_answer ? await businessSites(bot, pageUrl) : []
   // Visitor and team messages become a simple user/assistant conversation.
@@ -162,8 +167,6 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
     res = await client.beta.messages.create({
       model: MODEL,
       max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
       output_config: { effort: 'low', format: { type: 'json_schema', schema: replySchema } },
       system: [
         { type: 'text', text: `<knowledge>${knowledge || '\n(No knowledge has been added yet.)\n'}</knowledge>`, cache_control: { type: 'ephemeral' } },
@@ -195,20 +198,39 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
 // With no AI key yet, answer only when a saved question clearly matches. Otherwise hand to the team.
 const STOP = new Set('a an and are as at be can do does for from how i if in is it me my of on or the to what when where which who why will with you your'.split(' '))
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9$ ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, ''))
-async function answerWithoutAI(bot: Bot, history: { role: string; content: string }[]): Promise<Reply> {
-  const question = [...history].reverse().find((m) => m.role === 'visitor')?.content ?? ''
-  const knowledge = await loadKnowledge(bot.id)
-  const pairs = [...knowledge.matchAll(/\*\*Q: ([^*]+)\*\*\s*\nA: ([\s\S]*?)(?=\n\n\*\*Q:|\n\n#|\n<\/source>|$)/g)].map((m) => ({ q: m[1], a: m[2].trim() }))
+function bestMatch(question: string, pairs: { q: string; a: string; id?: string }[]) {
   const qw = new Set(words(question))
-  let best = { score: 0, a: '' }
+  let best = { score: 0, a: '', id: undefined as string | undefined }
   for (const p of pairs) {
     const pw = words(p.q)
-    if (!pw.length) continue
+    if (!pw.length || !qw.size) continue
     const hit = pw.filter((w) => qw.has(w)).length
     const score = hit / Math.max(pw.length, qw.size)
-    if (score > best.score) best = { score, a: p.a }
+    if (score > best.score) best = { score, a: p.a, id: p.id }
   }
-  if (best.score > 0.5) return { text: best.a, handoff: false }
+  return best
+}
+
+// Free answers, no AI call: saved FAQs, answers the team taught, and answers the AI worked out before.
+async function freeAnswer(bot: Bot, question: string): Promise<{ text: string; answerId?: string } | null> {
+  if (!question.trim()) return null
+  const { data: kn } = await db.from('knowledge').select('content').eq('bot_id', bot.id)
+  const faq = (kn ?? []).flatMap((k) => [...String(k.content).matchAll(/\*\*Q: ([^*]+)\*\*\s*\nA: ([\s\S]*?)(?=\n\n\*\*Q:|\n\n#|$)/g)].map((m) => ({ q: m[1], a: m[2].trim() })))
+  const { data: ans } = await db.from('answers').select('id, question, answer, status').eq('bot_id', bot.id).neq('status', 'rejected').order('updated_at', { ascending: false }).limit(1000)
+  const checked = (ans ?? []).filter((x) => x.status !== 'learned').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
+  const unchecked = (ans ?? []).filter((x) => x.status === 'learned').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
+  const m1 = bestMatch(question, [...faq, ...checked])
+  if (m1.score > 0.5) return { text: m1.a, answerId: m1.id }
+  // Not checked yet: reuse only for a near-identical question.
+  const m2 = bestMatch(question, unchecked)
+  if (m2.score >= 0.75) return { text: m2.a, answerId: m2.id }
+  return null
+}
+
+async function answerWithoutAI(bot: Bot, history: { role: string; content: string }[]): Promise<Reply> {
+  const question = [...history].reverse().find((m) => m.role === 'visitor')?.content ?? ''
+  const free = await freeAnswer(bot, question)
+  if (free) return { text: free.text, handoff: false, answerId: free.answerId }
   return { text: HANDOFF_TEXT, handoff: true, reason: 'No matching answer saved yet.' }
 }
 
@@ -290,7 +312,7 @@ async function handle(body: any) {
       } else if (reply.handoff) {
         await handOff(conv, reply.reason ?? 'needs a person', reply.text)
       } else {
-        let answerId: string | null = null
+        let answerId: string | null = reply.answerId ?? null
         if (reply.learned) {
           const { data: saved } = await db.from('answers').insert({ bot_id: b.id, question: reply.learned.question, answer: reply.text, conversation_id: conv.id }).select('id').single()
           answerId = saved?.id ?? null
