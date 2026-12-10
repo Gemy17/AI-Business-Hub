@@ -1,27 +1,24 @@
 import { useState } from 'react'
 import { NavLink, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Building2, CreditCard, Download, LogOut, Monitor, Moon, Palette, RefreshCw, Sun, User, Smartphone, Trash2 } from 'lucide-react'
+import { Building2, LogOut, Monitor, Moon, Palette, RefreshCw, Sun, User, Laptop, Trash2 } from 'lucide-react'
 import { Page, PageHeader } from './AppShell'
 import { Section, Row } from '@/components/Bits'
-import { ToolIcon } from '@/components/ToolIcon'
 import { Avatar, Badge, Switch } from '@/components/ui/Controls'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Sheet } from '@/components/ui/Sheet'
 import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
-import { APP_VERSION, useInstall } from '@/lib/system'
-import { getTool } from '@/tools/registry'
-import { cn, daysLeft } from '@/lib/cn'
+import { APP_VERSION, desktop, useUpdateStatus } from '@/lib/system'
+import { cn } from '@/lib/cn'
 import type { ThemePref } from '@/lib/types'
 
 const TABS = [
   { slug: 'appearance', label: 'Appearance', icon: Palette },
   { slug: 'business', label: 'Business', icon: Building2 },
   { slug: 'account', label: 'Account', icon: User },
-  { slug: 'billing', label: 'Billing', icon: CreditCard },
-  { slug: 'app', label: 'App', icon: Smartphone },
+  { slug: 'app', label: 'App & updates', icon: Laptop },
 ]
 
 export function SettingsPage() {
@@ -30,8 +27,8 @@ export function SettingsPage() {
   return (
     <Page>
       <PageHeader title="Settings" />
-      <div className="flex flex-col gap-6 md:flex-row md:gap-10">
-        <nav className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 md:mx-0 md:w-48 md:shrink-0 md:flex-col md:px-0">
+      <div className="flex gap-10">
+        <nav className="flex w-52 shrink-0 flex-col gap-0.5">
           {TABS.map((t) => (
             <NavLink key={t.slug} to={`/settings/${t.slug}`} className={cn('relative flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 text-[14px] font-medium transition-colors', t.slug === tab.slug ? 'text-ink' : 'text-muted hover:text-ink')}>
               {t.slug === tab.slug && <motion.span layoutId="settings-tab" className="absolute inset-0 rounded-lg bg-subtle ring-1 ring-line" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
@@ -43,7 +40,6 @@ export function SettingsPage() {
           {tab.slug === 'appearance' && <Appearance />}
           {tab.slug === 'business' && <BusinessSettings />}
           {tab.slug === 'account' && <AccountSettings />}
-          {tab.slug === 'billing' && <Billing />}
           {tab.slug === 'app' && <AppSettings />}
         </motion.div>
       </div>
@@ -138,88 +134,51 @@ function AccountSettings() {
     <>
       <Section title="Your account">
         <Row><Avatar name={user?.name ?? ''} size={40} className="!rounded-full" /><div><p className="text-[14.5px] font-semibold">{user?.name}</p><p className="text-[13px] text-muted">{user?.email}</p></div></Row>
-        <Row className="justify-between"><div><p className="text-[14px] font-medium">Email updates</p><p className="text-[12.5px] text-muted">A weekly summary from your tools</p></div><Switch checked={s.emailUpdates} onChange={(v) => setSetting('emailUpdates', v)} label="Email updates" /></Row>
-        <Row className="justify-between"><div><p className="text-[14px] font-medium">Push notifications</p><p className="text-[12.5px] text-muted">When a tool needs you</p></div><Switch checked={s.pushNotifications} onChange={(v) => setSetting('pushNotifications', v)} label="Push notifications" /></Row>
+        <Row className="justify-between"><div><p className="text-[14px] font-medium">Email updates</p><p className="text-[12.5px] text-muted">News about new tools and features</p></div><Switch checked={s.emailUpdates} onChange={(v) => setSetting('emailUpdates', v)} label="Email updates" /></Row>
       </Section>
       <Button variant="secondary" onClick={() => { logOut(); toast('Logged out') }}><LogOut className="h-4 w-4" /> Log out</Button>
     </>
   )
 }
 
-function Billing() {
-  const subs = useStore((s) => s.subscriptions)
-  const payment = useStore((s) => s.payment)
-  const total = subs.reduce((a, s) => a + (getTool(s.toolId)?.price ?? 0), 0)
-  return (
-    <>
-      <Section title="Your plan" action={<span className="text-[13px] font-semibold tabular-nums">${total}/month</span>}>
-        {subs.length === 0 && <Row><p className="text-[14px] text-muted">No tools yet.</p></Row>}
-        {subs.map((s) => {
-          const t = getTool(s.toolId)!
-          return (
-            <Row key={s.toolId}>
-              <ToolIcon id={t.id} size={34} />
-              <div className="flex-1"><p className="text-[14px] font-medium">{t.name}</p><p className="text-[12.5px] text-muted">{s.status === 'trial' ? `Free trial, ${daysLeft(s.trialEndsAt)} days left` : 'Active'}</p></div>
-              <span className="text-[14px] tabular-nums text-muted">${t.price}/mo</span>
-            </Row>
-          )
-        })}
-      </Section>
-      <Section title="Payment method">
-        <Row>
-          <span className="grid h-9 w-12 place-items-center rounded-md bg-ink text-[10px] font-bold uppercase tracking-wide text-bg">{payment?.brand ?? 'Card'}</span>
-          <div className="flex-1">{payment ? <><p className="text-[14px] font-medium">•••• {payment.last4}</p><p className="text-[12.5px] text-muted">Expires {payment.expiry.replace(/\s/g, '')}</p></> : <p className="text-[14px] text-muted">No card added</p>}</div>
-          <Button size="sm" variant="secondary" onClick={() => toast.info('Real payments get switched on before launch')}>{payment ? 'Update' : 'Add card'}</Button>
-        </Row>
-      </Section>
-      <p className="text-[12.5px] text-faint">Prices are placeholders. Bundles for several tools will be cheaper.</p>
-    </>
-  )
-}
-
 function AppSettings() {
-  const install = useInstall()
   const nav = useNavigate()
   const reset = useStore((s) => s.resetEverything)
-  const [checking, setChecking] = useState(false)
+  const status = useUpdateStatus()
   const [confirm, setConfirm] = useState(false)
+  const label = !desktop ? 'Updates work in the installed app' :
+    status?.status === 'checking' ? 'Checking for updates…' :
+    status?.status === 'downloading' ? `Downloading update${status.percent ? ` (${status.percent}%)` : ''}…` :
+    status?.status === 'ready' ? `Version ${status.version} is ready to install` :
+    status?.status === 'error' ? 'Couldn’t check for updates. Check your internet.' : 'You’re on the latest version'
   return (
     <>
-      <Section title="Install on this device">
-        <div className="flex flex-wrap items-center gap-4 p-5">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent/10 text-accent"><Download className="h-5 w-5" /></span>
-          <div className="min-w-0 flex-1">
-            <p className="text-[14.5px] font-semibold">{install.installed ? 'Installed' : 'Get the app'}</p>
-            <p className="text-[13px] text-muted">{install.installed ? 'You’re using the installed app. It updates itself.' : 'Opens in its own window, works offline, and updates itself.'}</p>
-          </div>
-          {!install.installed && (
-            <Button onClick={async () => { if (install.canPrompt) await install.install(); else toast.info(install.manualSteps) }}>Install</Button>
-          )}
-        </div>
-      </Section>
       <Section title="Updates">
         <Row className="justify-between">
-          <div><p className="text-[14px] font-medium">Version {APP_VERSION}</p><p className="text-[12.5px] text-muted">New versions install automatically in the background.</p></div>
-          <Button size="sm" variant="secondary" loading={checking} onClick={async () => {
-            setChecking(true)
-            const reg = await navigator.serviceWorker?.getRegistration().catch(() => undefined)
-            await reg?.update().catch(() => {})
-            setTimeout(() => { setChecking(false); toast.success('You’re on the latest version') }, 900)
-          }}><RefreshCw className="h-3.5 w-3.5" /> Check now</Button>
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-accent/10 text-accent"><RefreshCw className={cn('h-[18px] w-[18px]', (status?.status === 'checking' || status?.status === 'downloading') && 'animate-spin')} /></span>
+            <div><p className="text-[14px] font-medium">AI Business Hub {APP_VERSION}</p><p className="text-[12.5px] text-muted">{label}</p></div>
+          </div>
+          {status?.status === 'ready' ? (
+            <Button size="sm" variant="accent" onClick={() => desktop?.installUpdate()}>Restart to update</Button>
+          ) : (
+            <Button size="sm" variant="secondary" disabled={!desktop || status?.status === 'checking' || status?.status === 'downloading'} onClick={() => desktop?.checkForUpdates()}>Check now</Button>
+          )}
         </Row>
+        <p className="px-5 py-3 text-[12.5px] text-muted">The app checks for updates by itself and installs them the next time it opens.</p>
       </Section>
-      <Section title="Demo">
+      <Section title="Data on this computer">
         <Row className="justify-between">
-          <div><p className="text-[14px] font-medium">Start again from the beginning</p><p className="text-[12.5px] text-muted">Clears everything on this device and shows the intro again.</p></div>
-          <Button size="sm" variant="danger" onClick={() => setConfirm(true)}><Trash2 className="h-3.5 w-3.5" /> Reset</Button>
+          <div><p className="text-[14px] font-medium">Delete everything and start again</p><p className="text-[12.5px] text-muted">Removes your account and business details from this computer.</p></div>
+          <Button size="sm" variant="danger" onClick={() => setConfirm(true)}><Trash2 className="h-3.5 w-3.5" /> Delete</Button>
         </Row>
       </Section>
-      <Sheet open={confirm} onClose={() => setConfirm(false)} title="Reset app">
-        <h2 className="text-[18px] font-semibold tracking-tightish">Reset everything?</h2>
-        <p className="mt-1.5 text-[14px] text-muted">Your account, business details and sample data on this device will be cleared.</p>
+      <Sheet open={confirm} onClose={() => setConfirm(false)} title="Delete everything">
+        <h2 className="text-[18px] font-semibold tracking-tightish">Delete everything?</h2>
+        <p className="mt-1.5 text-[14px] text-muted">Your account and business details on this computer will be removed. This can’t be undone.</p>
         <div className="mt-6 flex gap-2">
           <Button variant="secondary" full onClick={() => setConfirm(false)}>Cancel</Button>
-          <Button full className="!bg-bad !text-white" onClick={() => { reset(); setConfirm(false); nav('/welcome'); toast('App reset') }}>Reset</Button>
+          <Button full className="!bg-bad !text-white" onClick={() => { reset(); setConfirm(false); nav('/welcome'); toast('Everything was deleted') }}>Delete</Button>
         </div>
       </Sheet>
     </>

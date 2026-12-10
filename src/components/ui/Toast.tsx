@@ -8,19 +8,19 @@ import { Check, Info, X, AlertCircle } from 'lucide-react'
  */
 
 type Kind = 'default' | 'success' | 'error' | 'info'
-interface Toast { id: number; message: string; kind: Kind; action?: { label: string; onClick: () => void } }
+interface Toast { id: number; message: string; kind: Kind; action?: { label: string; onClick: () => void }; sticky?: boolean }
 
 const useToasts = create<{ list: Toast[]; push: (t: Omit<Toast, 'id'>) => void; dismiss: (id: number) => void }>((set) => ({
   list: [],
   push: (t) => {
     const id = Date.now() + Math.random()
     set((s) => ({ list: [...s.list.slice(-2), { ...t, id }] }))
-    setTimeout(() => set((s) => ({ list: s.list.filter((x) => x.id !== id) })), 3600)
+    if (!t.sticky) setTimeout(() => set((s) => ({ list: s.list.filter((x) => x.id !== id) })), 3600)
   },
   dismiss: (id) => set((s) => ({ list: s.list.filter((x) => x.id !== id) })),
 }))
 
-type Opts = { action?: Toast['action'] }
+type Opts = { action?: Toast['action']; sticky?: boolean }
 export const toast = Object.assign((message: string, o?: Opts) => useToasts.getState().push({ message, kind: 'default', ...o }), {
   success: (message: string, o?: Opts) => useToasts.getState().push({ message, kind: 'success', ...o }),
   error: (message: string, o?: Opts) => useToasts.getState().push({ message, kind: 'error', ...o }),
@@ -37,7 +37,7 @@ const icons = {
 export function Toaster() {
   const { list, dismiss } = useToasts()
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-[100] flex flex-col items-center gap-2 px-4 md:bottom-6">
+    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[100] flex flex-col items-center gap-2 px-4">
       <AnimatePresence initial={false}>
         {list.map((t) => (
           <motion.div

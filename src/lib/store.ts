@@ -1,18 +1,15 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Business, Employee, MonthFigure, Notification, PaymentMethod, Settings, Subscription, ThemePref, User } from './types'
-import { demoEmployees, demoFinances, demoNotifications } from './demo'
+import type { Business, Notification, Settings, ThemePref, User } from './types'
 
 /*
- * Local data layer.
- * For now everything lives on this device (localStorage) with demo data, so the
- * app works with no server. The shape matches the future cloud database
- * (one record per business, shared by every tool), so swapping this file for a
- * real backend later doesn't change any screen.
+ * App data, saved on this computer.
+ * Only real information the person enters is stored: no sample data.
+ * The shape matches the future cloud database (one record per business,
+ * shared by every tool), so swapping this for a server later changes no screen.
  */
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
-const DAY = 86_400_000
 
 interface Account { user: User; passwordHash: string }
 
@@ -22,43 +19,30 @@ interface State {
   onboarded: boolean
   introSeen: boolean
   business?: Business
-  employees: Employee[]
-  finances: MonthFigure[]
   notifications: Notification[]
-  subscriptions: Subscription[]
-  payment?: PaymentMethod
+  /** Tools the person asked to hear about when they launch. */
   waitlist: string[]
   settings: Settings
 
-  // auth
-  signUp: (name: string, email: string, password: string, provider?: User['provider']) => void
+  signUp: (name: string, email: string, password: string) => void
   logIn: (email: string, password: string) => boolean
   logOut: () => void
   seeIntro: () => void
-
-  // onboarding
-  completeOnboarding: (b: Omit<Business, 'id' | 'createdAt' | 'notes'>, tools: string[], payment?: PaymentMethod) => void
-
-  // business
+  completeOnboarding: (b: Omit<Business, 'id' | 'createdAt' | 'notes'>, interested: string[]) => void
   updateBusiness: (patch: Partial<Business>) => void
-  updateEmployee: (id: string, patch: Partial<Employee>) => void
-
-  // tools
-  startTrial: (toolId: string) => void
-  removeTool: (toolId: string) => void
-  joinWaitlist: (toolId: string) => void
-
-  // notifications (any tool can post)
+  updateUser: (patch: Partial<User>) => void
+  toggleWaitlist: (toolId: string) => void
+  /** Any tool can post to the dashboard with this. */
   notify: (n: Omit<Notification, 'id' | 'createdAt' | 'read'>) => void
   markRead: (id: string) => void
   markAllRead: () => void
-
+  dismiss: (id: string) => void
   setTheme: (t: ThemePref) => void
   setSetting: <K extends keyof Settings>(k: K, v: Settings[K]) => void
   resetEverything: () => void
 }
 
-// Not real security: this is a stand-in until real sign-in is connected.
+// Stand-in until real sign-in is connected. Not real security.
 const hash = (s: string) => {
   let h = 0
   for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0
@@ -71,13 +55,9 @@ const initial = {
   onboarded: false,
   introSeen: false,
   business: undefined,
-  employees: [] as Employee[],
-  finances: [] as MonthFigure[],
   notifications: [] as Notification[],
-  subscriptions: [] as Subscription[],
-  payment: undefined,
   waitlist: [] as string[],
-  settings: { theme: 'system', emailUpdates: true, pushNotifications: true } as Settings,
+  settings: { theme: 'system', emailUpdates: true } as Settings,
 }
 
 export const useStore = create<State>()(
@@ -85,76 +65,61 @@ export const useStore = create<State>()(
     (set, get) => ({
       ...initial,
 
-      signUp: (name, email, password, provider = 'email') =>
+      signUp: (name, email, password) =>
         set({
-          account: { user: { id: uid(), name, email: email.trim().toLowerCase(), provider }, passwordHash: hash(password) },
+          account: { user: { id: uid(), name, email: email.trim().toLowerCase(), provider: 'email' }, passwordHash: hash(password) },
           signedIn: true,
           onboarded: false,
           introSeen: true,
         }),
-
       logIn: (email, password) => {
         const a = get().account
         if (!a || a.user.email !== email.trim().toLowerCase() || a.passwordHash !== hash(password)) return false
         set({ signedIn: true })
         return true
       },
-
       logOut: () => set({ signedIn: false }),
       seeIntro: () => set({ introSeen: true }),
 
-      completeOnboarding: (b, tools, payment) => {
-        const now = Date.now()
-        const business: Business = { ...b, id: uid(), createdAt: new Date(now).toISOString(), notes: '' }
-        const subscriptions: Subscription[] = tools.map((toolId) => ({
-          toolId,
-          status: 'trial',
-          startedAt: new Date(now).toISOString(),
-          trialEndsAt: new Date(now + 14 * DAY).toISOString(),
-        }))
-        const firstName = get().account?.user.name.split(' ')[0] ?? 'there'
+      completeOnboarding: (b, interested) => {
+        const business: Business = { ...b, id: uid(), createdAt: new Date().toISOString(), notes: '' }
         set({
           business,
-          subscriptions,
-          payment,
           onboarded: true,
-          employees: demoEmployees(),
-          finances: demoFinances(),
-          notifications: demoNotifications(tools, firstName),
+          waitlist: interested,
+          notifications: [{
+            id: uid(), toolId: 'hub', createdAt: new Date().toISOString(), read: false, kind: 'success',
+            title: `${business.name} is set up`,
+            body: 'Your business profile is saved. When your AI tools launch, they’ll already know your business.',
+            link: '/settings/business',
+          }],
         })
       },
 
       updateBusiness: (patch) => set((s) => (s.business ? { business: { ...s.business, ...patch } } : {})),
-      updateEmployee: (id, patch) =>
-        set((s) => ({ employees: s.employees.map((e) => (e.id === id ? { ...e, ...patch } : e)) })),
+      updateUser: (patch) => set((s) => (s.account ? { account: { ...s.account, user: { ...s.account.user, ...patch } } } : {})),
+      toggleWaitlist: (id) => set((s) => ({ waitlist: s.waitlist.includes(id) ? s.waitlist.filter((x) => x !== id) : [...s.waitlist, id] })),
 
-      startTrial: (toolId) => {
-        if (get().subscriptions.some((s) => s.toolId === toolId)) return
-        const now = Date.now()
-        set((s) => ({
-          subscriptions: [
-            ...s.subscriptions,
-            { toolId, status: 'trial', startedAt: new Date(now).toISOString(), trialEndsAt: new Date(now + 14 * DAY).toISOString() },
-          ],
-        }))
-      },
-      removeTool: (toolId) => set((s) => ({ subscriptions: s.subscriptions.filter((x) => x.toolId !== toolId) })),
-      joinWaitlist: (toolId) => set((s) => ({ waitlist: s.waitlist.includes(toolId) ? s.waitlist : [...s.waitlist, toolId] })),
-
-      notify: (n) =>
-        set((s) => ({
-          notifications: [{ ...n, id: uid(), createdAt: new Date().toISOString(), read: false }, ...s.notifications],
-        })),
+      notify: (n) => set((s) => ({ notifications: [{ ...n, id: uid(), createdAt: new Date().toISOString(), read: false }, ...s.notifications] })),
       markRead: (id) => set((s) => ({ notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)) })),
       markAllRead: () => set((s) => ({ notifications: s.notifications.map((n) => ({ ...n, read: true })) })),
+      dismiss: (id) => set((s) => ({ notifications: s.notifications.filter((n) => n.id !== id) })),
 
       setTheme: (theme) => set((s) => ({ settings: { ...s.settings, theme } })),
       setSetting: (k, v) => set((s) => ({ settings: { ...s.settings, [k]: v } })),
       resetEverything: () => set({ ...initial }),
     }),
-    { name: 'abh-store', version: 1 },
+    {
+      name: 'abh-store',
+      version: 2,
+      // Older versions held sample data: drop it, keep what the person entered.
+      migrate: (old: unknown) => {
+        const o = (old ?? {}) as Record<string, unknown>
+        const { employees: _e, finances: _f, subscriptions: _s, payment: _p, ...rest } = o
+        void _e; void _f; void _s; void _p
+        const notifications = Array.isArray(rest.notifications) ? (rest.notifications as Notification[]).filter((n) => n.toolId === 'hub') : []
+        return { ...rest, notifications } as unknown as State
+      },
+    },
   ),
 )
-
-/** Convenience: is this tool in the business's "My tools"? */
-export const useHasTool = (toolId: string) => useStore((s) => s.subscriptions.some((x) => x.toolId === toolId))

@@ -1,0 +1,26 @@
+name: Release desktop app
+
+# Pushing a version tag (e.g. v0.2.0) builds the Windows installer and
+# publishes it as a GitHub release. Installed apps see the new release
+# and update themselves.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

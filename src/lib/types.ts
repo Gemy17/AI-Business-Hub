@@ -1,5 +1,5 @@
-// Shared data model. Every tool reads and writes the SAME business record,
-// so e.g. Support AI can see staff that Bookkeeping AI knows about.
+// Shared data model. Every tool will read and write the SAME business record,
+// so what one tool learns, the others know too.
 
 export type ThemePref = 'light' | 'dark' | 'system'
 
@@ -21,26 +21,8 @@ export interface Business {
   helpWith: string[]
   currentTools: string[]
   createdAt: string
-  // Extra info the owner adds in their own words; every tool's AI reads it.
+  /** Extra info the owner writes in their own words; every tool's AI will read it. */
   notes: string
-}
-
-export interface Employee {
-  id: string
-  name: string
-  role: string
-  email?: string
-  phone?: string
-  startDate?: string
-  tfnProvided?: boolean
-  superFund?: string
-  bankProvided?: boolean
-}
-
-export interface MonthFigure {
-  month: string // e.g. "2026-07"
-  revenue: number
-  expenses: number
 }
 
 export interface Notification {
@@ -50,26 +32,12 @@ export interface Notification {
   body: string
   createdAt: string
   read: boolean
-  /** In-app path the "Show more" button opens, e.g. /tools/bookkeeping/staff?focus=e1 */
+  /** In-app path that "Open" goes to. */
   link?: string
   kind?: 'action' | 'info' | 'success'
-}
-
-export interface Subscription {
-  toolId: string
-  status: 'trial' | 'active'
-  startedAt: string
-  trialEndsAt: string
-}
-
-export interface PaymentMethod {
-  brand: string
-  last4: string
-  expiry: string
 }
 
 export interface Settings {
   theme: ThemePref
   emailUpdates: boolean
-  pushNotifications: boolean
 }

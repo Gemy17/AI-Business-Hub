@@ -1,0 +1,76 @@
+// Desktop app shell. Loads the built app from disk and keeps itself up to date
+// from the GitHub releases of this repo (electron-updater).
+const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require('electron')
+const path = require('node:path')
+const { autoUpdater } = require('electron-updater')
+
+const isMac = process.platform === 'darwin'
+let win
+
+function overlay(dark) {
+  return { color: dark ? '#0A0A0A' : '#FFFFFF', symbolColor: dark ? '#F5F5F4' : '#0A0A0A', height: 52 }
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1320,
+    height: 860,
+    minWidth: 960,
+    minHeight: 640,
+    show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0A0A0A' : '#FFFFFF',
+    title: 'AI Business Hub',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    titleBarStyle: 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 18 } } : { titleBarOverlay: overlay(nativeTheme.shouldUseDarkColors) }),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  win.once('ready-to-show', () => win.show())
+  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+  // Links to websites open in the normal browser, never inside the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file:')) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url) }
+  })
+}
+
+// ---- Auto-update ----
+const send = (status, extra = {}) => win && !win.isDestroyed() && win.webContents.send('update-status', { status, ...extra })
+autoUpdater.autoDownload = true
+autoUpdater.autoInstallOnAppQuit = true
+autoUpdater.on('checking-for-update', () => send('checking'))
+autoUpdater.on('update-available', (i) => send('downloading', { version: i.version }))
+autoUpdater.on('update-not-available', () => send('latest'))
+autoUpdater.on('download-progress', (p) => send('downloading', { percent: Math.round(p.percent) }))
+autoUpdater.on('update-downloaded', (i) => send('ready', { version: i.version }))
+autoUpdater.on('error', (e) => send('error', { message: String(e && e.message || e).slice(0, 200) }))
+const check = () => { if (app.isPackaged) autoUpdater.checkForUpdates().catch(() => {}) }
+
+ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }))
+ipcMain.handle('update:check', () => { if (!app.isPackaged) { send('latest'); return } check() })
+ipcMain.handle('update:install', () => autoUpdater.quitAndInstall(false, true))
+ipcMain.handle('theme:set', (_e, dark) => {
+  if (win && !isMac) { try { win.setTitleBarOverlay(overlay(!!dark)) } catch {} }
+  if (win) win.setBackgroundColor(dark ? '#0A0A0A' : '#FFFFFF')
+})
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } })
+  app.whenReady().then(() => {
+    if (process.platform === 'win32') app.setAppUserModelId('com.aibusinesshub.app')
+    createWindow()
+    setTimeout(check, 4000)
+    setInterval(check, 60 * 60 * 1000)
+    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
+  })
+  app.on('window-all-closed', () => { if (!isMac) app.quit() })
+}

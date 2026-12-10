@@ -2,33 +2,20 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion, useAnimationControls } from 'framer-motion'
 import { ArrowLeft } from 'lucide-react'
-import { Logo } from '@/components/Logo'
+import { TitleBar } from '@/components/TitleBar'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 
-function GoogleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden>
-      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z" />
-      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z" />
-      <path fill="#FBBC05" d="M5.84 14.1A6.6 6.6 0 0 1 5.5 12c0-.73.13-1.44.34-2.1V7.06H2.18A11 11 0 0 0 1 12c0 1.77.43 3.45 1.18 4.94l3.66-2.84z" />
-      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1A11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z" />
-    </svg>
-  )
-}
-
 function AuthLayout({ title, sub, children, footer }: { title: string; sub: string; children: React.ReactNode; footer: React.ReactNode }) {
   const nav = useNavigate()
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-h-full flex-col">
-      <header className="flex items-center justify-between px-5 py-4">
-        <button onClick={() => nav('/welcome')} className="rounded-full p-2 text-muted hover:bg-subtle hover:text-ink" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
-        <Logo />
-        <span className="w-9" />
-      </header>
-      <main className="flex flex-1 items-start justify-center px-6 pb-10 pt-6 sm:items-center sm:pt-0">
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="relative flex min-h-full flex-col">
+      <TitleBar>
+        <button onClick={() => nav('/welcome')} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-muted hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" /> Back</button>
+      </TitleBar>
+      <main className="flex flex-1 items-center justify-center px-6 pb-10 pt-[72px]">
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }} className="w-full max-w-[380px]">
           <h1 className="h1">{title}</h1>
           <p className="mt-2 text-[15px] text-muted">{sub}</p>
@@ -39,16 +26,6 @@ function AuthLayout({ title, sub, children, footer }: { title: string; sub: stri
     </motion.div>
   )
 }
-
-function Divider() {
-  return (
-    <div className="my-5 flex items-center gap-3 text-[12px] font-medium uppercase tracking-wider text-faint">
-      <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
-    </div>
-  )
-}
-
-const googleSoon = () => toast.info('Google sign-in gets switched on when we go live')
 
 export function SignUp() {
   const signUp = useStore((s) => s.signUp)
@@ -69,9 +46,7 @@ export function SignUp() {
   }
 
   return (
-    <AuthLayout title="Create your account" sub="Takes about two minutes. No card needed." footer={<>Already have an account? <Link to="/login" className="font-medium text-ink underline-offset-4 hover:underline">Log in</Link></>}>
-      <Button variant="secondary" size="lg" full onClick={googleSoon}><GoogleIcon /> Continue with Google</Button>
-      <Divider />
+    <AuthLayout title="Create your account" sub="Takes about two minutes. Your details are saved on this computer." footer={<>Already have an account? <Link to="/login" className="font-medium text-ink underline-offset-4 hover:underline">Log in</Link></>}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Input label="Your name" autoComplete="name" placeholder="Jordan Smith" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         <Input label="Email" type="email" autoComplete="email" placeholder="you@yourbusiness.com.au" value={form.email} error={errors.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
@@ -106,14 +81,9 @@ export function LogIn() {
 
   return (
     <AuthLayout title="Welcome back" sub="Log in to your business hub." footer={<>New here? <Link to="/signup" className="font-medium text-ink underline-offset-4 hover:underline">Create an account</Link></>}>
-      <Button variant="secondary" size="lg" full onClick={googleSoon}><GoogleIcon /> Continue with Google</Button>
-      <Divider />
       <motion.form animate={shake} onSubmit={submit} className="space-y-4" noValidate>
         <Input label="Email" type="email" autoComplete="email" value={form.email} onChange={(e) => { setForm({ ...form, email: e.target.value }); setError('') }} />
         <Input label="Password" type="password" autoComplete="current-password" value={form.password} error={error} onChange={(e) => { setForm({ ...form, password: e.target.value }); setError('') }} />
-        <div className="flex justify-end">
-          <button type="button" onClick={() => toast.info('Password reset emails arrive when we go live')} className="text-[13px] font-medium text-muted hover:text-ink">Forgot password?</button>
-        </div>
         <Button type="submit" size="lg" full loading={loading}>Log in</Button>
       </motion.form>
     </AuthLayout>

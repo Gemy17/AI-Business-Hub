@@ -1,104 +1,136 @@
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowRight, Bell, Plus } from 'lucide-react'
+import { ArrowRight, Bell, Check, ChevronRight, Lock } from 'lucide-react'
 import { Page } from './AppShell'
-import { BarChart, Section, Stat } from '@/components/Bits'
 import { NotificationItem } from '@/components/NotificationItem'
 import { ToolIcon } from '@/components/ToolIcon'
 import { Avatar, Badge, Empty } from '@/components/ui/Controls'
-import { Button } from '@/components/ui/Button'
 import { useStore } from '@/lib/store'
 import { greeting } from '@/lib/system'
-import { getTool } from '@/tools/registry'
-import { daysLeft, money } from '@/lib/cn'
+import { TOOLS } from '@/tools/registry'
+import { cn } from '@/lib/cn'
+
+const rise = (i: number) => ({ initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.05 * i, duration: 0.45, ease: [0.22, 1, 0.36, 1] as const } })
+
+function Card({ title, action, children, className, i = 0 }: { title?: string; action?: React.ReactNode; children: React.ReactNode; className?: string; i?: number }) {
+  return (
+    <motion.section {...rise(i)} className={cn('card overflow-hidden', className)}>
+      {title && (
+        <div className="flex items-center justify-between gap-3 px-6 pb-1 pt-5">
+          <h2 className="text-[15px] font-semibold tracking-tightish">{title}</h2>
+          {action}
+        </div>
+      )}
+      {children}
+    </motion.section>
+  )
+}
+
+function Stat({ label, value, note, locked, i }: { label: string; value: string; note: string; locked?: boolean; i: number }) {
+  return (
+    <motion.div {...rise(i)} className="card p-6">
+      <p className="flex items-center gap-1.5 text-[13px] font-medium text-muted">{label}{locked && <Lock className="h-3 w-3 text-faint" />}</p>
+      <p className={cn('mt-3 text-[30px] font-semibold leading-none tracking-[-0.03em] tabular-nums', locked && 'text-faint')}>{value}</p>
+      <p className="mt-3 text-[12.5px] text-muted">{note}</p>
+    </motion.div>
+  )
+}
 
 export function Dashboard() {
   const nav = useNavigate()
   const business = useStore((s) => s.business)!
   const user = useStore((s) => s.account?.user)
-  const employees = useStore((s) => s.employees)
-  const finances = useStore((s) => s.finances)
   const notifications = useStore((s) => s.notifications)
-  const subs = useStore((s) => s.subscriptions)
+  const waitlist = useStore((s) => s.waitlist)
 
-  const cur = finances.at(-1)
-  const prev = finances.at(-2)
-  const revenue = cur?.revenue ?? 0
-  const income = cur ? cur.revenue - cur.expenses : 0
-  const prevIncome = prev ? prev.revenue - prev.expenses : 0
-  const ytd = finances.slice(-6).reduce((a, f) => a + f.revenue, 0)
-  const pct = (a: number, b: number) => (b ? ((a - b) / b) * 100 : 0)
-  const feed = notifications.slice(0, 5)
   const unread = notifications.filter((n) => !n.read).length
-  const trial = subs.find((s) => s.status === 'trial')
+  const setup = [
+    { label: 'Create your account', done: true, to: '/settings/account' },
+    { label: 'Add your business details', done: true, to: '/settings/business' },
+    { label: 'Add your ABN', done: business.abn.replace(/\D/g, '').length === 11, to: '/settings/business' },
+    { label: 'Upload your logo', done: !!business.logo, to: '/settings/business' },
+    { label: 'Tell your AI about how you work', done: business.notes.trim().length > 20, to: '/settings/business' },
+  ]
+  const doneCount = setup.filter((s) => s.done).length
+  const pct = doneCount / setup.length
+  const nextTools = TOOLS.filter((t) => t.next)
 
   return (
-    <Page wide>
-      <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mb-7 flex flex-wrap items-center justify-between gap-4 sm:mb-9">
-        <div className="flex items-center gap-4">
-          <Avatar name={business.name} src={business.logo} size={52} className="hidden sm:grid" />
-          <div>
-            <p className="text-[14px] text-muted">{greeting()}, {user?.name.split(' ')[0]}</p>
-            <h1 className="h1 mt-0.5">{business.name}</h1>
-          </div>
+    <Page>
+      {/* Header */}
+      <motion.div {...rise(0)} className="mb-9 flex items-center gap-5">
+        <Avatar name={business.name} src={business.logo} size={60} className="!rounded-2xl" />
+        <div className="min-w-0">
+          <p className="text-[14px] text-muted">{greeting()}, {user?.name.split(' ')[0]}</p>
+          <h1 className="mt-0.5 truncate text-[32px] font-semibold leading-tight tracking-[-0.03em]">{business.name}</h1>
         </div>
-        {trial && (
-          <Badge tone="accent" className="!h-7 !px-3 !text-[12.5px]">Free trial · {daysLeft(trial.trialEndsAt)} days left</Badge>
-        )}
       </motion.div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Employees" value={String(employees.length)} sub="on the team" />
-        <Stat label="Revenue this month" value={money(revenue)} trend={pct(revenue, prev?.revenue ?? 0)} sub="vs last month" delay={0.05} />
-        <Stat label="Income this month" value={money(income)} trend={pct(income, prevIncome)} sub="after costs" delay={0.1} />
-        <Stat label="Revenue, last 6 months" value={money(ytd, true)} sub="total invoiced" delay={0.15} />
+      {/* Stats: only real numbers */}
+      <div className="grid grid-cols-3 gap-4">
+        <Stat i={1} label="Team size" value={business.teamSize.replace(' people', '') || '—'} note="From your business profile" />
+        <Stat i={2} label="Revenue this month" value="—" note="Shows once Bookkeeping AI is connected" locked />
+        <Stat i={3} label="Income this month" value="—" note="Shows once Bookkeeping AI is connected" locked />
       </div>
-      <p className="mt-2 text-right text-[12px] text-faint">Sample figures until Bookkeeping AI is connected</p>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-5">
-        <Section
-          className="lg:col-span-3"
-          title="Notifications"
-          action={unread > 0 ? <Badge tone="accent">{unread} new</Badge> : undefined}
-        >
-          {feed.length ? (
-            <ul><AnimatePresence initial={false}>{feed.map((n, i) => <NotificationItem key={n.id} n={n} index={i} />)}</AnimatePresence></ul>
+      <div className="mt-4 grid grid-cols-5 gap-4">
+        {/* Notifications */}
+        <Card i={4} className="col-span-3" title="Notifications" action={unread > 0 ? <Badge tone="accent">{unread} new</Badge> : undefined}>
+          {notifications.length ? (
+            <ul className="mt-2 border-t border-line"><AnimatePresence initial={false}>{notifications.slice(0, 5).map((n, i) => <NotificationItem key={n.id} n={n} index={i} />)}</AnimatePresence></ul>
           ) : (
             <Empty icon={<Bell className="h-5 w-5" />} title="You’re all caught up" body="When a tool needs something from you, it’ll show up here." />
           )}
-          {notifications.length > 0 && (
-            <button onClick={() => nav('/notifications')} className="flex w-full items-center justify-center gap-1.5 border-t border-line py-3 text-[13.5px] font-medium text-muted transition-colors hover:bg-subtle hover:text-ink">
-              See all notifications <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+          {notifications.length > 5 && (
+            <button onClick={() => nav('/notifications')} className="flex w-full items-center justify-center gap-1.5 border-t border-line py-3 text-[13.5px] font-medium text-muted hover:bg-subtle hover:text-ink">See all <ArrowRight className="h-3.5 w-3.5" /></button>
           )}
-        </Section>
+        </Card>
 
-        <div className="space-y-5 lg:col-span-2">
-          <Section title="Revenue" action={<span className="text-[12.5px] text-muted">Last 12 months</span>}>
-            <div className="px-5 pb-4 pt-6">
-              <BarChart data={finances.map((f) => ({ label: new Date(f.month + '-01').toLocaleDateString('en-AU', { month: 'narrow' }), value: f.revenue }))} format={(n) => money(n, true)} />
-            </div>
-          </Section>
+        {/* Setup checklist */}
+        <Card i={5} className="col-span-2" title="Finish setting up" action={<span className="text-[13px] font-medium tabular-nums text-muted">{doneCount} of {setup.length}</span>}>
+          <div className="px-6 pb-2 pt-3">
+            <div className="h-1.5 overflow-hidden rounded-full bg-line"><motion.div className="h-full rounded-full bg-accent" initial={{ width: 0 }} animate={{ width: `${pct * 100}%` }} transition={{ delay: 0.3, duration: 0.8, ease: [0.22, 1, 0.36, 1] }} /></div>
+          </div>
+          <ul className="pb-2">
+            {setup.map((s) => (
+              <li key={s.label}>
+                <button onClick={() => nav(s.to)} disabled={s.done} className="group flex w-full items-center gap-3 px-6 py-2.5 text-left transition-colors enabled:hover:bg-subtle">
+                  <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-full transition-colors', s.done ? 'bg-ink text-bg' : 'border-[1.5px] border-line')}>{s.done && <Check className="h-3 w-3" strokeWidth={3} />}</span>
+                  <span className={cn('flex-1 text-[14px]', s.done ? 'text-muted line-through decoration-line' : 'font-medium')}>{s.label}</span>
+                  {!s.done && <ChevronRight className="h-4 w-4 text-faint transition-transform group-hover:translate-x-0.5" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
 
-          <Section title="My tools" action={<button onClick={() => nav('/tools')} className="text-[13px] font-medium text-muted hover:text-ink">All tools</button>}>
-            <div className="p-2">
-              {subs.map((s) => {
-                const t = getTool(s.toolId)
-                if (!t) return null
-                return (
-                  <motion.button key={t.id} whileTap={{ scale: 0.98 }} onClick={() => nav(`/tools/${t.id}`)} className="flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors hover:bg-subtle">
-                    <ToolIcon id={t.id} size={38} />
-                    <div className="min-w-0 flex-1"><p className="text-[14px] font-semibold tracking-tightish">{t.name}</p><p className="truncate text-[12.5px] text-muted">{t.tagline}</p></div>
-                    <ArrowRight className="h-4 w-4 text-faint" />
-                  </motion.button>
-                )
-              })}
-              <Button variant="ghost" full className="mt-1 !justify-start !px-3 text-muted" onClick={() => nav('/tools')}>
-                <span className="grid h-[38px] w-[38px] place-items-center rounded-[10px] border border-dashed border-line"><Plus className="h-4 w-4" /></span> Add a tool
-              </Button>
+      <div className="mt-4 grid grid-cols-5 gap-4">
+        {/* Business summary */}
+        <Card i={6} className="col-span-3" title="Your business" action={<button onClick={() => nav('/settings/business')} className="text-[13px] font-medium text-muted hover:text-ink">Edit</button>}>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 px-6 pb-6 pt-4 text-[14px]">
+            <div><dt className="text-[12.5px] text-muted">ABN</dt><dd className="mt-0.5 font-medium">{business.abn || <span className="text-faint">Not added</span>}</dd></div>
+            <div><dt className="text-[12.5px] text-muted">State</dt><dd className="mt-0.5 font-medium">{business.state}</dd></div>
+            <div><dt className="text-[12.5px] text-muted">Builds</dt><dd className="mt-0.5 font-medium">{business.buildTypes.join(', ')}</dd></div>
+            <div><dt className="text-[12.5px] text-muted">Uses</dt><dd className="mt-0.5 font-medium">{business.currentTools.join(', ')}</dd></div>
+          </dl>
+        </Card>
+
+        {/* Tools on the way */}
+        <Card i={7} className="col-span-2" title="Your AI tools" action={<button onClick={() => nav('/tools')} className="text-[13px] font-medium text-muted hover:text-ink">All tools</button>}>
+          <div className="px-6 pb-6 pt-3">
+            <p className="text-[13.5px] text-muted">Being built now. They’ll appear here when they’re ready.</p>
+            <div className="mt-4 space-y-2.5">
+              {nextTools.map((t) => (
+                <div key={t.id} className="flex items-center gap-3">
+                  <ToolIcon id={t.id} size={34} muted />
+                  <div className="min-w-0 flex-1"><p className="text-[14px] font-semibold tracking-tightish">{t.name}</p><p className="truncate text-[12.5px] text-muted">{t.tagline}</p></div>
+                  {waitlist.includes(t.id) && <Bell className="h-3.5 w-3.5 text-accent" aria-label="You’ll be notified" />}
+                </div>
+              ))}
             </div>
-          </Section>
-        </div>
+          </div>
+        </Card>
       </div>
     </Page>
   )

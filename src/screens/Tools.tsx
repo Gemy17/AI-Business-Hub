@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ArrowRight, BellRing, Check } from 'lucide-react'
+import { Bell, BellRing, Check } from 'lucide-react'
 import { Page, PageHeader } from './AppShell'
 import { ToolIcon } from '@/components/ToolIcon'
 import { Badge } from '@/components/ui/Controls'
@@ -9,112 +8,70 @@ import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
-import { TOOLS, getTool } from '@/tools/registry'
+import { TOOLS } from '@/tools/registry'
 import type { ToolDef } from '@/tools/types'
-import { daysLeft } from '@/lib/cn'
 
 export function ToolsPage() {
-  const nav = useNavigate()
-  const subs = useStore((s) => s.subscriptions)
-  const [params, setParams] = useSearchParams()
-  const [detail, setDetail] = useState<ToolDef | null>(() => getTool(params.get('tool') ?? '') ?? null)
-  const mine = TOOLS.filter((t) => subs.some((s) => s.toolId === t.id))
-  const others = TOOLS.filter((t) => !subs.some((s) => s.toolId === t.id))
-
-  const close = () => { setDetail(null); if (params.get('tool')) setParams({}, { replace: true }) }
+  const waitlist = useStore((s) => s.waitlist)
+  const [detail, setDetail] = useState<ToolDef | null>(null)
+  const mine = TOOLS.filter((t) => t.status === 'available')
 
   return (
-    <Page wide>
-      <PageHeader title="Tools" sub="Each tool is an AI made for building companies. They all share your business info." />
+    <Page>
+      <PageHeader title="Tools" sub="AI tools made for building companies. They all share your business profile." />
 
       <h2 className="mb-3 text-[15px] font-semibold tracking-tightish">My tools</h2>
-      {mine.length ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {mine.map((t, i) => {
-            const sub = subs.find((s) => s.toolId === t.id)!
-            return (
-              <motion.button key={t.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} whileHover={{ y: -2 }} whileTap={{ scale: 0.985 }}
-                onClick={() => nav(`/tools/${t.id}`)} className="card group flex flex-col p-5 text-left transition-shadow hover:shadow-pop">
-                <div className="flex items-start justify-between">
-                  <ToolIcon id={t.id} size={48} />
-                  {sub.status === 'trial' ? <Badge tone="accent">Trial · {daysLeft(sub.trialEndsAt)}d left</Badge> : <Badge tone="good">Active</Badge>}
-                </div>
-                <p className="mt-4 text-[16px] font-semibold tracking-tightish">{t.name}</p>
-                <p className="mt-0.5 text-[13.5px] text-muted">{t.tagline}</p>
-                <span className="mt-4 inline-flex items-center gap-1 text-[13.5px] font-semibold">Open <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" /></span>
-              </motion.button>
-            )
-          })}
-        </div>
-      ) : (
-        <div className="card p-6 text-[14px] text-muted">You haven’t added any tools yet. Start with Support AI or Bookkeeping AI below.</div>
+      {mine.length === 0 && (
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card flex items-center gap-5 p-6">
+          <div className="flex -space-x-3">
+            {TOOLS.filter((t) => t.next).map((t) => <ToolIcon key={t.id} id={t.id} size={48} className="ring-4 ring-surface" />)}
+          </div>
+          <div className="flex-1">
+            <p className="text-[15px] font-semibold tracking-tightish">Your first tools are being built</p>
+            <p className="mt-0.5 text-[14px] text-muted">Support AI and Bookkeeping AI are next. They’ll show up here as soon as they’re ready.</p>
+          </div>
+        </motion.div>
       )}
 
-      <h2 className="mb-3 mt-10 text-[15px] font-semibold tracking-tightish">Other tools</h2>
-      <div className="card overflow-hidden">
-        {others.map((t, i) => (
-          <motion.button key={t.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.1 + i * 0.025 }} onClick={() => setDetail(t)}
-            className="flex w-full items-center gap-4 border-b border-line px-5 py-4 text-left transition-colors last:border-0 hover:bg-subtle">
-            <ToolIcon id={t.id} size={42} muted={t.status === 'coming-soon'} />
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-semibold tracking-tightish">{t.name}</p>
-              <p className="truncate text-[13px] text-muted">{t.tagline}</p>
+      <h2 className="mb-3 mt-10 text-[15px] font-semibold tracking-tightish">Coming soon</h2>
+      <div className="grid grid-cols-3 gap-3">
+        {TOOLS.map((t, i) => (
+          <motion.button key={t.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.04 + i * 0.025, duration: 0.35 }} whileHover={{ y: -2 }} whileTap={{ scale: 0.985 }}
+            onClick={() => setDetail(t)} className="card flex flex-col p-5 text-left transition-shadow hover:shadow-pop">
+            <div className="flex items-start justify-between">
+              <ToolIcon id={t.id} size={42} muted={!t.next} />
+              {t.next ? <Badge tone="accent">Next up</Badge> : waitlist.includes(t.id) ? <Bell className="h-4 w-4 text-accent" /> : null}
             </div>
-            {t.status === 'early-access' ? <Badge tone="accent">Try free</Badge> : <Badge>Coming soon</Badge>}
+            <p className="mt-4 text-[15px] font-semibold tracking-tightish">{t.name}</p>
+            <p className="mt-0.5 text-[13px] leading-snug text-muted">{t.tagline}</p>
           </motion.button>
         ))}
       </div>
 
-      <ToolDetail tool={detail} onClose={close} />
+      <ToolDetail tool={detail} onClose={() => setDetail(null)} />
     </Page>
   )
 }
 
-export function ToolDetail({ tool, onClose }: { tool: ToolDef | null; onClose: () => void }) {
-  const nav = useNavigate()
-  const startTrial = useStore((s) => s.startTrial)
-  const joinWaitlist = useStore((s) => s.joinWaitlist)
-  const notify = useStore((s) => s.notify)
+function ToolDetail({ tool, onClose }: { tool: ToolDef | null; onClose: () => void }) {
   const waitlist = useStore((s) => s.waitlist)
-  const owned = useStore((s) => (tool ? s.subscriptions.some((x) => x.toolId === tool.id) : false))
-  const [loading, setLoading] = useState(false)
-
+  const toggle = useStore((s) => s.toggleWaitlist)
+  const on = tool ? waitlist.includes(tool.id) : false
   return (
     <Sheet open={!!tool} onClose={onClose} title={tool?.name}>
       {tool && (
         <div>
-          <ToolIcon id={tool.id} size={56} muted={tool.status === 'coming-soon'} />
+          <ToolIcon id={tool.id} size={56} />
           <div className="mt-4 flex items-center gap-2">
             <h2 className="text-[22px] font-semibold tracking-tighter2">{tool.name}</h2>
-            {tool.status === 'coming-soon' ? <Badge>Coming soon</Badge> : <Badge tone="accent">Early access</Badge>}
+            {tool.next ? <Badge tone="accent">Next up</Badge> : <Badge>Coming soon</Badge>}
           </div>
           <p className="mt-2 text-[15px] leading-relaxed text-muted">{tool.description}</p>
-          <ul className="mt-5 space-y-2.5">
-            {tool.features.map((f) => (
-              <li key={f} className="flex items-start gap-2.5 text-[14px]"><span className="mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-ink text-bg"><Check className="h-2.5 w-2.5" strokeWidth={3} /></span>{f}</li>
-            ))}
-          </ul>
-          <div className="mt-6 rounded-xl bg-subtle px-4 py-3 text-[13.5px] text-muted ring-1 ring-inset ring-line">
-            {tool.price ? <><span className="font-semibold text-ink">${tool.price}/month</span> after a 14-day free trial</> : <span className="font-semibold text-ink">Free with any tool</span>}
-          </div>
-          <div className="mt-6">
-            {owned ? (
-              <Button size="lg" full onClick={() => { onClose(); nav(`/tools/${tool.id}`) }}>Open {tool.name}</Button>
-            ) : tool.status === 'early-access' ? (
-              <Button size="lg" variant="accent" full loading={loading} onClick={() => {
-                setLoading(true)
-                setTimeout(() => {
-                  startTrial(tool.id)
-                  notify({ toolId: tool.id, title: `${tool.name} is ready`, body: `Your 14-day free trial has started. Open ${tool.name} to finish setting it up.`, kind: 'success', link: `/tools/${tool.id}` })
-                  setLoading(false)
-                  onClose()
-                  toast.success(`${tool.name} added to My tools`, { action: { label: 'Open', onClick: () => nav(`/tools/${tool.id}`) } })
-                }, 700)
-              }}>Start 14-day free trial</Button>
-            ) : waitlist.includes(tool.id) ? (
-              <Button size="lg" variant="secondary" full disabled><Check className="h-4 w-4" /> We’ll let you know</Button>
+          <div className="mt-7">
+            {on ? (
+              <Button size="lg" variant="secondary" full onClick={() => { toggle(tool.id); toast('You won’t get a notification for this one') }}><Check className="h-4 w-4" /> You’ll be notified</Button>
             ) : (
-              <Button size="lg" full onClick={() => { joinWaitlist(tool.id); toast.success(`We’ll tell you when ${tool.name} is ready`) }}><BellRing className="h-4 w-4" /> Notify me when it’s ready</Button>
+              <Button size="lg" full onClick={() => { toggle(tool.id); toast.success(`We’ll let you know when ${tool.name} is ready`) }}><BellRing className="h-4 w-4" /> Notify me when it’s ready</Button>
             )}
           </div>
         </div>

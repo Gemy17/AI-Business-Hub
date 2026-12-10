@@ -1,78 +1,69 @@
 import { useEffect, useState } from 'react'
-import { useRegisterSW } from 'virtual:pwa-register/react'
 import { useStore } from './store'
 import { toast } from '@/components/ui/Toast'
 
 declare const __APP_VERSION__: string
 export const APP_VERSION = __APP_VERSION__
 
-/** Keeps the <html class="dark"> in sync with the theme setting (and the system, if set to Auto). */
+export interface UpdateStatus { status: 'checking' | 'downloading' | 'latest' | 'ready' | 'error'; version?: string; percent?: number; message?: string }
+interface DesktopBridge {
+  platform: string
+  info: () => Promise<{ version: string; platform: string; packaged: boolean }>
+  checkForUpdates: () => Promise<void>
+  installUpdate: () => Promise<void>
+  setTheme: (dark: boolean) => Promise<void>
+  onUpdate: (cb: (s: UpdateStatus) => void) => () => void
+}
+/** Present when running as the installed desktop app. */
+export const desktop = (window as unknown as { desktop?: DesktopBridge }).desktop
+export const platform = desktop?.platform ?? 'web'
+document.documentElement.dataset.platform = platform
+
+/** Keeps light/dark in sync with the setting (and the computer's, when set to Auto). */
 export function useThemeSync() {
   const theme = useStore((s) => s.settings.theme)
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)')
-    const apply = (animate: boolean) => {
+    const apply = () => {
       const root = document.documentElement
       const dark = theme === 'dark' || (theme === 'system' && mq.matches)
-      if (animate) {
-        root.classList.add('theme-transition')
-        setTimeout(() => root.classList.remove('theme-transition'), 400)
-      }
+      root.classList.add('theme-transition')
+      setTimeout(() => root.classList.remove('theme-transition'), 400)
       root.classList.toggle('dark', dark)
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0A0A0A' : '#FFFFFF')
+      desktop?.setTheme(dark).catch(() => {})
     }
-    apply(true)
-    const onChange = () => apply(true)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
   }, [theme])
 }
 
+let lastStatus: UpdateStatus | null = null
+const subs = new Set<(s: UpdateStatus | null) => void>()
+
 /**
- * Auto-updates. The installed app checks for a new version on launch and every
- * 30 minutes. A new version downloads in the background and switches over by
- * itself; afterwards we show a small "Updated" pop-up.
+ * Auto-updates. The app checks on start and every hour, downloads new versions
+ * quietly, and installs them next time it opens. A pop-up offers "Restart now".
  */
 export function useAutoUpdate() {
-  useRegisterSW({
-    onRegisteredSW(_url, reg) {
-      if (reg) setInterval(() => reg.update().catch(() => {}), 30 * 60_000)
-    },
-  })
   useEffect(() => {
+    if (!desktop) return
+    const off = desktop.onUpdate((s) => {
+      lastStatus = s
+      subs.forEach((f) => f(s))
+      if (s.status === 'ready') toast.success(`Update ${s.version ?? ''} is ready`.replace('  ', ' '), { action: { label: 'Restart', onClick: () => desktop.installUpdate() }, sticky: true })
+    })
     const prev = localStorage.getItem('abh-version')
-    if (prev && prev !== APP_VERSION) setTimeout(() => toast.success(`Updated to version ${APP_VERSION}`), 800)
+    if (prev && prev !== APP_VERSION) setTimeout(() => toast.success(`Updated to version ${APP_VERSION}`), 900)
     localStorage.setItem('abh-version', APP_VERSION)
+    return off
   }, [])
 }
 
-interface BIPEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
-let deferred: BIPEvent | null = null
-const listeners = new Set<() => void>()
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e as BIPEvent; listeners.forEach((l) => l()) })
-  window.addEventListener('appinstalled', () => { deferred = null; listeners.forEach((l) => l()); toast.success('AI Business Hub is installed') })
-}
-
-/** "Install app" support: Chrome/Edge give a one-click prompt; Safari needs manual steps. */
-export function useInstall() {
-  const [, force] = useState(0)
-  useEffect(() => { const l = () => force((n) => n + 1); listeners.add(l); return () => { listeners.delete(l) } }, [])
-  const installed = typeof window !== 'undefined' && (matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true)
-  const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent)
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent)
-  return {
-    installed,
-    canPrompt: !!deferred,
-    manualSteps: isIOS ? 'Tap the Share button, then “Add to Home Screen”.' : isSafari ? 'In Safari, choose File → Add to Dock.' : 'Open this page in Chrome or Edge, then click the install icon in the address bar.',
-    install: async () => {
-      if (!deferred) return false
-      await deferred.prompt()
-      const r = await deferred.userChoice
-      deferred = null
-      return r.outcome === 'accepted'
-    },
-  }
+export function useUpdateStatus() {
+  const [s, setS] = useState(lastStatus)
+  useEffect(() => { subs.add(setS); return () => { subs.delete(setS) } }, [])
+  return s
 }
 
 export function greeting() {

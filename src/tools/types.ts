@@ -2,17 +2,15 @@ import type { ComponentType } from 'react'
 import type { LucideIcon } from 'lucide-react'
 
 /*
- * The plug-in contract for tools.
- * A tool is a folder in src/tools/<id>/ that exports a ToolDef. To add a new
- * tool: write its pages, then add it to registry.ts. The hub handles the menu,
- * the "My tools / Other tools" lists, trials, and routing for you.
- *
- * Inside a page, a tool reads and writes shared business data with useStore()
- * and posts to the dashboard with useStore.getState().notify({ toolId, ... }).
+ * The plug-in contract for AI tools.
+ * When a tool is built it lives in src/tools/<id>/ and fills in `pages`.
+ * The hub then shows it in "My tools", opens it as an in-app section with
+ * its own pages, and lets it post to the dashboard with useStore().notify().
+ * Until a tool has pages, it shows as "Coming soon".
  */
 
 export interface ToolPage {
-  /** URL piece after /tools/<id>/ — '' is the tool's home page. */
+  /** URL piece after /tools/<id>/ ('' is the tool's home page). */
   slug: string
   title: string
   icon: LucideIcon
@@ -25,10 +23,8 @@ export interface ToolDef {
   tagline: string
   description: string
   icon: LucideIcon
-  /** early-access: can start a trial now. coming-soon: on the roadmap. */
-  status: 'early-access' | 'coming-soon'
-  /** Placeholder price in AUD per month after the free trial. */
-  price: number
-  features: string[]
+  status: 'available' | 'coming-soon'
+  /** The first tools being built get a "Next up" label. */
+  next?: boolean
   pages: ToolPage[]
 }
