@@ -66,3 +66,10 @@ alter table knowledge enable row level security;
 alter table conversations enable row level security;
 alter table messages enable row level security;
 alter table knowledge_templates enable row level security;
+
+-- New Supabase projects don't grant table access automatically.
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
