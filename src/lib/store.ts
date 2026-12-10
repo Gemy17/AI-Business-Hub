@@ -157,3 +157,21 @@ export const useStore = create<State>()(
     },
   ),
 )
+
+/**
+ * Everything the business has told us, as plain text for an AI tool:
+ * profile, the owner's own notes, and the pages read from their website.
+ */
+export function businessKnowledge(b = useStore.getState().business): string {
+  if (!b) return ''
+  const lines = [
+    `Business: ${b.name}`,
+    `Industry: ${b.industry}`,
+    b.about && `What it does: ${b.about}`,
+    b.state && `Based in: ${b.state === 'AUS' ? 'Australia-wide' : b.state}`,
+    b.abn && `ABN: ${b.abn}`,
+    b.notes && `Owner's notes:\n${b.notes}`,
+  ].filter(Boolean)
+  const site = b.website?.pages.map((p) => `--- ${p.title || p.url} (${p.url}) ---\n${p.text}`).join('\n\n')
+  return lines.join('\n') + (site ? `\n\nWebsite (${b.website!.url}):\n${site}` : '')
+}

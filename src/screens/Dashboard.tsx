@@ -48,6 +48,7 @@ export function Dashboard() {
   const setup = [
     { label: 'Create your account', done: true, to: '/settings/account' },
     { label: 'Add your business details', done: true, to: '/settings/business' },
+    { label: 'Add your website', done: !!business.website, to: '/settings/business' },
     { label: 'Add your ABN', done: business.abn.replace(/\D/g, '').length === 11, to: '/settings/business' },
     { label: 'Upload your logo', done: !!business.logo, to: '/settings/business' },
     { label: 'Tell your AI about how you work', done: business.notes.trim().length > 20, to: '/settings/business' },

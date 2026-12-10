@@ -3,6 +3,7 @@
 const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require('electron')
 const path = require('node:path')
 const { autoUpdater } = require('electron-updater')
+const { scanSite } = require('./scan.cjs')
 
 const isMac = process.platform === 'darwin'
 let win
@@ -54,6 +55,11 @@ autoUpdater.on('update-downloaded', (i) => send('ready', { version: i.version })
 autoUpdater.on('error', (e) => send('error', { message: String(e && e.message || e).slice(0, 200) }))
 const check = () => { if (app.isPackaged) autoUpdater.checkForUpdates().catch(() => {}) }
 
+ipcMain.handle('site:scan', async (e, url) => {
+  const progress = (p) => { if (!e.sender.isDestroyed()) e.sender.send('site:progress', p) }
+  try { return { ok: true, result: await scanSite(url, progress) } }
+  catch (err) { return { ok: false, error: String(err && err.message || err).slice(0, 200) } }
+})
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }))
 ipcMain.handle('update:check', () => { if (!app.isPackaged) { send('latest'); return } check() })
 ipcMain.handle('update:install', () => autoUpdater.quitAndInstall(false, true))

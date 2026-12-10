@@ -85,6 +85,61 @@ function Appearance() {
   )
 }
 
+function WebsiteSettings() {
+  const b = useStore((s) => s.business)!
+  const update = useStore((s) => s.updateBusiness)
+  const useBrand = useStore((s) => s.settings.useBrand !== false)
+  const setSetting = useStore((s) => s.setSetting)
+  const [url, setUrl] = useState(b.website?.url ?? '')
+  const [busy, setBusy] = useState(false)
+  const scan = async () => {
+    if (!desktop?.scanWebsite || !url.trim()) return
+    setBusy(true)
+    const r = await desktop.scanWebsite(url.trim())
+    setBusy(false)
+    if (!r.ok) { toast.error('Couldn’t open that website'); return }
+    const site = r.result
+    const accent = b.brand?.accent && site.colors.includes(b.brand.accent) ? b.brand.accent : site.colors[0]
+    update({
+      website: { url: site.url, description: site.description, pages: site.pages, scannedAt: site.scannedAt },
+      brand: { colors: site.colors, accent, font: site.font ?? undefined },
+      logo: b.logo || site.logo || undefined,
+    })
+    toast.success(`Read ${site.pages.length} pages. Your tools are up to date`)
+  }
+  return (
+    <Section title="Website & brand">
+      <div className="space-y-4 p-5">
+        <div className="flex gap-2">
+          <div className="flex-1"><Input placeholder="yourbusiness.com.au" value={url} onChange={(e) => setUrl(e.target.value)} /></div>
+          <Button variant="secondary" className="h-11" loading={busy} disabled={!desktop?.scanWebsite || !url.trim()} onClick={scan}><RefreshCw className="h-4 w-4" /> {b.website ? 'Read again' : 'Read website'}</Button>
+        </div>
+        <p className="text-[13px] text-muted">
+          {b.website ? `Read ${b.website.pages.length} pages on ${new Date(b.website.scannedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'long' })}. Every AI tool uses this to learn your business.` : 'Add your website and every AI tool will learn your business from it.'}
+        </p>
+        {b.brand && (
+          <>
+            <div className="flex items-center justify-between rounded-xl border border-line px-4 py-3">
+              <div><p className="text-[14px] font-medium">Use my brand colour and font</p><p className="text-[12.5px] text-muted">Matches the app to your website{b.brand.font ? ` (${b.brand.font.family})` : ''}</p></div>
+              <Switch checked={useBrand} onChange={(v) => setSetting('useBrand', v)} label="Use brand" />
+            </div>
+            {useBrand && b.brand.colors.length > 1 && (
+              <div>
+                <p className="label mb-2">Accent colour</p>
+                <div className="flex gap-2.5">
+                  {b.brand.colors.map((c) => (
+                    <button key={c} onClick={() => update({ brand: { ...b.brand!, accent: c } })} title={c} className={cn('h-9 w-9 rounded-full ring-offset-2 ring-offset-surface transition-shadow', (b.brand!.accent ?? b.brand!.colors[0]) === c ? 'ring-2 ring-ink' : 'ring-1 ring-inset ring-black/10')} style={{ background: c }} />
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </Section>
+  )
+}
+
 function BusinessSettings() {
   const b = useStore((s) => s.business)!
   const update = useStore((s) => s.updateBusiness)
@@ -92,6 +147,7 @@ function BusinessSettings() {
   const dirty = f.name !== b.name || f.abn !== b.abn || f.state !== b.state || f.about !== (b.about ?? '') || f.notes !== b.notes
   return (
     <>
+      <WebsiteSettings />
       <Section title="Business profile">
         <div className="space-y-4 p-5">
           <div className="flex items-center gap-4">

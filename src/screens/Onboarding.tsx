@@ -12,6 +12,9 @@ import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { TOOLS } from '@/tools/registry'
 import { cn } from '@/lib/cn'
+import { desktop } from '@/lib/system'
+import { guessAbout, guessIndustry } from '@/lib/brand'
+import type { ScanProgress, ScanResult } from '@/lib/types'
 
 const STATES = [
   ['NSW', 'New South Wales'], ['VIC', 'Victoria'], ['QLD', 'Queensland'], ['WA', 'Western Australia'],
@@ -42,14 +45,14 @@ const CURRENT = [
   { v: 'A website', icon: Globe }, { v: 'An app', icon: Smartphone }, { v: 'Spreadsheets', icon: Table2 }, { v: 'None yet', icon: Ban },
 ]
 
-interface Data { name: string; industry: string; about: string; abn: string; state: string; logo?: string; buildTypes: string[]; teamSize: string; helpWith: string[]; currentTools: string[]; interested: string[] }
+interface Data { site?: ScanResult; siteUrl: string; name: string; industry: string; about: string; abn: string; state: string; logo?: string; buildTypes: string[]; teamSize: string; helpWith: string[]; currentTools: string[]; interested: string[] }
 
 const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
 const fmtAbn = (s: string) => s.replace(/\D/g, '').slice(0, 11).replace(/^(\d{2})(\d{0,3})(\d{0,3})(\d{0,3}).*/, (_, a, b, c, d) => [a, b, c, d].filter(Boolean).join(' '))
 const ease = [0.22, 1, 0.36, 1] as const
 
 const GROUPS = [
-  { title: 'Your business', steps: ['name', 'industry', 'what', 'abn', 'state', 'logo'] },
+  { title: 'Your business', steps: ['website', 'name', 'industry', 'what', 'abn', 'state', 'logo'] },
   { title: 'Your team', steps: ['team'] },
   { title: 'What you need', steps: ['help', 'current', 'tools'] },
 ]
@@ -61,13 +64,14 @@ export function Onboarding() {
   const [step, setStep] = useState(0)
   const [dir, setDir] = useState(1)
   const [finishing, setFinishing] = useState(false)
-  const [d, setD] = useState<Data>({ name: '', industry: '', about: '', abn: '', state: '', buildTypes: [], teamSize: '', helpWith: [], currentTools: [], interested: [] })
+  const [d, setD] = useState<Data>({ siteUrl: '', name: '', industry: '', about: '', abn: '', state: '', buildTypes: [], teamSize: '', helpWith: [], currentTools: [], interested: [] })
   const set = (p: Partial<Data>) => setD((x) => ({ ...x, ...p }))
   const first = user?.name.split(' ')[0] ?? ''
   const building = d.industry === 'Building & construction'
 
   const steps = [
-    { key: 'name', q: `Welcome, ${first}. What’s your business called?`, sub: 'This is how it’ll show across the app.', ok: d.name.trim().length > 1 },
+    { key: 'website', q: `Welcome, ${first}. Does your business have a website?`, sub: 'We’ll read it to learn about your business, fill in most of this for you, and match the app to your brand.', ok: !!d.site, skip: d.site ? undefined : 'No website' },
+    { key: 'name', q: d.site ? 'Is this your business name?' : 'What’s your business called?', sub: 'This is how it’ll show across the app.', ok: d.name.trim().length > 1 },
     { key: 'industry', q: 'What kind of business is it?', sub: 'Your tools will be set up to suit it.', ok: !!d.industry },
     building
       ? { key: 'what', q: 'What do you build?', sub: 'Pick all that apply.', ok: d.buildTypes.length > 0 }
@@ -86,7 +90,7 @@ export function Onboarding() {
   const finish = () => {
     setFinishing(true)
     setTimeout(() => {
-      complete({ name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
+      complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt } : undefined, brand: d.site && (d.site.colors.length || d.site.font) ? { colors: d.site.colors, accent: d.site.colors[0], font: d.site.font ?? undefined } : undefined, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
       nav('/', { replace: true })
       toast.success('Your business is all set up')
     }, 2400)
@@ -100,10 +104,10 @@ export function Onboarding() {
     setDir(1); setStep((n) => n + 1)
   }
   const back = () => { setDir(-1); setStep((n) => Math.max(0, n - 1)) }
-  const skip = () => { if (s.key === 'abn') set({ abn: '' }); setDir(1); setStep((n) => n + 1) }
+  const skip = () => { if (s.key === 'abn') set({ abn: '' }); if (s.key === 'website') set({ site: undefined }); setDir(1); setStep((n) => n + 1) }
 
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); next() } }
+    const k = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement) && !(s.key === 'website' && !d.site)) { e.preventDefault(); next() } }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   })
@@ -195,6 +199,7 @@ export function Onboarding() {
 }
 
 function StepBody({ k, d, set }: { k: string; d: Data; set: (p: Partial<Data>) => void }) {
+  if (k === 'website') return <WebsiteStep d={d} set={set} />
   const fileRef = useRef<HTMLInputElement>(null)
   const st = (i: number) => ({ initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.03 * i, duration: 0.3, ease } })
 
@@ -276,5 +281,115 @@ function Finishing({ name, logo }: { name: string; logo?: string }) {
         ))}
       </div>
     </motion.div>
+  )
+}
+
+const fmtPages = (n?: number) => `${n ?? 0} page${n === 1 ? '' : 's'}`
+
+function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
+  const [url, setUrl] = useState(d.siteUrl)
+  const [state, setState] = useState<'idle' | 'scanning' | 'error'>('idle')
+  const [prog, setProg] = useState<ScanProgress | null>(null)
+  const [error, setError] = useState('')
+  const canScan = !!desktop?.scanWebsite
+  const valid = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/.*)?$/i.test(url.trim())
+
+  const scan = async () => {
+    if (!valid || !desktop?.scanWebsite) return
+    setState('scanning'); setError(''); setProg({ step: 'opening' })
+    const off = desktop.onScanProgress?.((p) => setProg(p))
+    const r = await desktop.scanWebsite(url.trim())
+    off?.()
+    if (!r.ok) { setState('error'); setError('We couldn’t open that website. Check the address and try again.'); return }
+    const site = r.result
+    const allText = site.pages.map((p) => p.text).join('\n')
+    set({
+      site, siteUrl: url.trim(),
+      name: d.name || site.name,
+      about: d.about || guessAbout(site.description, site.pages[0]?.text ?? ''),
+      industry: d.industry || guessIndustry(allText),
+      abn: d.abn || (site.abn ? site.abn.replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4') : ''),
+      state: d.state || site.state,
+      logo: d.logo || site.logo || undefined,
+    })
+    setState('idle')
+  }
+
+  if (d.site) {
+    const site = d.site
+    return (
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+        <div className="flex items-center gap-4 border-b border-line p-5">
+          {site.logo ? <img src={site.logo} alt="" className="h-14 w-14 rounded-xl object-contain ring-1 ring-line" /> : <span className="grid h-14 w-14 place-items-center rounded-xl bg-subtle"><Globe className="h-6 w-6 text-muted" /></span>}
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-[13px] font-medium text-good"><Check className="h-3.5 w-3.5" strokeWidth={3} /> Website read</p>
+            <p className="truncate text-[17px] font-semibold tracking-tightish">{site.name}</p>
+            <p className="truncate text-[13px] text-muted">{site.url.replace(/^https?:\/\//, '')} · {fmtPages(site.pages.length)}</p>
+          </div>
+          <button onClick={() => set({ site: undefined })} className="text-[13px] font-medium text-muted hover:text-ink">Change</button>
+        </div>
+        <div className="grid grid-cols-2 gap-5 p-5">
+          <div>
+            <p className="text-[12.5px] font-medium text-muted">Brand colours</p>
+            <div className="mt-2 flex gap-2">
+              {site.colors.length ? site.colors.map((c) => <span key={c} title={c} className="h-8 w-8 rounded-full ring-1 ring-inset ring-black/10" style={{ background: c }} />) : <span className="text-[13px] text-faint">None found, we’ll keep the default</span>}
+            </div>
+          </div>
+          <div>
+            <p className="text-[12.5px] font-medium text-muted">Brand font</p>
+            {site.font ? (
+              <>
+                {site.font.data && <style>{`@font-face{font-family:"Scan ${site.font.family}";src:url(${site.font.data}) format("woff2");font-weight:100 900}`}</style>}
+                <p className="mt-1.5 truncate text-[22px] font-semibold" style={{ fontFamily: `"Scan ${site.font.family}", "${site.font.family}", inherit` }}>{site.font.family}</p>
+              </>
+            ) : <p className="mt-2 text-[13px] text-faint">Not found, we’ll keep the default</p>}
+          </div>
+        </div>
+        <p className="border-t border-line bg-subtle px-5 py-3 text-[13px] text-muted">We’ve filled in what we could. You can check each answer next.</p>
+      </motion.div>
+    )
+  }
+
+  if (state === 'scanning') {
+    const steps = [
+      { k: 'opening', label: 'Opening your website' },
+      { k: 'reading', label: prog?.step === 'reading' || prog?.step === 'brand' || prog?.step === 'done' ? `Reading your pages (${fmtPages(prog?.pages)})` : 'Reading your pages' },
+      { k: 'brand', label: 'Finding your logo, colours and font' },
+    ]
+    const order = ['opening', 'reading', 'brand', 'done']
+    const at = order.indexOf(prog?.step ?? 'opening')
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-6 shadow-card">
+        <div className="flex items-center gap-3">
+          <span className="relative grid h-10 w-10 place-items-center rounded-xl bg-accent/10 text-accent"><Globe className="h-5 w-5" /><span className="absolute inset-0 animate-ping rounded-xl bg-accent/10" /></span>
+          <div className="min-w-0"><p className="text-[15px] font-semibold">Reading {url.replace(/^https?:\/\//, '')}</p><p className="truncate text-[13px] text-muted">{prog?.title || 'This takes about half a minute'}</p></div>
+        </div>
+        <div className="mt-5 space-y-3">
+          {steps.map((x, i) => (
+            <div key={x.k} className={cn('flex items-center gap-3 text-[14.5px] transition-opacity', i > at && 'opacity-40')}>
+              <span className={cn('grid h-5 w-5 place-items-center rounded-full', i < at ? 'bg-accent text-accent-ink' : 'border border-line')}>
+                {i < at ? <Check className="h-3 w-3" strokeWidth={3} /> : i === at ? <span className="h-2 w-2 animate-pulse rounded-full bg-accent" /> : null}
+              </span>
+              {x.label}
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <div className="flex gap-2.5">
+        <div className="flex-1"><Input large autoFocus placeholder="yourbusiness.com.au" value={url} onChange={(e) => { setUrl(e.target.value); setError('') }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); scan() } }} error={error || undefined} /></div>
+        <Button size="lg" className="h-14 px-6" disabled={!valid || !canScan} onClick={scan}>Read website</Button>
+      </div>
+      {!canScan && <p className="mt-3 text-[13px] text-muted">Website reading works in the installed app.</p>}
+      <ul className="mt-8 space-y-3 text-[14.5px] text-muted">
+        <li className="flex items-center gap-3"><Check className="h-4 w-4 text-accent" strokeWidth={2.5} /> Fills in your business details for you</li>
+        <li className="flex items-center gap-3"><Check className="h-4 w-4 text-accent" strokeWidth={2.5} /> Matches the app to your logo, colours and font</li>
+        <li className="flex items-center gap-3"><Check className="h-4 w-4 text-accent" strokeWidth={2.5} /> Every AI tool learns your business from it</li>
+      </ul>
+    </div>
   )
 }

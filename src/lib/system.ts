@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useStore } from './store'
 import { toast } from '@/components/ui/Toast'
+import type { ScanProgress, ScanResult } from './types'
+import { applyBrand } from './brand'
 
 declare const __APP_VERSION__: string
 export const APP_VERSION = __APP_VERSION__
@@ -13,6 +15,8 @@ interface DesktopBridge {
   installUpdate: () => Promise<void>
   setTheme: (dark: boolean) => Promise<void>
   onUpdate: (cb: (s: UpdateStatus) => void) => () => void
+  scanWebsite?: (url: string) => Promise<{ ok: true; result: ScanResult } | { ok: false; error: string }>
+  onScanProgress?: (cb: (p: ScanProgress) => void) => () => void
 }
 /** Present when running as the installed desktop app. */
 export const desktop = (window as unknown as { desktop?: DesktopBridge }).desktop
@@ -22,6 +26,8 @@ document.documentElement.dataset.platform = platform
 /** Keeps light/dark in sync with the setting (and the computer's, when set to Auto). */
 export function useThemeSync() {
   const theme = useStore((s) => s.settings.theme)
+  const brand = useStore((s) => (s.signedIn && s.onboarded && s.settings.useBrand !== false ? s.business?.brand : undefined))
+  useEffect(() => { applyBrand(brand) }, [brand])
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {

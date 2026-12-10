@@ -28,7 +28,41 @@ export interface Business {
   createdAt: string
   /** Extra info the owner writes in their own words; every tool's AI will read it. */
   notes: string
+  /** The business's website as read by the scanner. Every AI tool can use it. */
+  website?: Website
+  /** Brand look taken from the website, used to theme the app. */
+  brand?: Brand
 }
+
+export interface WebsitePage { url: string; title: string; text: string }
+export interface Website {
+  url: string
+  description: string
+  pages: WebsitePage[]
+  scannedAt: string
+}
+export interface Brand {
+  /** Colours found on the site, most used first (hex). */
+  colors: string[]
+  /** The one used as the app's accent colour. */
+  accent?: string
+  font?: { family: string; data: string | null }
+}
+
+/** What the website scanner returns. */
+export interface ScanResult {
+  url: string
+  name: string
+  description: string
+  abn: string
+  state: string
+  colors: string[]
+  font: { family: string; data: string | null } | null
+  logo: string | null
+  pages: WebsitePage[]
+  scannedAt: string
+}
+export interface ScanProgress { step: 'opening' | 'reading' | 'brand' | 'done'; pages?: number; title?: string; url?: string }
 
 export interface Notification {
   id: string
@@ -44,5 +78,7 @@ export interface Notification {
 
 export interface Settings {
   theme: ThemePref
+  /** Theme the app with the business's brand colour and font. */
+  useBrand?: boolean
   emailUpdates: boolean
 }
