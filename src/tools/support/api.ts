@@ -59,13 +59,16 @@ interface SupportState {
   bot?: Bot
   /** Chats we already told the owner about, so each one notifies once. */
   notified: string[]
-  set: (p: Partial<Pick<SupportState, 'secret' | 'bot' | 'notified'>>) => void
+  /** The knowledge item that mirrors the shared business profile and website. */
+  profileKnowledgeId?: string
+  profileSynced?: string
+  set: (p: Partial<Pick<SupportState, 'secret' | 'bot' | 'notified' | 'profileKnowledgeId' | 'profileSynced'>>) => void
   reset: () => void
 }
 
 export const useSupport = create<SupportState>()(
   persist(
-    (set) => ({ notified: [], set: (p) => set(p), reset: () => set({ secret: undefined, bot: undefined, notified: [] }) }),
+    (set) => ({ notified: [], set: (p) => set(p), reset: () => set({ secret: undefined, bot: undefined, notified: [], profileKnowledgeId: undefined, profileSynced: undefined }) }),
     { name: 'abh-support-ai', version: 1 },
   ),
 )
