@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0A0A0A" />
+    <meta name="description" content="Your AI team for your building business." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <title>AI Business Hub</title>
+    <meta name="claude:search" content="An installable web app for building companies that hosts AI tools. Swipe through an intro, sign up, answer one onboarding question per screen, then use a dashboard with business stats and tool notifications, a Tools page, and settings with light and dark mode. Clean black and white design with an orange accent, similar to a business SaaS app shell." />
+    <script>
+      // Apply saved theme before first paint so there's no flash.
+      try {
+        var s = JSON.parse(localStorage.getItem('abh-store') || '{}');
+        var t = (s.state && s.state.settings && s.state.settings.theme) || 'system';
+        var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

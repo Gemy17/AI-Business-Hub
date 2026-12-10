@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 255 255 255;
+  --subtle: 247 247 246;
+  --surface: 255 255 255;
+  --line: 232 232 230;
+  --ink: 10 10 10;
+  --muted: 107 107 104;
+  --faint: 163 163 160;
+  --accent: 255 107 26;      /* safety orange */
+  --accent-ink: 255 255 255;
+  --good: 22 163 74;
+  --bad: 220 38 38;
+  color-scheme: light;
+}
+.dark {
+  --bg: 10 10 10;
+  --subtle: 17 17 17;
+  --surface: 20 20 20;
+  --line: 38 38 38;
+  --ink: 245 245 244;
+  --muted: 161 161 158;
+  --faint: 107 107 104;
+  --accent: 255 122 48;
+  --accent-ink: 10 10 10;
+  --good: 74 222 128;
+  --bad: 248 113 113;
+  color-scheme: dark;
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-bg text-ink font-sans antialiased;
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
+  letter-spacing: -0.006em;
+  -webkit-tap-highlight-color: transparent;
+}
+::selection { background: rgb(var(--accent) / 0.25); }
+
+/* Smooth theme switch */
+.theme-transition, .theme-transition * {
+  transition: background-color .35s ease, border-color .35s ease, color .2s ease, fill .35s ease !important;
+}
+
+@layer components {
+  .card { @apply bg-surface border border-line rounded-2xl shadow-card; }
+  .focus-ring { @apply outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-bg; }
+  .label { @apply text-[13px] font-medium text-muted; }
+  .h1 { @apply text-[28px] leading-[1.15] font-semibold tracking-tighter2; }
+  .h2 { @apply text-[20px] leading-tight font-semibold tracking-tighter2; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { scrollbar-width: none; }
+}
+
+/* Safe area for installed app on phones */
+.pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
