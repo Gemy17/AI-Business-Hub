@@ -1,11 +1,12 @@
-import { BarChart3, Briefcase, Calculator, FileText, GraduationCap, Hammer, Handshake, Inbox, Megaphone, MessageCircle, PhoneCall, UserPlus, Users } from 'lucide-react'
+import { BarChart3, Briefcase, Calculator, FileText, GraduationCap, Hammer, Handshake, Inbox, Megaphone, PhoneCall, UserPlus, Users } from 'lucide-react'
 import type { ToolDef } from './types'
+import { supportTool } from './support'
 
 const soon = (t: Omit<ToolDef, 'status' | 'pages'>): ToolDef => ({ ...t, status: 'coming-soon', pages: [] })
 
-// Every planned tool. None are built yet, so none can be opened.
+// Every tool. Built tools live in their own folder; the rest are coming soon.
 export const TOOLS: ToolDef[] = [
-  soon({ id: 'support', next: true, name: 'Support AI', tagline: 'Answers customers on your website, day and night', icon: MessageCircle, description: 'A chat on your website that knows your business. It answers questions straight away, takes down new leads with their job details, and only asks you when it really needs to.' }),
+  supportTool,
   soon({ id: 'bookkeeping', next: true, name: 'Bookkeeping AI', tagline: 'Invoices, payroll and BAS, kept up to date', icon: Calculator, description: 'Keeps your books up to date as you go: sorts transactions, chases overdue invoices, keeps staff details ready for pay, and tells you what to put aside for tax. Works with Xero and MYOB.' }),
   soon({ id: 'marketing', name: 'Marketing AI', tagline: 'Posts, reviews and ads from your finished jobs', icon: Megaphone, description: 'Turns finished jobs into social posts, asks happy clients for Google reviews, and writes simple ads in the way you talk.' }),
   soon({ id: 'sales', name: 'Sales AI', tagline: 'Follows up every lead so none go cold', icon: Handshake, description: 'Tracks every quote you send and follows up at the right time, so you win more jobs without chasing.' }),
