@@ -1,6 +1,6 @@
 /*! Support AI chat bubble, by AI Business Hub.
  * Add to any website or web app with one tag:
- *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/support-ai.js" data-bot="YOUR_BOT_KEY" async></script>
+ *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/support-ai.js?v=3" data-bot="YOUR_BOT_KEY" async></script>
  * Optional: data-api="https://<project>.supabase.co/functions/v1/support", data-position="left".
  * Sites with logins: add data-user="THE_USER_ID" (and data-user-name="Sam"), or call
  *   window.SupportAI.identify('THE_USER_ID', 'Sam') after sign-in, so each user has their own private chat.

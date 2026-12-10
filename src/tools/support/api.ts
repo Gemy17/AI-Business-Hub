@@ -10,7 +10,8 @@ import { persist } from 'zustand/middleware'
  */
 
 export const API_URL: string = import.meta.env.VITE_SUPPORT_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
-export const WIDGET_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/support-ai.js'
+// ?v= skips copies browsers saved of an older bubble. Keep it in step with VERSION in widget/support-ai.js.
+export const WIDGET_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/support-ai.js?v=3'
 export const backendReady = !!API_URL
 
 export interface Bot {
@@ -42,6 +43,9 @@ export interface Stats {
   rated: number
   helpful: number
   not_helpful_open: number
+  /** Chats where someone was rude, abusive or asked for something harmful. */
+  flagged: number
+  flagged_unseen: number
   learned_to_check: number
   days: { date: string; chats: number }[]
 }
@@ -60,6 +64,11 @@ export interface Conversation {
   seen_by_owner: boolean
   rating: 'yes' | 'no' | null
   not_helpful: boolean
+  flagged: boolean
+  flag_reason: string | null
+  flagged_at: string | null
+  flag_seen: boolean
+  visitor_id: string
   first_question: string
   last_message: { role: Msg['role']; content: string } | null
 }

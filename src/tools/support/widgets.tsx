@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { ChevronRight, Inbox, Sparkles, ThumbsDown } from 'lucide-react'
+import { ChevronRight, Flag, Inbox, Sparkles, ThumbsDown } from 'lucide-react'
 import type { WidgetProps } from '@/tools/types'
 import { cn, timeAgo } from '@/lib/cn'
 import { useLive, useStats, useSupport, type Conversation } from './api'
@@ -59,8 +59,13 @@ export function SatisfactionWidget(_: WidgetProps) {
           <div className="bg-red-500/70" style={{ width: `${100 - pct}%` }} />
         </div>
       )}
-      {(stats.not_helpful_open > 0 || stats.learned_to_check > 0) && (
+      {(stats.not_helpful_open > 0 || stats.learned_to_check > 0 || stats.flagged > 0) && (
         <div className="-mx-2 mt-3 space-y-0.5 text-[13px]">
+          {stats.flagged > 0 && (
+            <button onClick={() => nav('/tools/support/team?list=flagged')} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-subtle">
+              <Flag className="h-3.5 w-3.5 text-red-500" /><span className="flex-1">{stats.flagged} flagged chat{stats.flagged === 1 ? '' : 's'}{stats.flagged_unseen ? ` (${stats.flagged_unseen} new)` : ''}</span><ChevronRight className="h-4 w-4 text-faint" />
+            </button>
+          )}
           {stats.not_helpful_open > 0 && (
             <button onClick={() => nav('/tools/support/team?list=not_helpful')} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-subtle">
               <ThumbsDown className="h-3.5 w-3.5 text-red-500" /><span className="flex-1">{stats.not_helpful_open} rated not helpful to fix</span><ChevronRight className="h-4 w-4 text-faint" />

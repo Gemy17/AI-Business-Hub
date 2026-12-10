@@ -27,7 +27,21 @@ export function startSupportNotifier() {
           link: `/tools/support/team?chat=${c.id}`,
         })
       }
-      if (fresh.length) useSupport.getState().set({ notified: [...notified, ...fresh.map((c) => c.id)].slice(-500) })
+      // Someone was rude, abusive or asked for something harmful.
+      const { conversations: flagged } = await api<{ conversations: Conversation[] }>('owner.conversations', { filter: 'flagged' })
+      const newFlags = flagged.filter((c) => !c.flag_seen && !notified.includes('flag:' + c.id))
+      for (const c of newFlags) {
+        const who = c.visitor_name || (c.visitor_id.startsWith('u_') ? `User ${c.visitor_id.slice(2)}` : 'A website visitor')
+        useStore.getState().notify({
+          toolId: 'support',
+          kind: 'action',
+          title: 'Chat flagged by Support AI',
+          body: `${who}: ${c.flag_reason || 'rude or harmful message'}`,
+          link: `/tools/support/team?list=flagged&chat=${c.id}`,
+        })
+      }
+      const ids = [...fresh.map((c) => c.id), ...newFlags.map((c) => 'flag:' + c.id)]
+      if (ids.length) useSupport.getState().set({ notified: [...notified, ...ids].slice(-500) })
     } catch { /* offline: try again next time */ }
   }
   setTimeout(check, 4000)

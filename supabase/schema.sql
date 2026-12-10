@@ -47,7 +47,11 @@ create table if not exists conversations (
   seen_by_owner boolean not null default true,
   rating text,                                 -- yes | no ("Did we answer your question?")
   rated_at timestamptz,
-  not_helpful boolean not null default false
+  not_helpful boolean not null default false,
+  flagged boolean not null default false,      -- rude, abusive or harmful message (guardrails)
+  flag_reason text,
+  flagged_at timestamptz,
+  flag_seen boolean not null default true
 );
 create index if not exists conversations_bot on conversations(bot_id, last_message_at desc);
 
