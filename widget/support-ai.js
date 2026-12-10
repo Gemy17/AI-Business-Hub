@@ -63,6 +63,9 @@
     '.contact{background:#fff;border:1px solid #e8e8e6;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:13px}' +
     '.contact input{border:1px solid #e0e0de;border-radius:10px;padding:9px 10px;font-size:14px;outline:none}.contact input:focus{border-color:var(--a)}' +
     '.contact button{background:#111;color:#fff;border:0;border-radius:10px;padding:9px;font-size:14px;cursor:pointer}' +
+    '.rate{align-self:stretch;background:#fff;border:1px solid #e8e8e6;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:8px;font-size:13px;color:#333}' +
+    '.rate span{flex:1}.rate button{border:1px solid #e0e0de;background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;color:#111}.rate button:hover{border-color:var(--a)}' +
+    '.human{display:block;width:100%;border:0;border-top:1px solid #ececea;background:#fff;color:#555;font-size:12.5px;padding:8px;cursor:pointer}.human:hover{color:var(--a)}.human[hidden]{display:none}' +
     '.foot{display:flex;gap:8px;padding:12px;border-top:1px solid #ececea;background:#fff}' +
     '.foot textarea{flex:1;resize:none;border:1px solid #e0e0de;border-radius:12px;padding:10px 12px;font-size:14px;max-height:110px;outline:none;line-height:1.35}' +
     '.foot textarea:focus{border-color:var(--a)}' +
@@ -72,11 +75,13 @@
     '</style>' +
     '<div class="panel" part="panel"><div class="head"><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Usually replies straight away</div></div><button class="x" aria-label="Close">\u00d7</button></div>' +
     '<div class="body"></div>' +
+    '<button class="human">Talk to a person</button>' +
     '<div class="foot"><textarea rows="1" placeholder="Type your question\u2026"></textarea><button class="send" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>' +
     '<div class="brand">Powered by AI Business Hub</div></div>' +
     '<button class="btn" aria-label="Open chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="dot"></span></button>'
   var $ = function (s) { return root.querySelector(s) }
-  var panel = $('.panel'), body = $('.body'), input = $('textarea'), sendBtn = $('.send'), dot = $('.dot')
+  var panel = $('.panel'), body = $('.body'), input = $('textarea'), sendBtn = $('.send'), dot = $('.dot'), humanBtn = $('.human')
+  var rateEl = null
 
   function applyCfg() {
     host.style.setProperty('--a', cfg.accent || '#FF6B1A')
@@ -109,6 +114,8 @@
   function setStatus(s) {
     var was = status
     status = s
+    humanBtn.hidden = s === 'waiting' || s === 'human'
+    if (s !== 'ai') hideRate()
     $('.hs').textContent = s === 'waiting' ? 'A team member will reply here' : s === 'human' ? 'Chatting with the team' : 'Usually replies straight away'
     if ((s === 'waiting' || s === 'human') && was === 'ai' && !contactDone) contactForm()
     if (s === 'waiting' || s === 'human') startPoll(); else stopPoll()
@@ -125,15 +132,40 @@
     }
     body.appendChild(f); scroll()
   }
+  function hideRate() { if (rateEl) { rateEl.remove(); rateEl = null } }
+  function askRating() {
+    hideRate()
+    if (status !== 'ai' || !convId) return
+    rateEl = document.createElement('div'); rateEl.className = 'rate'
+    rateEl.innerHTML = '<span>Did we answer your question?</span><button data-v="yes">Yes</button><button data-v="no">No</button>'
+    Array.prototype.forEach.call(rateEl.querySelectorAll('button'), function (b) {
+      b.onclick = function () {
+        var yes = b.getAttribute('data-v') === 'yes'
+        hideRate()
+        call('widget.rate', { conversation_id: convId, helpful: yes, after_id: lastId }).then(function (r) { show(r.messages); setStatus(r.status) }).catch(function () {})
+      }
+    })
+    body.appendChild(rateEl); scroll()
+  }
+  function talkToPerson() {
+    if (sending) return
+    hideRate()
+    if (!convId) { input.value = 'I\u2019d like to talk to a person, please.'; send(true); return }
+    sending = true
+    call('widget.human', { conversation_id: convId, after_id: lastId }).then(function (r) { show(r.messages); setStatus(r.status) })
+      .catch(function (e) { note(e.message || 'Couldn\u2019t reach the team. Please try again.') })
+      .then(function () { sending = false })
+  }
   function startPoll() { if (!pollTimer) pollTimer = setInterval(poll, 4000) }
   function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null } }
   function poll() {
     if (!convId) return
     call('widget.poll', { conversation_id: convId, after_id: lastId }).then(function (r) { show(r.messages); setStatus(r.status) }).catch(function () {})
   }
-  function send() {
+  function send(wantPerson) {
     var text = input.value.trim()
     if (!text || sending) return
+    hideRate()
     sending = true; sendBtn.disabled = true
     input.value = ''; input.style.height = ''
     var tmp = document.createElement('div'); tmp.className = 'm v'; tmp.textContent = text; body.appendChild(tmp); scroll()
@@ -143,6 +175,9 @@
       if (!convId) { body.innerHTML = '' }
       convId = r.conversation_id; store.set('conv', convId)
       show(r.messages); setStatus(r.status)
+      var last = r.messages[r.messages.length - 1]
+      if (wantPerson === true && r.status === 'ai') { sending = false; talkToPerson(); return }
+      if (r.status === 'ai' && last && last.role === 'ai') askRating()
     }).catch(function (e) {
       typing(false); note(e.message || 'Couldn\u2019t send. Please try again.')
     }).then(function () { sending = false; sendBtn.disabled = false; input.focus() })
@@ -153,7 +188,8 @@
   }
   $('.btn').onclick = function () { panel.classList.contains('open') ? panel.classList.remove('open') : open() }
   $('.x').onclick = function () { panel.classList.remove('open') }
-  sendBtn.onclick = send
+  sendBtn.onclick = function () { send() }
+  humanBtn.onclick = talkToPerson
   input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } })
   input.addEventListener('input', function () { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 110) + 'px' })
 
@@ -162,7 +198,11 @@
   call('widget.config').then(function (c) {
     cfg = c; applyCfg()
     if (convId) {
-      call('widget.poll', { conversation_id: convId, after_id: 0 }).then(function (r) { show(r.messages); status = r.status; setStatus(r.status) })
+      call('widget.poll', { conversation_id: convId, after_id: 0 }).then(function (r) {
+        show(r.messages); status = r.status; setStatus(r.status)
+        var last = r.messages[r.messages.length - 1]
+        if (r.status === 'ai' && !r.rating && r.messages.length > 1 && last && last.role === 'ai') askRating()
+      })
         .catch(function () { convId = null; store.set('conv', null); bubble('ai', cfg.greeting) })
     } else bubble('ai', cfg.greeting)
   }).catch(function () { host.remove() })

@@ -26,8 +26,11 @@ class HttpError extends Error { constructor(public status: number, msg: string) 
 const fail = (status: number, msg: string): never => { throw new HttpError(status, msg) }
 const clean = (s: unknown, max = MAX_TEXT) => String(s ?? '').replace(/\u0000/g, '').trim().slice(0, max)
 
-type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; created_at: string }
-const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, has_ai_key: !!(b.ai_key || Deno.env.get('ANTHROPIC_API_KEY')), created_at: b.created_at })
+type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; auto_answer: boolean; human_topics: string; created_at: string }
+const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', has_ai_key: !!(b.ai_key || Deno.env.get('ANTHROPIC_API_KEY')), created_at: b.created_at })
+const JUNIOR_JOBS_TOPICS = `Payments, charges and refunds
+Problems with someone's own account (signing in, bank details, deleting an account)
+Anything about a child's safety or wellbeing`
 
 async function botByKey(key: unknown): Promise<Bot> {
   const { data } = await db.from('bots').select('*').eq('public_key', clean(key, 100)).maybeSingle()
@@ -43,8 +46,8 @@ async function conversationFor(bot: Bot, id: unknown, visitorId?: unknown) {
   const { data } = await q.maybeSingle()
   return data ?? fail(404, 'Chat not found')
 }
-async function addMessage(conversationId: string, role: string, content: string) {
-  const { data, error } = await db.from('messages').insert({ conversation_id: conversationId, role, content }).select().single()
+async function addMessage(conversationId: string, role: string, content: string, answerId?: string | null) {
+  const { data, error } = await db.from('messages').insert({ conversation_id: conversationId, role, content, answer_id: answerId ?? null }).select().single()
   if (error) throw error
   return data
 }
@@ -65,29 +68,57 @@ async function loadKnowledge(botId: string) {
     if (text.length + part.length > MAX_KNOWLEDGE_CHARS) break
     text += part
   }
+  // Answers the AI worked out before, once a visitor said they helped or the owner approved them.
+  const { data: ans } = await db.from('answers').select('question, answer').eq('bot_id', botId).in('status', ['trusted', 'approved']).order('updated_at', { ascending: false }).limit(500)
+  if (ans?.length) {
+    const part = `\n\n<source title="Checked answers">\n${ans.map((x) => `**Q: ${x.question.replace(/\*/g, '')}**\nA: ${x.answer}`).join('\n\n')}\n</source>`
+    if (text.length + part.length <= MAX_KNOWLEDGE_CHARS) text += part
+  }
   return text
 }
+const topicList = (bot: Bot) => (bot.human_topics ?? '').split('\n').map((t) => t.trim()).filter(Boolean)
 
 function systemPrompt(bot: Bot) {
-  return `You are ${bot.bot_name}, the support assistant in the chat bubble on ${bot.business_name || 'this business'}'s website and app. You answer visitors' questions about ${bot.business_name || 'the business'} using ONLY the knowledge provided below.
+  const topics = topicList(bot)
+  const name = bot.business_name || 'this business'
+  return `You are ${bot.bot_name}, the support assistant in the chat bubble on ${name}'s website and app. You answer visitors' questions about ${name} using ONLY the knowledge provided below (the business's own website, documents and saved answers).
 
 How to answer:
 - Be friendly, clear and short. Use plain Australian English.
 - For "how do I..." questions, give numbered steps naming the exact buttons and pages, as written in the knowledge.
-- Only state facts that are in the knowledge. Never guess prices, dates, policies, or anything about a person's own account, payment or job.
-- If the knowledge doesn't answer the question, if the visitor asks for a person, or if it's about their own account, a payment problem, a complaint, a dispute or a safety concern, call the hand_to_team tool. Don't answer it yourself.
-- If someone describes an emergency or immediate danger, tell them to call 000 first, then call hand_to_team.
+- Never invent anything: no made-up prices, dates, policies, rules, contact details, or anything about a person's own account, payment or job. Every fact in your reply must come from the knowledge.
 - Plain text only: no markdown headings or tables. Simple numbered lists are fine.
-${bot.instructions ? `\nExtra instructions from the business owner:\n${bot.instructions}\n` : ''}`
+- If someone describes an emergency or immediate danger, tell them to call 000 first, and hand off.
+${bot.auto_answer
+    ? `- If the knowledge states the answer, answer it (found_in "stated").
+- If the knowledge doesn't state it directly but you can fully work out a correct answer by putting together facts that ARE in the knowledge, answer it (found_in "worked_out"). Only do this when you're confident; it will be checked later.
+- If the knowledge doesn't contain what's needed, say so by handing off. Don't fill gaps with general knowledge.`
+    : `- Only answer when the knowledge clearly states the answer (found_in "stated"). Otherwise hand off.`}
+- Hand off (action "handoff") when: the knowledge can't answer it, the visitor asks for a person, or it's about a complaint or dispute.
+${topics.length ? `- ALWAYS hand off, even if you know the answer, when the question is about any of these topics:\n${topics.map((t) => `  * ${t}`).join('\n')}` : ''}
+${bot.instructions ? `\nExtra instructions from the business owner:\n${bot.instructions}\n` : ''}
+Reply as JSON:
+- action: "answer" or "handoff".
+- reply: your message to the visitor (leave empty when handing off).
+- found_in: "stated" or "worked_out" (use "stated" when handing off).
+- question: the visitor's question in one short, general line, e.g. "Can I do jobs on weekends?".
+- reason: when handing off, one short line for the team saying what the visitor needs; otherwise empty.`
 }
 
-const handTool = {
-  name: 'hand_to_team',
-  description: 'Pass this chat to a human team member at the business. Use it whenever the knowledge does not answer the question, or the visitor needs a person.',
-  input_schema: { type: 'object', properties: { reason: { type: 'string', description: 'One short line for the team: what the visitor needs.' } }, required: ['reason'], additionalProperties: false },
+const replySchema = {
+  type: 'object',
+  properties: {
+    action: { type: 'string', enum: ['answer', 'handoff'] },
+    reply: { type: 'string' },
+    found_in: { type: 'string', enum: ['stated', 'worked_out'] },
+    question: { type: 'string' },
+    reason: { type: 'string' },
+  },
+  required: ['action', 'reply', 'found_in', 'question', 'reason'],
+  additionalProperties: false,
 }
 
-type Reply = { text: string; handoff: boolean; reason?: string }
+type Reply = { text: string; handoff: boolean; reason?: string; learned?: { question: string } }
 
 async function askClaude(bot: Bot, history: { role: string; content: string }[]): Promise<Reply> {
   const apiKey = bot.ai_key || Deno.env.get('ANTHROPIC_API_KEY')
@@ -109,24 +140,28 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[])
   const client = new Anthropic({ apiKey })
   const res: any = await client.beta.messages.create({
     model: MODEL,
-    max_tokens: 1500,
+    max_tokens: 2000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    output_config: { effort: 'low' },
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: replySchema } },
     system: [
-      { type: 'text', text: systemPrompt(bot) },
       { type: 'text', text: `<knowledge>${knowledge || '\n(No knowledge has been added yet.)\n'}</knowledge>`, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: systemPrompt(bot) },
     ],
-    tools: [handTool],
-    tool_choice: { type: 'auto' },
     messages: msgs,
   } as any)
 
   if (res.stop_reason === 'refusal') return { text: HANDOFF_TEXT, handoff: true, reason: 'The AI could not answer this one.' }
-  const text = (res.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n').trim()
-  const tool = (res.content ?? []).find((b: any) => b.type === 'tool_use' && b.name === 'hand_to_team')
-  if (tool) return { text: HANDOFF_TEXT, handoff: true, reason: clean(tool.input?.reason, 300) }
-  return { text: text || HANDOFF_TEXT, handoff: !text }
+  const raw = (res.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('').trim()
+  let out: any
+  try { out = JSON.parse(raw) } catch { return { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
+  const reply = clean(out.reply, 4000)
+  if (out.action !== 'answer' || !reply) return { text: HANDOFF_TEXT, handoff: true, reason: clean(out.reason, 300) || 'Needs a person' }
+  if (out.found_in === 'worked_out') {
+    if (!bot.auto_answer) return { text: HANDOFF_TEXT, handoff: true, reason: clean(out.reason, 300) || 'No saved answer for this yet.' }
+    return { text: reply, handoff: false, learned: { question: clean(out.question, 300) || clean(msgs[msgs.length - 1].content, 300) } }
+  }
+  return { text: reply, handoff: false }
 }
 
 // With no AI key yet, answer only when a saved question clearly matches. Otherwise hand to the team.
@@ -183,6 +218,13 @@ async function readWebsite(start: string) {
 
 // ---------- actions ----------
 
+async function handOff(conv: any, reason: string, text = HANDOFF_TEXT) {
+  const now = new Date().toISOString()
+  if (text) await addMessage(conv.id, 'ai', text)
+  await addMessage(conv.id, 'system', `Passed to the team: ${reason}`)
+  await db.from('conversations').update({ status: 'waiting', needed_human: true, handoff_at: now, last_message_at: now, seen_by_owner: false }).eq('id', conv.id)
+}
+
 async function handle(body: any) {
   const a = String(body.action ?? '')
 
@@ -212,23 +254,60 @@ async function handle(body: any) {
       const { data: hist } = await db.from('messages').select('role, content').eq('conversation_id', conv.id).order('id', { ascending: false }).limit(30)
       let reply: Reply
       try { reply = await askClaude(b, (hist ?? []).reverse()) } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
-      await addMessage(conv.id, 'ai', reply.text)
       if (reply.handoff) {
-        await addMessage(conv.id, 'system', `Passed to the team: ${reply.reason ?? 'needs a person'}`)
-        await db.from('conversations').update({ status: 'waiting', needed_human: true, handoff_at: now, last_message_at: now, seen_by_owner: false }).eq('id', conv.id)
+        await handOff(conv, reply.reason ?? 'needs a person', reply.text)
       } else {
+        let answerId: string | null = null
+        if (reply.learned) {
+          const { data: saved } = await db.from('answers').insert({ bot_id: b.id, question: reply.learned.question, answer: reply.text, conversation_id: conv.id }).select('id').single()
+          answerId = saved?.id ?? null
+        }
+        await addMessage(conv.id, 'ai', reply.text, answerId)
         await db.from('conversations').update({ status: 'ai', ai_answers: (conv.ai_answers ?? 0) + 1, last_message_at: now }).eq('id', conv.id)
       }
     } else {
       await db.from('conversations').update({ last_message_at: now, seen_by_owner: false }).eq('id', conv.id)
     }
     const fresh = await conversationFor(b, conv.id)
-    return { conversation_id: conv.id, status: fresh.status, messages: (await messagesAfter(conv.id, after)).filter((m) => m.role !== 'system') }
+    return { conversation_id: conv.id, status: fresh.status, rating: fresh.rating, messages: (await messagesAfter(conv.id, after)).filter((m) => m.role !== 'system') }
   }
   if (a === 'widget.poll') {
     const b = await botByKey(body.key)
     const conv = await conversationFor(b, body.conversation_id, body.visitor_id)
-    return { status: conv.status, messages: (await messagesAfter(conv.id, Number(body.after_id ?? 0))).filter((m) => m.role !== 'system') }
+    return { status: conv.status, rating: conv.rating, messages: (await messagesAfter(conv.id, Number(body.after_id ?? 0))).filter((m) => m.role !== 'system') }
+  }
+  if (a === 'widget.human') {
+    // The "Talk to a person" button.
+    const b = await botByKey(body.key)
+    const conv = await conversationFor(b, body.conversation_id, body.visitor_id)
+    if (conv.status !== 'waiting' && conv.status !== 'human') await handOff(conv, 'The visitor asked to talk to a person', 'No problem. I’ve asked a team member to jump in. They’ll reply right here as soon as they can. If you need to go, leave your name and email below and they’ll get back to you.')
+    const fresh = await conversationFor(b, conv.id)
+    return { status: fresh.status, messages: (await messagesAfter(conv.id, Number(body.after_id ?? 0))).filter((m) => m.role !== 'system') }
+  }
+  if (a === 'widget.rate') {
+    // "Did we answer your question?"
+    const b = await botByKey(body.key)
+    const conv = await conversationFor(b, body.conversation_id, body.visitor_id)
+    const yes = body.helpful === true || body.helpful === 'yes'
+    const now = new Date().toISOString()
+    // Learned answers given in this chat since the last rating.
+    let q = db.from('messages').select('answer_id').eq('conversation_id', conv.id).not('answer_id', 'is', null)
+    if (conv.rated_at) q = q.gt('created_at', conv.rated_at)
+    const { data: used } = await q
+    for (const id of new Set((used ?? []).map((m) => m.answer_id as string))) {
+      const { data: ans } = await db.from('answers').select('*').eq('id', id).eq('bot_id', b.id).maybeSingle()
+      if (!ans) continue
+      const patch: Record<string, unknown> = yes ? { helpful_yes: ans.helpful_yes + 1 } : { helpful_no: ans.helpful_no + 1 }
+      if (yes && ans.status === 'learned' && ans.helpful_no === 0) patch.status = 'trusted'
+      if (!yes && ans.status === 'trusted') patch.status = 'learned'
+      await db.from('answers').update({ ...patch, updated_at: now }).eq('id', id)
+    }
+    await db.from('conversations').update({ rating: yes ? 'yes' : 'no', rated_at: now, ...(yes ? {} : { not_helpful: true }) }).eq('id', conv.id)
+    await addMessage(conv.id, 'system', yes ? 'Visitor said: yes, that answered it' : 'Visitor said: no, that didn’t answer it')
+    if (yes) await addMessage(conv.id, 'ai', 'Great, glad that helped! Ask anything else any time.')
+    else if (conv.status !== 'waiting' && conv.status !== 'human') await handOff(conv, 'Visitor said the answer didn’t help', 'Sorry about that. I’ve passed your question to a team member. They’ll reply right here as soon as they can. If you need to go, leave your name and email below and they’ll get back to you.')
+    const fresh = await conversationFor(b, conv.id)
+    return { status: fresh.status, rating: fresh.rating, messages: (await messagesAfter(conv.id, Number(body.after_id ?? 0))).filter((m) => m.role !== 'system') }
   }
   if (a === 'widget.contact') {
     const b = await botByKey(body.key)
@@ -241,9 +320,9 @@ async function handle(body: any) {
   // Set-up (called once by the hub when a business starts Support AI)
   if (a === 'bot.create') {
     const name = clean(body.business_name, 120)
-    const { data: bot, error } = await db.from('bots').insert({ business_name: name, bot_name: clean(body.bot_name, 60) || 'Support', greeting: `Hi! I’m the ${name || 'support'} assistant. How can I help?` }).select().single()
-    if (error) throw error
     const template = clean(body.template, 60)
+    const { data: bot, error } = await db.from('bots').insert({ business_name: name, human_topics: template === 'junior-jobs' ? JUNIOR_JOBS_TOPICS : '', bot_name: clean(body.bot_name, 60) || 'Support', greeting: `Hi! I’m the ${name || 'support'} assistant. How can I help?` }).select().single()
+    if (error) throw error
     if (template) {
       const { data: t } = await db.from('knowledge_templates').select('*').eq('id', template).maybeSingle()
       if (t) await db.from('knowledge').insert({ bot_id: bot.id, kind: 'template', title: t.title, content: t.content, source: 'Pre-loaded' })
@@ -257,7 +336,9 @@ async function handle(body: any) {
     case 'owner.bot': return { bot: publicBot(b) }
     case 'owner.update': {
       const p = body.patch ?? {}
-      const patch: Record<string, string> = {}
+      const patch: Record<string, string | boolean> = {}
+      if (p.auto_answer !== undefined) patch.auto_answer = !!p.auto_answer
+      if (p.human_topics !== undefined) patch.human_topics = clean(p.human_topics, 3000)
       if (p.bot_name !== undefined) patch.bot_name = clean(p.bot_name, 60) || 'Support'
       if (p.greeting !== undefined) patch.greeting = clean(p.greeting, 300)
       if (p.accent !== undefined && /^#[0-9a-f]{6}$/i.test(p.accent)) patch.accent = p.accent
@@ -275,9 +356,10 @@ async function handle(body: any) {
       return { bot: publicBot(data) }
     }
     case 'owner.stats': {
-      const { data } = await db.from('conversations').select('status, needed_human, ai_answers, created_at, handoff_at, seen_by_owner').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(5000)
+      const { data } = await db.from('conversations').select('status, needed_human, ai_answers, created_at, handoff_at, seen_by_owner, rating, not_helpful').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(5000)
       const convs = data ?? []
       const { count: questions } = await db.from('messages').select('id, conversations!inner(bot_id)', { count: 'exact', head: true }).eq('role', 'visitor').eq('conversations.bot_id', b.id)
+      const { count: learnedCount } = await db.from('answers').select('id', { count: 'exact', head: true }).eq('bot_id', b.id).in('status', ['learned', 'trusted'])
       const since = Date.now() - 7 * 86400000
       const days: { date: string; chats: number }[] = []
       for (let i = 13; i >= 0; i--) {
@@ -293,12 +375,17 @@ async function handle(body: any) {
         solved_by_ai: convs.filter((c) => !c.needed_human).length,
         waiting: convs.filter((c) => c.status === 'waiting').length,
         unread: convs.filter((c) => !c.seen_by_owner).length,
+        rated: convs.filter((c) => c.rating).length,
+        helpful: convs.filter((c) => c.rating === 'yes').length,
+        not_helpful_open: convs.filter((c) => c.not_helpful && c.status !== 'closed').length,
+        learned_to_check: learnedCount ?? 0,
         days,
       }
     }
     case 'owner.conversations': {
       let q = db.from('conversations').select('*').eq('bot_id', b.id).order('last_message_at', { ascending: false }).limit(200)
       if (body.filter === 'team') q = q.in('status', ['waiting', 'human'])
+      if (body.filter === 'not_helpful') q = q.eq('not_helpful', true).neq('status', 'closed')
       const { data } = await q
       const list = data ?? []
       const ids = list.map((c) => c.id)
@@ -363,10 +450,35 @@ async function handle(body: any) {
       const { data } = await db.from('knowledge').insert({ bot_id: b.id, kind: 'website', title: new URL(clean(body.url, 500).startsWith('http') ? clean(body.url, 500) : 'https://' + clean(body.url, 500)).hostname, source: clean(body.url, 500), content: text.slice(0, 300_000) }).select('id').single()
       return { id: data?.id, chars: text.length }
     }
+    case 'owner.answers': {
+      // Answers the AI worked out itself, for the owner to check.
+      let q = db.from('answers').select('*').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(300)
+      if (body.filter === 'to_check') q = q.in('status', ['learned', 'trusted'])
+      else q = q.neq('status', 'rejected')
+      const { data } = await q
+      return { answers: data ?? [] }
+    }
+    case 'owner.answer_update': {
+      const id = clean(body.id, 64)
+      const op = String(body.op ?? '')
+      const now = new Date().toISOString()
+      if (op === 'delete') { await db.from('answers').delete().eq('bot_id', b.id).eq('id', id); return { ok: true } }
+      const patch: Record<string, string> = { updated_at: now }
+      if (op === 'approve') patch.status = 'approved'
+      else if (op === 'reject') patch.status = 'rejected'
+      else if (op === 'edit') {
+        patch.question = clean(body.question, 300) || fail(400, 'Add the question')
+        patch.answer = clean(body.answer, 4000) || fail(400, 'Add the answer')
+        patch.status = 'approved'
+      } else fail(400, 'Bad change')
+      const { data } = await db.from('answers').update(patch).eq('bot_id', b.id).eq('id', id).select().maybeSingle()
+      return { answer: data ?? fail(404, 'Not found') }
+    }
     case 'owner.test': {
       // Owner tries the bot inside the hub without making a chat in the inbox.
       const history = Array.isArray(body.history) ? body.history.slice(-20).map((m: any) => ({ role: m.role === 'visitor' ? 'visitor' : 'ai', content: clean(m.content) })) : []
-      return await askClaude(b, history)
+      const r = await askClaude(b, history)
+      return { text: r.text, handoff: r.handoff, reason: r.reason, learned: !!r.learned }
     }
   }
   fail(400, 'Unknown action')

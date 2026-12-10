@@ -21,6 +21,10 @@ export interface Bot {
   greeting: string
   accent: string
   instructions: string
+  /** "AI answers new questions": it may work out answers from the business's own info. */
+  auto_answer: boolean
+  /** One per line: topics that always go to a person. */
+  human_topics: string
   has_ai_key: boolean
   created_at: string
 }
@@ -34,6 +38,11 @@ export interface Stats {
   solved_by_ai: number
   waiting: number
   unread: number
+  /** Chats where the visitor answered "Did we answer your question?" */
+  rated: number
+  helpful: number
+  not_helpful_open: number
+  learned_to_check: number
   days: { date: string; chats: number }[]
 }
 
@@ -49,8 +58,21 @@ export interface Conversation {
   last_message_at: string
   handoff_at: string | null
   seen_by_owner: boolean
+  rating: 'yes' | 'no' | null
+  not_helpful: boolean
   first_question: string
   last_message: { role: Msg['role']; content: string } | null
+}
+export interface LearnedAnswer {
+  id: string
+  question: string
+  answer: string
+  /** learned = not checked yet, trusted = a visitor said it helped, approved = you checked it */
+  status: 'learned' | 'trusted' | 'approved' | 'rejected'
+  helpful_yes: number
+  helpful_no: number
+  conversation_id: string | null
+  created_at: string
 }
 export interface KnowledgeItem { id: string; kind: 'text' | 'file' | 'website' | 'template'; title: string; source: string | null; created_at: string; chars: number; preview: string }
 
