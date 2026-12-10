@@ -9,6 +9,7 @@ import { Onboarding } from './screens/Onboarding'
 import { AppShell } from './screens/AppShell'
 import { Dashboard } from './screens/Dashboard'
 import { ToolsPage } from './screens/Tools'
+import { ToolSection } from './screens/ToolSection'
 import { NotificationsPage } from './screens/Notifications'
 import { SettingsPage } from './screens/Settings'
 
@@ -42,6 +43,7 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route path="/" element={<Dashboard />} />
           <Route path="/tools" element={<ToolsPage />} />
+          <Route path="/tools/:toolId/*" element={<ToolSection />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/settings/*" element={<SettingsPage />} />
         </Route>

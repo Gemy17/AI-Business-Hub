@@ -3,10 +3,18 @@ import type { LucideIcon } from 'lucide-react'
 
 /*
  * The plug-in contract for AI tools.
- * When a tool is built it lives in src/tools/<id>/ and fills in `pages`.
- * The hub then shows it in "My tools", opens it as an in-app section with
- * its own pages, and lets it post to the dashboard with useStore().notify().
- * Until a tool has pages, it shows as "Coming soon".
+ *
+ * A tool lives in src/tools/<id>/ and is listed in src/tools/registry.ts.
+ * Set status: 'available' and give it pages, and the hub does the rest:
+ *  - Tools page: shows it under "My tools" once the business starts it, or "Other tools" before.
+ *  - /tools/<id>: before a trial starts, shows the tool's About page (description,
+ *    `about.preview`, highlights, "Start 14-day free trial"). After, shows the
+ *    tool's own header and tabs, one per page.
+ *  - Widgets: small cards a tool shows on its own dashboard. Wrap each one in
+ *    <ToolWidgetCard toolId widgetId /> and it gets a pin button; pinned widgets
+ *    also appear on the main dashboard.
+ *  - Notifications: useStore.getState().notify({ toolId, title, body, link }).
+ *  - Shared business data: useStore((s) => s.business).
  */
 
 export interface ToolPage {
@@ -15,6 +23,19 @@ export interface ToolPage {
   title: string
   icon: LucideIcon
   component: ComponentType
+}
+
+export interface WidgetProps {
+  /** Where the widget is being shown. On the main dashboard keep it compact. */
+  placement: 'tool' | 'dashboard'
+}
+
+export interface ToolWidget {
+  id: string
+  title: string
+  component: ComponentType<WidgetProps>
+  /** 'wide' takes two columns on the main dashboard. */
+  size?: 'normal' | 'wide'
 }
 
 export interface ToolDef {
@@ -27,4 +48,11 @@ export interface ToolDef {
   /** The first tools being built get a "Next up" label. */
   next?: boolean
   pages: ToolPage[]
+  /** Shown on the tool's About page before the business starts a trial. */
+  about?: {
+    highlights: string[]
+    /** A picture or live demo of the tool, shown large on the About page. */
+    preview?: ComponentType
+  }
+  widgets?: ToolWidget[]
 }

@@ -9,9 +9,21 @@ import type { Business, Notification, Settings, ThemePref, User } from './types'
  * shared by every tool), so swapping this for a server later changes no screen.
  */
 
+export const useSubscription = (toolId: string) => useStore((s) => s.subscriptions.find((x) => x.toolId === toolId))
+export const useIsPinned = (toolId: string, widgetId: string) => useStore((s) => s.pinned.some((p) => p.toolId === toolId && p.widgetId === widgetId))
+
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
 interface Account { user: User; passwordHash: string }
+
+export interface Subscription {
+  toolId: string
+  status: 'trial' | 'active'
+  startedAt: string
+  trialEndsAt: string
+}
+export interface Pin { toolId: string; widgetId: string }
+const TRIAL_DAYS = 14
 
 interface State {
   account?: Account
@@ -22,6 +34,10 @@ interface State {
   notifications: Notification[]
   /** Tools the person asked to hear about when they launch. */
   waitlist: string[]
+  /** Tools this business has started (free trial or paid). */
+  subscriptions: Subscription[]
+  /** Tool widgets pinned to the main dashboard, in order. */
+  pinned: Pin[]
   settings: Settings
 
   signUp: (name: string, email: string, password: string) => void
@@ -32,6 +48,8 @@ interface State {
   updateBusiness: (patch: Partial<Business>) => void
   updateUser: (patch: Partial<User>) => void
   toggleWaitlist: (toolId: string) => void
+  startTrial: (toolId: string) => void
+  togglePin: (toolId: string, widgetId: string) => void
   /** Any tool can post to the dashboard with this. */
   notify: (n: Omit<Notification, 'id' | 'createdAt' | 'read'>) => void
   markRead: (id: string) => void
@@ -57,6 +75,8 @@ const initial = {
   business: undefined,
   notifications: [] as Notification[],
   waitlist: [] as string[],
+  subscriptions: [] as Subscription[],
+  pinned: [] as Pin[],
   settings: { theme: 'system', emailUpdates: true } as Settings,
 }
 
@@ -100,6 +120,18 @@ export const useStore = create<State>()(
       updateUser: (patch) => set((s) => (s.account ? { account: { ...s.account, user: { ...s.account.user, ...patch } } } : {})),
       toggleWaitlist: (id) => set((s) => ({ waitlist: s.waitlist.includes(id) ? s.waitlist.filter((x) => x !== id) : [...s.waitlist, id] })),
 
+      startTrial: (toolId) => {
+        if (get().subscriptions.some((x) => x.toolId === toolId)) return
+        const now = Date.now()
+        set((s) => ({ subscriptions: [...s.subscriptions, { toolId, status: 'trial', startedAt: new Date(now).toISOString(), trialEndsAt: new Date(now + TRIAL_DAYS * 86_400_000).toISOString() }] }))
+      },
+      togglePin: (toolId, widgetId) =>
+        set((s) => ({
+          pinned: s.pinned.some((p) => p.toolId === toolId && p.widgetId === widgetId)
+            ? s.pinned.filter((p) => !(p.toolId === toolId && p.widgetId === widgetId))
+            : [...s.pinned, { toolId, widgetId }],
+        })),
+
       notify: (n) => set((s) => ({ notifications: [{ ...n, id: uid(), createdAt: new Date().toISOString(), read: false }, ...s.notifications] })),
       markRead: (id) => set((s) => ({ notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)) })),
       markAllRead: () => set((s) => ({ notifications: s.notifications.map((n) => ({ ...n, read: true })) })),
@@ -111,14 +143,15 @@ export const useStore = create<State>()(
     }),
     {
       name: 'abh-store',
-      version: 2,
-      // Older versions held sample data: drop it, keep what the person entered.
-      migrate: (old: unknown) => {
+      version: 3,
+      // Version 1 held sample data: drop it, keep what the person entered.
+      migrate: (old: unknown, version: number) => {
         const o = (old ?? {}) as Record<string, unknown>
+        if (version >= 2) return { subscriptions: [], pinned: [], ...o } as unknown as State
         const { employees: _e, finances: _f, subscriptions: _s, payment: _p, ...rest } = o
         void _e; void _f; void _s; void _p
         const notifications = Array.isArray(rest.notifications) ? (rest.notifications as Notification[]).filter((n) => n.toolId === 'hub') : []
-        return { ...rest, notifications } as unknown as State
+        return { ...rest, notifications, subscriptions: [], pinned: [] } as unknown as State
       },
     },
   ),
