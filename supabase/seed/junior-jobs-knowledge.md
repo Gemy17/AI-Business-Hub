@@ -95,6 +95,46 @@ Posters set the final pay when posting; Juniors can quote a price when applying.
 - In the app: Contact Support, with categories Payment Issue, Job Related, Account Issue, Junior Concerns, Safety / Security Concern, Technical Problem, Other.
 - Website pages: Home, How It Works, About Us, Community Support, Junior Champions, Contact Us, Safety Guidelines, FAQs, Privacy Policy, Terms & Conditions.
 
+## Finding your way around the app (screens and where things are)
+
+Every account type has a menu bar along the bottom of the app.
+
+Juniors (bottom menu): Home, Jobs, Money, Rewards, Learn, Profile.
+- Home: your Jobs summary, Job Invitations, Money Earned, Goal Progress, Rewards, Learning, Parent Recommendations and Junior Champions.
+- Jobs: tabs for Find Jobs (jobs near you to apply for), My Schedule (jobs you're booked for), Job History, Message Centre, and Tips & Resources.
+- Money: tabs for Earnings, Buckets, Goals, Invest, Donate and History.
+- Rewards: Kids Coins, Challenges, Badge Collection, Claim Rewards, My Vouchers and the Monthly Leaderboard.
+- Learn: Core Training, Grow, Job Skills courses and Job Certificates.
+- Profile: About Me, Preferences, Settings (including Safety & Trust, where your JJ ID and Linking PIN are), Job History, FAQs, Contact Support, and "Earn $5 per referral".
+
+Posters (bottom menu): Home, Jobs, Juniors, Rewards, Profile.
+- Jobs: My Jobs, with Available Jobs, Assigned Jobs, Completed and Drafts. Post a new job from here or from Home ("Post a Job"). You can also post recurring jobs.
+- Juniors: Juniors you've worked with.
+- Profile: Overview, Addresses, Alerts (job applications, job updates, messages, promotions), Help Centre, Contact Support, Privacy Policy.
+
+Parents (bottom menu): Home, My Kids, Jobs, Safety, Profile.
+- My Kids: your linked Juniors. Jobs: your kids' jobs. Safety: Parental Controls such as Approval Mode, Notification Mode and check-in reminders.
+
+Website pages (before signing in): Home, How It Works, About Us, Community Support, Junior Champions, Contact Us, Sign In.
+
+**Q: Where is the jobs page?**
+A: Tap Jobs in the menu bar at the bottom of the app. Juniors: the Find Jobs tab shows jobs near you to apply for, and My Schedule shows jobs you're booked for. Posters: Jobs shows My Jobs (Available, Assigned, Completed and Drafts), and you can post a new job from there or with "Post a Job" on Home. Parents: tap Jobs to see your kids' jobs.
+
+**Q: Where can I find jobs near me?**
+A: Sign in as a Junior, tap Jobs in the bottom menu, then the Find Jobs tab.
+
+**Q: Where do I see my money or earnings?**
+A: Juniors: tap Money in the bottom menu. It has Earnings, Buckets, Goals, Invest, Donate and History tabs.
+
+**Q: Where are my messages?**
+A: Juniors: tap Jobs, then the Message Centre tab. Posters: open Messages in the app (you can turn on message alerts in Profile, then Alerts).
+
+**Q: Where are my settings?**
+A: Tap Profile in the bottom menu. Juniors will find Settings, including Safety & Trust; Posters will find Overview, Addresses and Alerts.
+
+**Q: Where are rewards and badges?**
+A: Juniors and Posters: tap Rewards in the bottom menu to see Kids Coins, Challenges, Badges and Claim Rewards.
+
 ## Frequently asked questions (from the app's Help Centre)
 
 ### Getting Started
