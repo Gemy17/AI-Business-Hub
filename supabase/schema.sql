@@ -15,6 +15,8 @@ create table if not exists bots (
   accent text not null default '#FF6B1A',
   ai_key text,
   instructions text not null default '',
+  auto_answer boolean not null default false, -- "AI answers new questions"
+  human_topics text not null default '',      -- one per line: always go to a person
   created_at timestamptz not null default now()
 );
 
@@ -42,7 +44,10 @@ create table if not exists conversations (
   created_at timestamptz not null default now(),
   last_message_at timestamptz not null default now(),
   handoff_at timestamptz,
-  seen_by_owner boolean not null default true
+  seen_by_owner boolean not null default true,
+  rating text,                                 -- yes | no ("Did we answer your question?")
+  rated_at timestamptz,
+  not_helpful boolean not null default false
 );
 create index if not exists conversations_bot on conversations(bot_id, last_message_at desc);
 
@@ -51,9 +56,26 @@ create table if not exists messages (
   conversation_id uuid not null references conversations(id) on delete cascade,
   role text not null,                          -- visitor | ai | team | system
   content text not null,
+  answer_id uuid,                              -- set when this AI reply came from a learned answer
   created_at timestamptz not null default now()
 );
 create index if not exists messages_conv on messages(conversation_id, id);
+
+-- Answers the AI worked out itself. Reused only once trusted (a visitor said
+-- it helped) or approved by the owner.
+create table if not exists answers (
+  id uuid primary key default gen_random_uuid(),
+  bot_id uuid not null references bots(id) on delete cascade,
+  question text not null,
+  answer text not null,
+  status text not null default 'learned',     -- learned | trusted | approved | rejected
+  helpful_yes int not null default 0,
+  helpful_no int not null default 0,
+  conversation_id uuid references conversations(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists answers_bot on answers(bot_id, status, created_at desc);
 
 create table if not exists knowledge_templates (
   id text primary key,
@@ -66,6 +88,7 @@ alter table knowledge enable row level security;
 alter table conversations enable row level security;
 alter table messages enable row level security;
 alter table knowledge_templates enable row level security;
+alter table answers enable row level security;
 
 -- New Supabase projects don't grant table access automatically.
 grant usage on schema public to service_role;

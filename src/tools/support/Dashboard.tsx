@@ -21,15 +21,16 @@ export function SupportDashboard() {
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
           <div className="flex-1 text-[14.5px]">
             <p className="font-semibold">Basic mode: the AI brain isn’t connected yet</p>
-            <p className="mt-0.5 text-muted">Right now it only answers questions that match your saved FAQs and sends everything else to your team. Connect the AI to let it answer anything your knowledge covers.</p>
+            <p className="mt-0.5 text-muted">Right now it only answers questions that match your saved FAQs and sends everything else to your team.{bot.auto_answer ? ' “AI answers new questions” is switched on but can’t work until the AI is connected.' : ''} Connect the AI to let it answer anything your knowledge covers.</p>
           </div>
           <Button size="sm" variant="accent" onClick={() => nav('/tools/support/install#ai')}>Connect AI</Button>
         </motion.div>
       )}
 
-      <div className="grid grid-cols-3 gap-5">
+      <div className="grid grid-cols-2 gap-5 xl:grid-cols-4">
         <ToolWidgetCard toolId="support" widgetId="questions" />
         <ToolWidgetCard toolId="support" widgetId="answered" />
+        <ToolWidgetCard toolId="support" widgetId="satisfaction" />
         <ToolWidgetCard toolId="support" widgetId="team" />
       </div>
 

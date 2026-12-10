@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Check, Copy, KeyRound, MessageCircle, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, Check, Copy, KeyRound, MessageCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
-import { Badge } from '@/components/ui/Controls'
+import { Badge, Switch } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import { api, embedCode, useSupport, type Bot } from './api'
@@ -16,13 +16,14 @@ export function InstallPage() {
   useEffect(() => {
     api<{ bot: Bot }>('owner.bot').then((r) => useSupport.getState().set({ bot: r.bot })).catch(() => {})
   }, [])
-  useEffect(() => { if (loc.hash === '#ai') document.getElementById('ai')?.scrollIntoView({ behavior: 'smooth' }) }, [loc.hash])
+  useEffect(() => { if (loc.hash.length > 1) document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }) }, [loc.hash, !!bot])
   if (!bot) return <div className="h-64 animate-pulse rounded-2xl bg-subtle" />
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
       <div className="space-y-5">
         <EmbedCard bot={bot} />
         <AiCard bot={bot} />
+        <LearningCard bot={bot} />
       </div>
       <LookCard bot={bot} />
     </div>
@@ -89,6 +90,47 @@ function AiCard({ bot }: { bot: Bot }) {
         <Button loading={busy} disabled={!key.trim()} onClick={() => save(key.trim())}><KeyRound className="h-4 w-4" /> {bot.has_ai_key ? 'Replace' : 'Connect'}</Button>
       </div>
       <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-muted"><ShieldCheck className="h-3.5 w-3.5" /> The key is stored on Support AI’s server only, never in the website code.</p>
+    </section>
+  )
+}
+
+function LearningCard({ bot }: { bot: Bot }) {
+  const [topics, setTopics] = useState(bot.human_topics)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setTopics(bot.human_topics), [bot.human_topics])
+  const update = async (patch: Partial<Pick<Bot, 'auto_answer' | 'human_topics'>>, done: string) => {
+    setBusy(true)
+    try { const r = await api<{ bot: Bot }>('owner.update', { patch }); useSupport.getState().set({ bot: r.bot }); toast.success(done) } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <section id="learning" className="card scroll-mt-6 p-6">
+      <div className="flex items-start gap-4">
+        <div className="flex-1">
+          <div className="flex items-center gap-2.5">
+            <h3 className="text-[17px] font-semibold tracking-tightish">AI answers new questions</h3>
+            {bot.auto_answer && bot.has_ai_key && <Badge tone="good">On</Badge>}
+            {bot.auto_answer && !bot.has_ai_key && <Badge tone="accent">Waiting for the AI brain</Badge>}
+          </div>
+          <p className="mt-1 text-[14.5px] text-muted">When a question isn’t in your saved answers, the AI works out the answer from your own website and documents and replies straight away, instead of sending it to your team. It never makes things up: if your info doesn’t cover it, it passes the chat to you.</p>
+        </div>
+        <Switch label="AI answers new questions" checked={bot.auto_answer} onChange={(v) => update({ auto_answer: v }, v ? 'On. New questions get answered from your own info.' : 'Off. New questions go to your team.')} />
+      </div>
+      {bot.auto_answer && !bot.has_ai_key && (
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-accent/30 bg-accent/[0.06] px-4 py-3 text-[13.5px]">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+          <p><span className="font-semibold">This needs the AI brain.</span> <span className="text-muted">Until a key is added above, new questions still go to your team.</span></p>
+        </div>
+      )}
+      <ul className="mt-4 space-y-1.5 text-[13.5px] text-muted">
+        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> New answers are saved as “learned, not checked yet”. They’re reused for other customers once a customer says it helped, or you approve it in <span className="font-medium text-ink">Learned answers</span>.</li>
+        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> At the end, customers are asked “Did we answer your question?”. A “No” lands in <span className="font-medium text-ink">Team needed → Not helpful</span> for you to fix.</li>
+        <li className="flex gap-2"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> Customers can always tap <span className="font-medium text-ink">Talk to a person</span>.</li>
+      </ul>
+      <div className="mt-5">
+        <Textarea label="Always send these to a person (one per line)" rows={4} placeholder={'e.g. Refunds\nComplaints'} value={topics} onChange={(e) => setTopics(e.target.value)} />
+        <p className="mt-1.5 text-[12.5px] text-muted">Even with the AI on, questions about these go straight to your team.</p>
+        <div className="mt-3 flex justify-end"><Button size="sm" loading={busy} disabled={topics === bot.human_topics} onClick={() => update({ human_topics: topics }, 'Saved')}>Save topics</Button></div>
+      </div>
     </section>
   )
 }

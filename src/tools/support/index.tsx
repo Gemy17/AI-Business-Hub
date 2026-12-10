@@ -1,12 +1,13 @@
-import { BookOpen, Code2, LayoutDashboard, MessageCircle, UsersRound } from 'lucide-react'
+import { BookOpen, Code2, LayoutDashboard, MessageCircle, Sparkles, UsersRound } from 'lucide-react'
 import type { ToolDef } from '../types'
 import { withBot } from './Setup'
 import { SupportDashboard } from './Dashboard'
 import { TeamInbox } from './TeamInbox'
 import { KnowledgePage } from './Knowledge'
 import { InstallPage } from './Install'
+import { LearnedPage } from './Learned'
 import { SupportPreview } from './Preview'
-import { AnsweredWidget, QuestionsWidget, TeamNeededWidget } from './widgets'
+import { AnsweredWidget, QuestionsWidget, SatisfactionWidget, TeamNeededWidget } from './widgets'
 import { startSupportNotifier } from './notifier'
 
 startSupportNotifier()
@@ -22,6 +23,7 @@ export const supportTool: ToolDef = {
   about: {
     highlights: [
       'Answers questions instantly, 24/7, from what you teach it',
+      'Can work out new answers from your own info, and learns the ones customers say helped',
       'Hands tricky chats to your team in a “Team needed” list',
       'Learns from your files, your website or notes you type',
       'One line of code puts it on your website or app',
@@ -32,6 +34,7 @@ export const supportTool: ToolDef = {
   pages: [
     { slug: '', title: 'Dashboard', icon: LayoutDashboard, component: withBot(SupportDashboard) },
     { slug: 'team', title: 'Team needed', icon: UsersRound, component: withBot(TeamInbox) },
+    { slug: 'learned', title: 'Learned answers', icon: Sparkles, component: withBot(LearnedPage) },
     { slug: 'knowledge', title: 'Knowledge', icon: BookOpen, component: withBot(KnowledgePage) },
     { slug: 'install', title: 'Install & settings', icon: Code2, component: withBot(InstallPage) },
   ],
@@ -39,5 +42,6 @@ export const supportTool: ToolDef = {
     { id: 'questions', title: 'Questions asked', component: QuestionsWidget },
     { id: 'answered', title: 'Answered by AI', component: AnsweredWidget },
     { id: 'team', title: 'Team needed', component: TeamNeededWidget },
+    { id: 'satisfaction', title: 'Customers helped', component: SatisfactionWidget },
   ],
 }

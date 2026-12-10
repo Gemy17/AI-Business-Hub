@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { ChevronRight, Inbox } from 'lucide-react'
+import { ChevronRight, Inbox, Sparkles, ThumbsDown } from 'lucide-react'
 import type { WidgetProps } from '@/tools/types'
 import { cn, timeAgo } from '@/lib/cn'
 import { useLive, useStats, useSupport, type Conversation } from './api'
@@ -37,6 +37,42 @@ export function AnsweredWidget(_: WidgetProps) {
         <div className="bg-ink dark:bg-white" style={{ width: `${pct}%` }} />
         <div className="bg-accent" style={{ width: `${100 - pct}%` }} />
       </div>
+    </div>
+  )
+}
+
+export function SatisfactionWidget(_: WidgetProps) {
+  const nav = useNavigate()
+  const secret = useSupport((s) => s.secret)
+  const { stats, error } = useStats()
+  if (!secret) return <NotReady />
+  if (!stats) return error ? <p className="text-[13.5px] text-muted">{error}</p> : <Loading />
+  const pct = stats.rated ? Math.round((stats.helpful / stats.rated) * 100) : 0
+  return (
+    <div>
+      {stats.rated
+        ? <Big value={`${pct}%`} note={`${stats.helpful} of ${stats.rated} customers said we answered their question`} />
+        : <Big value="—" note="Shows once customers rate their chat" />}
+      {stats.rated > 0 && (
+        <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-line">
+          <div className="bg-emerald-500" style={{ width: `${pct}%` }} />
+          <div className="bg-red-500/70" style={{ width: `${100 - pct}%` }} />
+        </div>
+      )}
+      {(stats.not_helpful_open > 0 || stats.learned_to_check > 0) && (
+        <div className="-mx-2 mt-3 space-y-0.5 text-[13px]">
+          {stats.not_helpful_open > 0 && (
+            <button onClick={() => nav('/tools/support/team?list=not_helpful')} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-subtle">
+              <ThumbsDown className="h-3.5 w-3.5 text-red-500" /><span className="flex-1">{stats.not_helpful_open} rated not helpful to fix</span><ChevronRight className="h-4 w-4 text-faint" />
+            </button>
+          )}
+          {stats.learned_to_check > 0 && (
+            <button onClick={() => nav('/tools/support/learned')} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-subtle">
+              <Sparkles className="h-3.5 w-3.5 text-accent" /><span className="flex-1">{stats.learned_to_check} new learned answer{stats.learned_to_check === 1 ? '' : 's'} to check</span><ChevronRight className="h-4 w-4 text-faint" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
