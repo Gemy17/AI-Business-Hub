@@ -1,11 +1,11 @@
 name: Deploy app
 
-# Every push to main builds the app and publishes it. Installed copies of the
-# app notice the new version on their own and update in the background.
+# Publishes the app to GitHub Pages. Runs by hand for now; switch on the
+# push trigger once Pages is turned on in the repo settings.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+  # push:
+  #   branches: [main]
 
 permissions:
   contents: read
