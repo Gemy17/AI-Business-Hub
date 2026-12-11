@@ -358,8 +358,10 @@ function PagesStep({ draft, set }: StepProps) {
     for (const { key, type } of tuts) {
       const list = candidates(draft, type, key)
       const app = inApp(list)
-      // Tick the signed-in app pages (read ones first); only fall back to public pages when that's all there is.
-      chosen[key] = (app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read)] : list).slice(0, 10).map((p) => p.id)
+      // Tick the pages inside the app (read ones first). Public website pages are never ticked for a site with sign-ins:
+      // a tour made from them shows the front page, not the app.
+      const pool = app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read)] : draft.hasLogin || draft.shared ? [] : list
+      chosen[key] = pool.slice(0, 12).map((p) => p.id)
     }
     set({ chosen })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -367,16 +369,16 @@ function PagesStep({ draft, set }: StepProps) {
     const cur = draft.chosen[key] ?? []
     set({ chosen: { ...draft.chosen, [key]: cur.includes(path) ? cur.filter((p) => p !== path) : [...cur, path] } })
   }
-  const ready = tuts.every(({ key }) => (draft.chosen[key] ?? []).length > 0)
+  const ready = tuts.some(({ key }) => (draft.chosen[key] ?? []).length > 0)
   const [showPublic, setShowPublic] = useState(false)
-  const anyPublicHidden = tuts.some(({ key, type }) => { const all = candidates(draft, type, key); return inApp(all).length > 0 && all.length > inApp(all).length })
+  const anyPublicHidden = tuts.some(({ key, type }) => { const all = candidates(draft, type, key); return all.length > inApp(all).length && (inApp(all).length > 0 || !!draft.hasLogin || !!draft.shared) })
   return (
     <Q title="Which pages should the tutorial show?" sub={draft.shared ? `I already know your users (${draft.types.map((t) => t.name).join(', ')}). I’ve ticked the pages inside your app that they need most. Untick any you don’t want.` : 'I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.'}>
       <div className="space-y-6">
         {tuts.map(({ key, type }) => {
           const all = candidates(draft, type, key)
           const app = inApp(all)
-          const list = showPublic || !app.length ? all : app
+          const list = showPublic || (!app.length && !draft.hasLogin && !draft.shared) ? all : app
           return (
             <div key={key}>
               {tuts.length > 1 && <p className="mb-2 text-[15px] font-semibold">{key}</p>}
@@ -394,8 +396,8 @@ function PagesStep({ draft, set }: StepProps) {
                 </div>
               ) : null}
               {!app.length && <p className="mt-2 rounded-xl bg-subtle px-3.5 py-2.5 text-[13.5px] text-muted">{type.setupPath
-                ? <>The {key} test account isn’t finished signing up yet (your site sent it to {type.setupPath}). Finish setting up that account on your website, then go to Settings → Business → Website sign-ins and click “Read pages again”.</>
-                : <>I couldn’t see inside the app as {key === EVERYONE ? 'a signed-in user' : key} yet, so these are your public pages. Go to Settings → Business → Website sign-ins and click “Read pages again”, then build this again.</>}</p>}
+                ? <>The {key} test account isn’t finished signing up yet (your site sent it to {type.setupPath}). Finish setting up that account on your website (sign in as it and complete the steps), then go to Settings → Business → Website sign-ins and click “Read pages again”.</>
+                : <>I couldn’t see inside the app as {key === EVERYONE ? 'a signed-in user' : key} yet, so I haven’t ticked any pages for them. Go to Settings → Business → Website sign-ins and click “Read pages again”, then build this again.</>}</p>}
             </div>
           )
         })}
@@ -425,7 +427,7 @@ function PagesStep({ draft, set }: StepProps) {
 
 /** 6. Our own writer builds the steps from the pages (no AI credits). */
 function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string) => void }) {
-  const tuts = useMemo(() => plan(draft), [draft])
+  const tuts = useMemo(() => plan(draft).filter(({ key }) => (draft.chosen[key] ?? []).length > 0), [draft])
   const [done, setDone] = useState<string[]>([])
   const [error, setError] = useState<string>()
   const run = async () => {
@@ -435,12 +437,13 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
       for (const { key, type } of tuts) {
         if (done.includes(key)) continue
         const chosen = draft.chosen[key] ?? []
+        if (!chosen.length) continue // nothing picked for this type yet (e.g. its test account isn't set up)
         const all = [...type.pages, ...draft.publicPages]
         const pages: WritePage[] = chosen.map((cid) => {
           const path = pathOfId(cid)
           const p = all.find((x) => idOf(x.path, x.view) === cid) ?? all.find((x) => normPath(x.path) === path)
           const sug = Object.values(draft.suggested).flat().find((x) => normPath(x.path) === path)
-          return { path: p?.path ?? path, title: p?.view || sug?.title || p?.title || path, page: p }
+          return { path: p?.path ?? path, title: p?.view || sug?.title || p?.title || path, page: p, public: !p || (!p.view && isPublic(draft, p)) }
         })
         const steps = writeSteps({ type: key, pages, info: draft.info ?? '', siteName: siteNameOf(draft), startWhen: draft.startWhen, learned: useTa.getState().learned, others: draft.types.map((t) => t.name) })
         const tutorial: Tutorial = {

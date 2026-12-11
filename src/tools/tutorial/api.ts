@@ -11,7 +11,7 @@ import { desktop, type ScannedPage } from '@/lib/system'
 
 export const API_URL: string = import.meta.env.VITE_TUTORIAL_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/tutorial'
 // ?v= skips copies browsers saved of an older script. Keep it in step with VERSION in widget/tutorial-ai.js.
-export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/tutorial-ai.js?v=1'
+export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/tutorial-ai.js?v=2'
 export const bridge = desktop?.tutorial
 
 export interface TaStyle {
