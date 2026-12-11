@@ -404,12 +404,18 @@ async function start({ key, url, loginUrl, provider, checkUrl }) {
 }
 
 /** The owner gave us what the site asked for. Emails, passwords and PINs are saved encrypted; codes are used once. */
-async function answer({ key, kind, value }) {
+async function answer({ key, kind, value, force }) {
   key = cleanKey(key)
   const r = runs.get(key)
   if (!r) throw new Error('Start signing in again')
   const v = String(value || '').trim()
   if (!v) throw new Error('Type it in first')
+  if (kind === 'email' && !force) {
+    // The same account for two types of user usually means one of them can't see its own pages.
+    const mail = v.toLowerCase()
+    const other = [...new Set([...Object.keys(readAll()), ...mem.keys()])].find((k) => k !== key && k !== 'probe' && getSecret(k).email === mail)
+    if (other) return { state: 'need', need: 'email', message: ASK.email, error: `You already used this email for ${other.replace(/^type-/, '').replace(/-/g, ' ')}. Each type of user needs its own account. Type a different one, or press Next again to use it anyway.`, same: true }
+  }
   if (kind === 'code') r.code = v.replace(/\s+/g, '')
   else setSecret(key, { [kind]: kind === 'email' ? v.toLowerCase() : v })
   return advance(key)

@@ -5,7 +5,7 @@ import { Section } from '@/components/Bits'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { toast } from '@/components/ui/Toast'
-import { forgetAllSignIns, useAccess } from '@/lib/access'
+import { accessBridge, forgetAllSignIns, useAccess } from '@/lib/access'
 import { useStore } from '@/lib/store'
 import { readAllAgain } from './readPages'
 
@@ -22,6 +22,12 @@ export function SignInsCard() {
     try { const n = await readAllAgain(setReading); toast.success(`Read ${n} signed-in page${n === 1 ? '' : 's'}. All your tools are up to date.`) } catch (e) { toast.error((e as Error).message) } finally { setReading('') }
   }
   const mine = a.businessId === businessId && a.status !== 'new'
+  const changeAccount = async (name: string, key: string) => {
+    await accessBridge?.forget(key).catch(() => {})
+    a.setType(name, { signedIn: false, skipped: false, setupPath: undefined, pages: [], email: undefined })
+    a.set({ status: 'new', toolSteps: { ...useAccess.getState().toolSteps, resume: 'signin' } })
+    nav(firstTool ? `/tools/${firstTool}` : '/tools')
+  }
   const again = () => {
     a.set({ status: 'new', types: a.types.map((t) => ({ ...t, signedIn: false, skipped: false })) })
     nav(firstTool ? `/tools/${firstTool}` : '/tools')
@@ -36,6 +42,7 @@ export function SignInsCard() {
                 <Users className="h-4 w-4 text-accent" />
                 <span className="flex-1 text-[14.5px] font-medium">{t.name}</span>
                 <span className="text-[13px] text-muted">{t.signedIn ? <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5 text-good" />{t.pages.length} pages{t.email ? ` · ${t.email}` : ''}</span> : t.setupPath ? <span className="inline-flex items-center gap-1"><TriangleAlert className="h-3.5 w-3.5 text-accent" />Account not finished ({t.setupPath})</span> : 'Not signed in'}</span>
+                {firstTool && <Button size="sm" variant="ghost" onClick={() => changeAccount(t.name, t.key)}>{t.signedIn ? 'Change account' : 'Sign in'}</Button>}
               </div>
             ))}
           </div>

@@ -38,7 +38,9 @@ export function FirstRun({ tool }: { tool: ToolDef }) {
   const businessId = useStore((s) => s.business?.id)
   const sharedDone = a.businessId === businessId && a.status !== 'new'
   const wantsQa = tool.id === 'support' && !a.toolSteps.support
-  const [stage, setStage] = useState<Stage>(sharedDone ? (wantsQa ? 'tone' : 'finish') : 'welcome')
+  const resume = a.businessId === businessId && a.status === 'new' && a.toolSteps.resume === 'signin' && a.types.length > 0
+  const [stage, setStage] = useState<Stage>(resume ? 'signin' : sharedDone ? (wantsQa ? 'tone' : 'finish') : 'welcome')
+  useEffect(() => { if (resume) { const t = { ...useAccess.getState().toolSteps }; delete t.resume; useAccess.getState().set({ toolSteps: t }) } }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const go = (s: Stage) => setStage(s)
   const afterShared = () => go(tool.id === 'support' && !useAccess.getState().toolSteps.support ? 'tone' : 'finish')
 
@@ -310,6 +312,8 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   const [value, setValue] = useState('')
   const [err, setErr] = useState<string>()
   const started = useRef(false)
+  const lastEmail = useRef('')
+  const [setup, setSetup] = useState('')
   const label = t.name === 'Everyone' ? 'your test account' : `a ${one(t.name)}`
 
   const handle = async (r: { ok: true; result: AccessResult } | { ok: false; error: string }) => {
@@ -320,7 +324,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
       if (m && !m.steps.includes(out.need)) useAccess.getState().set({ method: { ...m, steps: [...m.steps, out.need] } })
     }
     if (out.state === 'done') return read(out.url)
-    setRes(out); setValue(''); setBusy('')
+    setRes(out); if (!out.same) setValue(''); setBusy('')
   }
   const start = async () => {
     if (!accessBridge) return
@@ -332,7 +336,10 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
     const kind = res.need
     setErr(undefined); setBusy(kind === 'code' ? 'Checking the code…' : 'Signing in…')
     if (kind === 'email') useAccess.getState().setType(t.name, { email: maskEmail(value) })
-    handle(await accessBridge.answer({ key: t.key, kind, value }))
+    const force = kind === 'email' && !!res?.same && lastEmail.current === value.trim().toLowerCase()
+    if (kind === 'email') lastEmail.current = value.trim().toLowerCase()
+    const r = await accessBridge.answer({ key: t.key, kind, value, force })
+    handle(r)
   }
   const manual = async () => {
     if (!accessBridge) return
@@ -345,14 +352,35 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
     try {
       const r = await readType(t, landed, (n, title) => setBusy(`Looking at every page ${t.name} see… ${n} · ${title}`))
       if (r.found) toast.success(`Signed in as ${t.name}, read ${r.found} page${r.found === 1 ? '' : 's'}`)
-      else if (r.setup) toast(`${t.name}: this test account hasn’t finished setting up on your site yet`)
+      else if (r.setup) { setSetup(r.setup); setBusy(''); return }
       else { setErr(`I signed in, but couldn’t see any ${t.name} pages. It may not have really signed in. Try again, or finish it in the window.`); setRes({ state: 'manual', message: '' }); setBusy(''); useAccess.getState().setType(t.name, { signedIn: false }); return }
-      if (!r.found) useAccess.getState().setType(t.name, { skipped: true })
     } catch (e) { setErr((e as Error).message); setBusy('') }
   }
   useEffect(() => { if (!started.current) { started.current = true; start() } }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const skip = () => { accessBridge?.cancel(t.key).catch(() => {}); useAccess.getState().setType(t.name, { skipped: true }) }
 
+  const otherAccount = async () => {
+    await accessBridge?.forget(t.key).catch(() => {})
+    useAccess.getState().setType(t.name, { setupPath: undefined, email: undefined, pages: [], signedIn: false })
+    setSetup(''); lastEmail.current = ''
+    start()
+  }
+  if (setup && !busy) return (
+    <Card icon={<TriangleAlert className="h-6 w-6" />} title={`This ${one(t.name)} account isn’t finished yet`}
+      sub={<>I signed in{t.email ? <> as <b>{t.email}</b></> : null}, but your site sent it to <b>{setup}</b>. That usually means the account hasn’t picked its type or finished signing up, so it can’t see any {t.name} pages yet.</>}>
+      <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>
+      <div className="rounded-2xl border border-line p-4 text-[14px] leading-relaxed text-muted">
+        Use an account that’s fully set up as a <b className="text-ink">{one(t.name)}</b>. Each type of user needs its own account. Or finish this one’s sign-up on your site, then press <b className="text-ink">Check again</b>.
+      </div>
+      <div className="mt-7 flex items-center justify-between">
+        <Button variant="ghost" onClick={() => { useAccess.getState().setType(t.name, { skipped: true }) }}>Skip {t.name}</Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={() => { setSetup(''); read() }}>Check again</Button>
+          <Button variant="accent" onClick={otherAccount}>Use a different account</Button>
+        </div>
+      </div>
+    </Card>
+  )
   const need = res?.state === 'need' ? res.need : undefined
   const title = busy ? `Signing in as ${label}` : need === 'email' ? `What’s the email for ${label}?` : need === 'password' ? `What’s the password for ${label}?` : need === 'code' ? `Type the code for ${label}` : need === 'pin' ? `What’s the PIN for ${label}?` : res?.state === 'manual' ? 'I need a hand with this one' : `Signing in as ${label}`
   const sub = busy ? undefined : need === 'email' ? `The site asks for an email first. Use the ${one(t.name)} test account.` : need === 'code' ? `The site just emailed a code${t.email ? ` to ${t.email}` : ''}. Open that inbox, find the code and type it here.` : need === 'password' ? 'The site is asking for a password. I’ll keep it locked on this computer.' : need === 'pin' ? 'The site is asking for a PIN. I’ll keep it locked on this computer.' : res?.message
