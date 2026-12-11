@@ -82,7 +82,11 @@ export interface Draft {
   startWhen: StartWhen
   /** What we know about the site as text (owner's note, Support AI, business profile). */
   info?: string
+  /** Using the website, user types and sign-ins set up once for all tools. */
+  shared?: boolean
 }
+
+const noPassword = (t: UserType): UserType => ({ ...t, password: '' })
 
 interface TaState {
   secret?: string
@@ -98,7 +102,13 @@ interface TaState {
 }
 
 export const useTa = create<TaState>()(
-  persist((set) => ({ types: [], learned: {}, set: (p) => set(p) }), { name: 'abh-tutorial-ai', version: 1 }),
+  persist((set) => ({ types: [], learned: {}, set: (p) => set(p) }), {
+    name: 'abh-tutorial-ai',
+    version: 2,
+    // Never keep test passwords on disk in plain text (shared sign-ins keep them encrypted).
+    partialize: (s) => ({ ...s, types: s.types.map(noPassword), draft: s.draft && { ...s.draft, types: s.draft.types.map(noPassword) } }),
+    migrate: (old) => { const s = old as TaState; return { ...s, types: (s.types ?? []).map(noPassword), draft: s.draft && { ...s.draft, types: s.draft.types.map(noPassword) } } as TaState },
+  }),
 )
 
 export class ApiError extends Error {}

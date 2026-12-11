@@ -9,6 +9,7 @@ import { businessKnowledge, useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 import type { ScannedPage } from '@/lib/system'
 import { useSupport } from '@/tools/support/api'
+import { accessReady, useAccess } from '@/lib/access'
 import { findTypes, writeSteps, type WritePage } from './autowrite'
 import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
 
@@ -148,7 +149,8 @@ function ReadingStep({ draft, set }: StepProps) {
   const run = async () => {
     setError(undefined)
     try {
-      let pages: ScannedPage[] = draft.publicPages
+      const shared = accessReady() ? useAccess.getState() : undefined
+      let pages: ScannedPage[] = draft.publicPages.length ? draft.publicPages : shared?.publicPages ?? []
       if (bridge && !pages.length) {
         setStatus('Reading your website…')
         const off = bridge.onProgress((p) => setStatus(`Reading your website… ${p.pages} page${p.pages === 1 ? '' : 's'}`))
@@ -164,6 +166,17 @@ function ReadingStep({ draft, set }: StepProps) {
       const business = useStore.getState().business
       const found = findTypes({ routes: draft.files?.routes ?? [], pages, info, siteName: siteNameOf(draft), about: draft.known ? business?.website?.description || business?.about || '' : '' })
       const out = { summary: found.summary, has_login: found.hasLogin, user_types: found.types, pages: found.pages }
+      if (shared) {
+        // Already set up once for all tools: use those user types and sign-ins, and skip straight to the pages.
+        const types: UserType[] = shared.types.map((t) => {
+          const f = out.user_types.find((x) => x.name.toLowerCase() === t.name.toLowerCase())
+          return { name: t.name, description: t.description || f?.description || '', start_path: t.start_path || f?.start_path || '', email: '', password: '', signedIn: t.signedIn, pages: t.pages, scannedAt: t.scannedAt }
+        })
+        const suggested: Draft['suggested'] = {}
+        for (const p of out.pages) { const t = types.find((x) => x.name.toLowerCase() === p.user_type.toLowerCase()); if (t) (suggested[t.name] ||= []).push({ path: p.path, title: p.title }) }
+        set({ summary: out.summary, hasLogin: types.some((t) => t.signedIn), types, suggested, info, perType: types.length > 1, shared: true, publicPages: pages, stage: 'pages' })
+        return
+      }
       const types = (out.user_types.length ? out.user_types : [{ name: EVERYONE, description: '', start_path: '' }]).map((t) => {
         const old = saved.find((s) => s.name.toLowerCase() === t.name.toLowerCase())
         return old ? { ...old, description: t.description || old.description, start_path: t.start_path || old.start_path } : blankType(t.name, t.description, t.start_path)
@@ -226,7 +239,7 @@ function TypesStep({ draft, set }: StepProps) {
       )}
       <div className="mt-7 flex justify-between">
         <Button variant="ghost" onClick={() => set({ stage: 'site', publicPages: [] })}>Back</Button>
-        <Button variant="accent" size="lg" onClick={() => set({ stage: draft.hasLogin ? 'logins' : 'pages' })}>Next</Button>
+        <Button variant="accent" size="lg" onClick={() => set({ stage: draft.hasLogin && !draft.shared ? 'logins' : 'pages' })}>Next</Button>
       </div>
     </Q>
   )
@@ -336,7 +349,7 @@ function PagesStep({ draft, set }: StepProps) {
   }
   const ready = tuts.every(({ key }) => (draft.chosen[key] ?? []).length > 0)
   return (
-    <Q title="Which pages should the tutorial show?" sub="I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.">
+    <Q title="Which pages should the tutorial show?" sub={draft.shared ? `I already know your users (${draft.types.map((t) => t.name).join(', ')}) and I’m signed in as each, so I’ve ticked the pages they need most. Untick any you don’t want.` : 'I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.'}>
       <div className="space-y-6">
         {tuts.map(({ key, type }) => {
           const list = candidates(draft, type, key)
@@ -372,7 +385,7 @@ function PagesStep({ draft, set }: StepProps) {
         </div>
       </div>
       <div className="mt-7 flex items-center justify-between">
-        <Button variant="ghost" onClick={() => set({ stage: draft.hasLogin ? 'logins' : 'types' })}>Back</Button>
+        <Button variant="ghost" onClick={() => set({ stage: draft.shared ? 'types' : draft.hasLogin ? 'logins' : 'types' })}>{draft.shared ? 'Change user types' : 'Back'}</Button>
         <div className="flex items-center gap-3">
           <p className="text-[12.5px] text-muted">Uses no AI credits</p>
           <Button variant="accent" size="lg" disabled={!ready} onClick={() => set({ stage: 'writing' })}><Sparkles className="h-4 w-4" />Write my tutorial{tuts.length > 1 ? 's' : ''}</Button>
@@ -444,5 +457,8 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
 }
 
 export function newDraft(siteUrl = ''): Draft {
+  // If the website and its users were already set up (shared by all tools), skip straight to reading it.
+  const a = useAccess.getState()
+  if (accessReady() && (!siteUrl || hostOf(siteUrl) === hostOf(a.siteUrl))) return { stage: 'reading', siteUrl: a.siteUrl, known: true, prompt: '', publicPages: [], summary: '', hasLogin: true, types: [], perType: true, chosen: {}, suggested: {}, startWhen: 'first_login', shared: true }
   return { stage: 'site', siteUrl, known: true, prompt: '', publicPages: [], summary: '', hasLogin: false, types: [], perType: true, chosen: {}, suggested: {}, startWhen: 'first_login' }
 }
