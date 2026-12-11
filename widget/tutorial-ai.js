@@ -238,6 +238,7 @@
     if (!run || !run.target) return
     if (run.target === e.target || run.target.contains(e.target)) {
       var at = run.i
+      run.from = currentPath()
       setTimeout(function () { if (run && run.i === at) go(at + 1) }, 120)
     }
   }
@@ -251,7 +252,11 @@
     mount()
     ui.wrap.innerHTML = ''
     run.target = null
-    if (!pathMatches(step.path, currentPath())) return paused(step)
+    var here = currentPath()
+    run.alias = run.alias || readJson('s', 'tai:alias', {})
+    // A tap that took them to a new page: that page is this step's page, even if its address differs a little.
+    if (!pathMatches(step.path, here) && run.from && here !== run.from && step.path) { run.alias[step.path] = here; writeJson('s', 'tai:alias', run.alias) }
+    if (!pathMatches(step.path, here) && run.alias[step.path] !== here) return paused(step)
     var tries = 0
     var look = function () {
       if (!run || run.t.steps[run.i] !== step) return
