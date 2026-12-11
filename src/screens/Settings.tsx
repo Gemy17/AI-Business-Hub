@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { NavLink, useNavigate, useParams } from 'react-router-dom'
+import { NavLink, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Building2, LogOut, Monitor, Moon, Palette, RefreshCw, Sun, User, Laptop, Trash2, Sparkles } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
@@ -18,6 +18,7 @@ import { useStore } from '@/lib/store'
 import { APP_VERSION, desktop, useUpdateStatus } from '@/lib/system'
 import { cn } from '@/lib/cn'
 import { SignInsCard } from '@/onboarding/SignInsCard'
+import { wipeEverything } from '@/lib/wipe'
 import type { Brand, ScanResult, ThemePref } from '@/lib/types'
 
 const TABS = [
@@ -286,8 +287,6 @@ function AccountSettings() {
 }
 
 function AppSettings() {
-  const nav = useNavigate()
-  const reset = useStore((s) => s.resetEverything)
   const status = useUpdateStatus()
   const [confirm, setConfirm] = useState(false)
   const label = !desktop ? 'Updates work in the installed app' :
@@ -313,7 +312,7 @@ function AppSettings() {
       </Section>
       <Section title="Data on this computer">
         <Row className="justify-between">
-          <div><p className="text-[14px] font-medium">Delete everything and start again</p><p className="text-[12.5px] text-muted">Removes your account and business details from this computer.</p></div>
+          <div><p className="text-[14px] font-medium">Delete everything and start again</p><p className="text-[12.5px] text-muted">Removes your account, business, every tool’s data and all website sign-ins from this computer.</p></div>
           <Button size="sm" variant="danger" onClick={() => setConfirm(true)}><Trash2 className="h-3.5 w-3.5" /> Delete</Button>
         </Row>
       </Section>
@@ -322,7 +321,7 @@ function AppSettings() {
         <p className="mt-1.5 text-[14px] text-muted">Your account and business details on this computer will be removed. This can’t be undone.</p>
         <div className="mt-6 flex gap-2">
           <Button variant="secondary" full onClick={() => setConfirm(false)}>Cancel</Button>
-          <Button full className="!bg-bad !text-white" onClick={() => { reset(); setConfirm(false); nav('/welcome'); toast('Everything was deleted') }}>Delete</Button>
+          <Button full className="!bg-bad !text-white" onClick={() => { setConfirm(false); toast('Deleting everything…'); wipeEverything() }}>Delete</Button>
         </div>
       </Sheet>
     </>

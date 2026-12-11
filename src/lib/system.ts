@@ -22,7 +22,7 @@ interface DesktopBridge {
 }
 type Res<T> = Promise<{ ok: true; result: T } | { ok: false; error: string }>
 export interface ScannedElement { tag: string; text: string; selector: string; where: string }
-export interface ScannedPage { path: string; url: string; title: string; text: string; elements: ScannedElement[] }
+export interface ScannedPage { path: string; url: string; title: string; text: string; elements: ScannedElement[]; /** A tab or menu view on the same address, e.g. 'My Kids'. */ view?: string }
 export interface PickedTarget { selector: string; text: string; tag: string; path: string }
 export interface TutorialBridge {
   login: (o: { key: string; url: string; email?: string; password?: string; label?: string }) => Res<{ url: string }>

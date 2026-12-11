@@ -430,7 +430,7 @@ function manual({ key }) {
       const main = r.win
       let s = null
       if (!main.isDestroyed()) { await settle(main.webContents, 800); s = await look(main.webContents) }
-      const ok = looksSignedIn(s, r.origin, r.loginUrl) || (s && s.url && new URL(s.url).origin === r.origin && !s.kind && !s.providers.length)
+      const ok = looksSignedIn(s, r.origin, r.loginUrl) || (s && s.url && new URL(s.url).origin === r.origin && !s.kind && !s.providers.length && !s.hasLoginLink)
       closeRun(key)
       resolve(ok ? { state: 'done', url: s.url } : { state: 'manual', message: 'It doesn’t look signed in yet. Try again.', failed: true })
     }
@@ -453,4 +453,11 @@ function manual({ key }) {
 
 function cancel(key) { closeRun(key); return true }
 
-module.exports = { probe, start, answer, manual, cancel, hints, forget, canEncrypt, partition }
+const { explore } = require('./explore.cjs')
+/** Reads every page this type of user sees, in their signed-in session. */
+async function read({ key, start, url, publicPages }, progress) {
+  const origin = new URL(normUrl(url || start)).origin
+  return explore({ session: ses(key), start: normUrl(start || url), origin, publicPages: publicPages || [] }, progress)
+}
+
+module.exports = { probe, start, answer, manual, cancel, hints, forget, canEncrypt, partition, read }
