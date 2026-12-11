@@ -61,6 +61,8 @@ export interface UserType {
   signedIn: boolean
   pages: ScannedPage[]
   scannedAt?: string
+  /** The site sent this test account to a setup page (not finished signing up). */
+  setupPath?: string
 }
 
 /** What the owner chose while building, kept so leaving the page loses nothing. */

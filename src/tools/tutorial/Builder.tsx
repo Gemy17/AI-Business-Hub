@@ -170,7 +170,7 @@ function ReadingStep({ draft, set }: StepProps) {
         // Already set up once for all tools: use those user types and sign-ins, and skip straight to the pages.
         const types: UserType[] = shared.types.map((t) => {
           const f = out.user_types.find((x) => x.name.toLowerCase() === t.name.toLowerCase())
-          return { name: t.name, description: t.description || f?.description || '', start_path: t.start_path || f?.start_path || '', email: '', password: '', signedIn: t.signedIn, pages: t.pages, scannedAt: t.scannedAt }
+          return { name: t.name, description: t.description || f?.description || '', start_path: t.start_path || f?.start_path || '', email: '', password: '', signedIn: t.signedIn, pages: t.pages, scannedAt: t.scannedAt, setupPath: t.setupPath }
         })
         const suggested: Draft['suggested'] = {}
         for (const p of out.pages) { const t = types.find((x) => x.name.toLowerCase() === p.user_type.toLowerCase()); if (t) (suggested[t.name] ||= []).push({ path: p.path, title: p.title }) }
@@ -329,13 +329,16 @@ function isPublic(draft: Draft, page: { path: string; title?: string; text?: str
   if (page.text === undefined) return true
   return pub.title === page.title && pub.text.slice(0, 300) === page.text.slice(0, 300)
 }
-type Cand = { path: string; title: string; read: boolean; public: boolean }
+type Cand = { id: string; path: string; title: string; read: boolean; public: boolean }
+/** One page, or one tab of a page (same address, different view). */
+const idOf = (path: string, view?: string) => normPath(path) + (view ? '#' + view : '')
+const pathOfId = (id: string) => id.split('#')[0]
 function candidates(draft: Draft, type: UserType, key: string): Cand[] {
   const out = new Map<string, Cand>()
-  const add = (path: string, title: string, read: boolean, pub: boolean) => { const k = normPath(path); const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { path: k, title: title || old?.title || k, read: read || !!old?.read, public: old ? old.public && pub : pub }) }
+  const add = (path: string, title: string, read: boolean, pub: boolean, view?: string) => { const k = idOf(path, view); const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { id: k, path: normPath(path), title: view || title || old?.title || k, read: read || !!old?.read, public: old ? old.public && pub : pub }) }
   const signedIn = type.signedIn || type.pages.some((p) => !isPublic(draft, p))
   // Pages read while signed in as this type come first: that's the real app.
-  for (const p of type.pages) add(p.path, p.title, true, isPublic(draft, p))
+  for (const p of type.pages) add(p.path, p.title, true, !p.view && isPublic(draft, p), p.view)
   for (const p of draft.suggested[key] ?? (key === EVERYONE ? Object.values(draft.suggested).flat() : [])) {
     const pub = isPublic(draft, { path: p.path })
     // Once signed in, only suggest pages we didn't see as public website pages.
@@ -356,7 +359,7 @@ function PagesStep({ draft, set }: StepProps) {
       const list = candidates(draft, type, key)
       const app = inApp(list)
       // Tick the signed-in app pages (read ones first); only fall back to public pages when that's all there is.
-      chosen[key] = (app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read)] : list).slice(0, 8).map((p) => p.path)
+      chosen[key] = (app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read)] : list).slice(0, 10).map((p) => p.id)
     }
     set({ chosen })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -380,17 +383,19 @@ function PagesStep({ draft, set }: StepProps) {
               {list.length ? (
                 <div className="grid grid-cols-2 gap-2">
                   {list.map((p) => {
-                    const on = (draft.chosen[key] ?? []).includes(p.path)
+                    const on = (draft.chosen[key] ?? []).includes(p.id)
                     return (
-                      <button key={p.path} onClick={() => toggle(key, p.path)} className={cn('flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors', on ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')}>
+                      <button key={p.id} onClick={() => toggle(key, p.id)} className={cn('flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors', on ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')}>
                         <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-md border', on ? 'border-accent bg-accent text-accent-ink' : 'border-line')}>{on && <Check className="h-3 w-3" strokeWidth={3} />}</span>
-                        <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{p.title}</span><span className="block truncate text-[12px] text-muted">{p.path}{p.public ? ' · public website' : p.read ? '' : ' · from what I know'}</span></span>
+                        <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{p.title}</span><span className="block truncate text-[12px] text-muted">{p.path}{p.id.includes('#') ? ' · tab' : ''}{p.public ? ' · public website' : p.read ? '' : ' · from what I know'}</span></span>
                       </button>
                     )
                   })}
                 </div>
               ) : null}
-              {!app.length && <p className="mt-2 rounded-xl bg-subtle px-3.5 py-2.5 text-[13.5px] text-muted">I couldn’t see inside the app as {key === EVERYONE ? 'a signed-in user' : key} yet, so these are your public pages. Sign in as {key === EVERYONE ? 'them' : key} again in your website sign-ins, then build this again.</p>}
+              {!app.length && <p className="mt-2 rounded-xl bg-subtle px-3.5 py-2.5 text-[13.5px] text-muted">{type.setupPath
+                ? <>The {key} test account isn’t finished signing up yet (your site sent it to {type.setupPath}). Finish setting up that account on your website, then go to Settings → Business → Website sign-ins and click “Read pages again”.</>
+                : <>I couldn’t see inside the app as {key === EVERYONE ? 'a signed-in user' : key} yet, so these are your public pages. Go to Settings → Business → Website sign-ins and click “Read pages again”, then build this again.</>}</p>}
             </div>
           )
         })}
@@ -431,17 +436,18 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
         if (done.includes(key)) continue
         const chosen = draft.chosen[key] ?? []
         const all = [...type.pages, ...draft.publicPages]
-        const pages: WritePage[] = chosen.map((path) => {
-          const p = all.find((x) => (x.path.replace(/\/$/, '') || '/') === path)
-          const sug = Object.values(draft.suggested).flat().find((x) => x.path === path)
-          return { path: p?.path ?? path, title: sug?.title ?? p?.title ?? path, page: p }
+        const pages: WritePage[] = chosen.map((cid) => {
+          const path = pathOfId(cid)
+          const p = all.find((x) => idOf(x.path, x.view) === cid) ?? all.find((x) => normPath(x.path) === path)
+          const sug = Object.values(draft.suggested).flat().find((x) => normPath(x.path) === path)
+          return { path: p?.path ?? path, title: p?.view || sug?.title || p?.title || path, page: p }
         })
         const steps = writeSteps({ type: key, pages, info: draft.info ?? '', siteName: siteNameOf(draft), startWhen: draft.startWhen, learned: useTa.getState().learned, others: draft.types.map((t) => t.name) })
         const tutorial: Tutorial = {
           name: key === EVERYONE ? 'Welcome tour' : `${key} tour`,
           user_type: key === EVERYONE ? '' : key,
           start_when: draft.startWhen,
-          start_path: type.start_path || chosen[0] || '',
+          start_path: type.start_path || (chosen[0] ? pathOfId(chosen[0]) : ''),
           steps,
           status: 'draft',
         }
