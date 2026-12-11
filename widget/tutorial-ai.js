@@ -9,7 +9,7 @@
  */
 (function () {
   'use strict'
-  var VERSION = 1
+  var VERSION = 2
   // The Hub's preview injects this script with window.__TUTORIAL_AI_PREVIEW set. That copy takes over;
   // a copy already on the page steps aside, and a copy that loads later does nothing.
   var PREVIEW = window.__TUTORIAL_AI_PREVIEW && !window.__TAI_PREVIEW_ON ? window.__TUTORIAL_AI_PREVIEW : null
@@ -229,10 +229,11 @@
   function go(i) {
     if (!run) return
     var n = run.t.steps.length
-    if (i >= n) { var t = run.t; report(t, 'finished', n); if (run.preview) writeJson('s', 'tai:preview', { id: t.id || 'draft', i: 0, done: true }); stop(); return }
+    if (i >= n) { var t = run.t; report(t, 'finished', n); if (run.preview) writeJson('s', 'tai:preview', { id: t.id || 'draft', i: 0, done: true }); writeJson('s', 'tai:ended', 1); stop(true); return }
     run.i = Math.max(0, i); persist(); show()
   }
-  function skip() { if (!run) return; var t = run.t; report(t, 'skipped', run.i); if (run.preview) writeJson('s', 'tai:preview', { id: t.id || 'draft', i: 0, done: true }); stop() }
+  // Skip ends the whole tour for good: no other tour starts by itself for this person afterwards.
+  function skip() { if (!run) return; var t = run.t; var pv = run.preview; report(t, 'skipped', run.i); if (pv) writeJson('s', 'tai:preview', { id: t.id || 'draft', i: 0, done: true }); else { var all = readJson('l', progressKey(), {}); all._skipped = Date.now(); writeJson('l', progressKey(), all) } stop(true) }
 
   function onDocClick(e) {
     if (!run || !run.target) return
@@ -394,6 +395,8 @@
       var m = list.filter(function (t) { return (want === 'start' || want === 'restart' || norm(t.name) === want || t.id === want) && typeMatches(t) })[0] || list.filter(function (t) { return norm(t.name) === want || t.id === want })[0]
       if (m) return start(m, 0)
     }
+    // After a skip (ever) or a finished tour (this visit), don't start another one by itself.
+    if (prog._skipped || readJson('s', 'tai:ended', 0)) return
     for (var j = 0; j < list.length; j++) if (list[j].steps && list[j].steps.length && eligible(list[j])) return start(list[j], 0)
   }
   function load(force) {

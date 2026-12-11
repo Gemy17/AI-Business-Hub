@@ -162,7 +162,7 @@ export function findTypes({ routes, pages, info, siteName, about }: { routes: st
 
 // ---------- steps ----------
 
-export interface WritePage { path: string; title: string; page?: ScannedPage }
+export interface WritePage { path: string; title: string; page?: ScannedPage; /** Seen signed out: may show things other user types do. */ public?: boolean }
 export interface Phrase { title: string; text: string }
 
 /** Writes a tour for one type of user from the pages they'll see. */
@@ -190,13 +190,27 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
     const label = pageLabel(wp.path, wp.title || p?.title || '', siteName, menuWords)
     used.add(key(label))
     // On the page: a couple of the most useful things (main buttons, tabs, a search box).
-    const els = (p?.elements ?? []).filter((e) => e.text && !RISKY.test(e.text) && !/menu|footer|top bar/.test(e.where) && e.tag !== 'heading' && e.text.length <= 40)
+    // Never point a type at another type's job (e.g. "Post a Job" for Juniors), on pages anyone can see.
+    const notMine = (txt: string) => wp.public && !everyone && (key(txt).includes('your ' + single(type)) || others.some((o) => { const st = single(o).replace(/er$/, ''); return single(o) !== single(type) && st.length >= 4 && words(txt)[0] === st }))
+    const els = (p?.elements ?? []).filter((e) => e.text && !RISKY.test(e.text) && !notMine(e.text) && !/menu|footer|top bar/.test(e.where) && e.tag !== 'heading' && e.text.length <= 40)
     const scoreEl = (e: ScannedElement) => (e.tag === 'tab' ? 3 : 0) + (ACTION.test(clean(e.text)) ? 4 : 0) + (e.tag === 'button' ? 2 : 0) + (e.tag === 'input' ? 1 : 0) + (describeT(e.text) ? 3 : 0) - (used.has(key(e.text)) ? 10 : 0)
-    const pick = [...new Map(els.map((e) => [key(e.text), e])).values()].sort((a, b) => scoreEl(b) - scoreEl(a)).filter((e) => scoreEl(e) > 0).slice(0, i === 0 ? 2 : 2)
     const known = describeT(label)
     if (i === 0 && known) {
       steps.push({ id: id(), path: wp.path, target: null, action: 'next', ...say(key(label), { title: `Your ${label} page`, text: sentence(known) }) })
     }
+    // The parts of this page we know about ("Home: your Jobs summary, Job Invitations, Money Earned…"): point at each one we can see.
+    const parts = (known.replace(/^Here you’ll (see|find)\s*/i, '').replace(/^(your\s+)?tabs? for\s+/i, '').replace(/…$/, '').split(/,|\band\b/).map((x) => clean(x.replace(/^(your|the|a)\s+/i, '').replace(/\(.*?\)/g, '').replace(/\.$/, ''))).filter((x) => x.length > 2 && x.length < 40))
+    let shown = 0
+    for (const part of parts) {
+      if (shown >= 4 || used.has(key(part))) continue
+      const el = (p?.elements ?? []).find((e) => e.text && !notMine(e.text) && (key(e.text) === key(part) || (single(e.text).startsWith(single(part)) && e.text.length < part.length + 20)))
+      if (!el) continue
+      used.add(key(part)); shown++
+      const known2 = describeT(part)
+      const why = known2 || (purposeOf(part) ? `Here you can ${purposeOf(part)}` : `Here you’ll see your ${part}`)
+      steps.push({ id: id(), path: wp.path, target: target(el, part), action: 'next', ...say(key(part), { title: cap(part), text: sentence(why) }) })
+    }
+    const pick = [...new Map(els.map((e) => [key(e.text), e])).values()].sort((a, b) => scoreEl(b) - scoreEl(a)).filter((e) => scoreEl(e) > 0).slice(0, 4)
     for (const e of pick) {
       const name = clean(e.text)
       used.add(key(name))
@@ -253,7 +267,8 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
     title: 'You’re all set!',
     text: help ? `That’s the tour. If you get stuck, tap ${clean(help.text)}.` : helpKnown ? `That’s the tour. If you get stuck, look for ${helpKnown}.` : 'That’s the tour. Have fun, and come back to it any time.',
   })
-  return steps.slice(0, 16)
+  // Long enough to cover every page they picked, short enough to finish.
+  return steps.length > 45 ? [...steps.slice(0, 44), steps[steps.length - 1]] : steps
 }
 
 /** Remembers the owner's own wording, so the next tour uses it. */
