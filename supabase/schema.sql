@@ -18,6 +18,9 @@ create table if not exists bots (
   auto_answer boolean not null default true,  -- "AI answers new questions"
   human_topics text not null default '',      -- one per line: always go to a person
   history_mode text not null default 'off',   -- chat history: off | on | choose
+  tone text not null default 'simple',         -- simple | friendly | detailed
+  placement jsonb not null default '{}',       -- where the bubble sits: { side, x, y }
+  user_types text not null default '',         -- e.g. Junior, Parent, Poster
   created_at timestamptz not null default now()
 );
 
@@ -52,7 +55,8 @@ create table if not exists conversations (
   flagged boolean not null default false,      -- rude, abusive or harmful message (guardrails)
   flag_reason text,
   flagged_at timestamptz,
-  flag_seen boolean not null default true
+  flag_seen boolean not null default true,
+  visitor_type text                            -- which kind of user (e.g. Junior)
 );
 create index if not exists conversations_bot on conversations(bot_id, last_message_at desc);
 

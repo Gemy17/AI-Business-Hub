@@ -68,9 +68,15 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
   const [busy, setBusy] = useState(false)
   const pct = counts.total ? Math.round((counts.approved / counts.total) * 100) : 0
   const ready = counts.starter > 0 && counts.starter_approved === counts.starter
+  const [busyAll, setBusyAll] = useState(false)
   const rebuild = async () => {
     setBusy(true)
-    try { const r = await api<{ added: number }>('owner.qa_generate'); toast.success(r.added ? `Added ${r.added} new question${r.added === 1 ? '' : 's'}` : 'No new questions found. Add more info in Knowledge first.'); onBuilt() } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+    try { const r = await api<{ added: number }>('owner.qa_generate', { count: 300 }); toast.success(r.added ? `Added ${r.added} new question${r.added === 1 ? '' : 's'}` : 'No new questions found. Add more info in Knowledge first.'); onBuilt() } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  // Start again (e.g. after changing how it talks). Answers already ticked are kept.
+  const redo = async () => {
+    setBusyAll(true)
+    try { const r = await api<{ added: number }>('owner.qa_generate', { count: 300, rebuild: true }); toast.success(`Rebuilt: ${r.added} question${r.added === 1 ? '' : 's'} to check`); onBuilt() } catch (e) { toast.error((e as Error).message) } finally { setBusyAll(false) }
   }
   return (
     <section className="card p-6">
@@ -86,6 +92,7 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
         <div className="flex shrink-0 flex-col gap-2">
           {ready && <Button size="sm" variant="accent" onClick={() => nav('/tools/support/install')}>Put it on my website</Button>}
           <Button size="sm" variant="secondary" loading={busy} onClick={rebuild}><Wand2 className="h-4 w-4" /> Find more questions</Button>
+          <Button size="sm" variant="ghost" loading={busyAll} onClick={redo}>Rebuild in my tone</Button>
         </div>
       </div>
     </section>
@@ -96,11 +103,12 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
 function BuildList({ onBuilt }: { onBuilt: () => void }) {
   const { value: kn, reload } = useLive<{ items: KnowledgeItem[] }>('owner.knowledge', {}, 0)
   const [busy, setBusy] = useState(false)
+  const [count, setCount] = useState<'50' | '100' | '200' | '300'>('100')
   const items = kn?.items ?? []
   const build = async () => {
     setBusy(true)
     try {
-      const r = await api<{ added: number }>('owner.qa_generate')
+      const r = await api<{ added: number }>('owner.qa_generate', { count: Number(count) })
       if (r.added) toast.success(`Built your Q&A list: ${r.added} questions to check`)
       else toast.error('Couldn’t find questions in your info yet. Add an FAQ page, a guide or a document with questions and answers.')
       onBuilt()
@@ -114,10 +122,13 @@ function BuildList({ onBuilt }: { onBuilt: () => void }) {
         <p className="mt-1.5 max-w-xl text-[14.5px] text-muted">Your assistant gets a list of the questions customers ask most, with answers taken from your website and documents. You check each one, so it gives the right answer every time. It isn’t limited to this list, but it’s a strong start. This costs nothing.</p>
         <ol className="mt-6 space-y-4">
           <Step n={1} done={items.length > 0} title="Add your website and documents" body={items.length ? `Added: ${items.map((i) => i.title).slice(0, 4).join(', ')}${items.length > 4 ? ` and ${items.length - 4} more` : ''}. Add FAQs, guides, price lists or policies on the right.` : 'Use the panel on the right. Your website from setup is added automatically.'} />
-          <Step n={2} done={false} title="Build the list" body="It pulls out every question and answer it can find, and turns each section of your documents into a question." />
+          <Step n={2} done={false} title="Build the list" body="It pulls out the questions and answers in your info and writes them in the tone you picked in settings. Topics that always go to a person are left out." />
           <Step n={3} done={false} title="Check every answer" body="Tick the good ones. Flag the ones that need work and fix them. When they’re all ticked, it’s ready to publish." />
         </ol>
-        <div className="mt-6 flex items-center gap-3">
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <span className="text-[14px] text-muted">Up to</span>
+          <Segmented id="qa-count" value={count} onChange={setCount} options={[{ value: '50', label: '50' }, { value: '100', label: '100' }, { value: '200', label: '200' }, { value: '300', label: '300' }]} />
+          <span className="text-[14px] text-muted">questions</span>
           <Button variant="accent" loading={busy} disabled={!items.length} onClick={build}><Wand2 className="h-4 w-4" /> Build my Q&A list</Button>
         </div>
       </section>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { AlertTriangle, Check, ChevronDown, Copy, MessageCircle, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -23,6 +23,8 @@ export function InstallPage() {
     <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
       <div className="space-y-5">
         <HistoryCard bot={bot} />
+        <ToneCard bot={bot} />
+        <PlacementCard bot={bot} />
         <EmbedCard bot={bot} />
         <LearningCard bot={bot} />
       </div>
@@ -51,7 +53,8 @@ function EmbedCard({ bot }: { bot: Bot }) {
         <div className="absolute right-3 top-3"><Button size="sm" variant="accent" onClick={copy}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Copied' : 'Copy'}</Button></div>
       </div>
       <More>
-        <p className="text-[13.5px] text-muted"><span className="font-medium text-ink">Does your site have logins?</span> Add <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">data-user="USER_ID"</code> to the line (using each person’s user id) so every user gets their own private chat. Visitors who aren’t signed in each get their own chat automatically.</p>
+        <UserTypes bot={bot} />
+        <p className="mt-4 text-[13.5px] text-muted"><span className="font-medium text-ink">Does your site have logins?</span> Add <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">data-user="USER_ID"</code> to the line (using each person’s user id) so every user gets their own private chat. Visitors who aren’t signed in each get their own chat automatically.</p>
         <div className="mt-4 grid grid-cols-2 gap-3 text-[13.5px]">
           {[
             ['Your own web app (React, Vite, plain HTML)', 'Paste it into index.html before </body>.'],
@@ -185,5 +188,94 @@ function LookCard({ bot }: { bot: Bot }) {
         <Button full loading={busy} disabled={!dirty || !name.trim()} onClick={save}>Save</Button>
       </div>
     </section>
+  )
+}
+
+async function saveBot(patch: Partial<Bot>, done = 'Saved. Your website chat updates straight away.') {
+  try { const r = await api<{ bot: Bot }>('owner.update', { patch }); useSupport.getState().set({ bot: r.bot }); toast.success(done) } catch (e) { toast.error((e as Error).message) }
+}
+
+const TONES: { value: Bot['tone']; label: string; example: string }[] = [
+  { value: 'simple', label: 'Happy and simple', example: 'Yes! Sign up is free and takes about 2 minutes.' },
+  { value: 'friendly', label: 'Friendly and clear', example: 'Signing up is free and takes about 2 minutes. Click Sign Up at the top of the page, choose your account type and follow the steps.' },
+  { value: 'detailed', label: 'Detailed', example: 'Signing up is free and takes about 2 minutes. 1. Click Sign Up at the top of the page. 2. Choose your account type. 3. Enter your details and confirm your email. After that you can…' },
+]
+
+/** How the assistant writes: used for live answers and when building the Q&A list. */
+function ToneCard({ bot }: { bot: Bot }) {
+  const tone = bot.tone ?? 'simple'
+  return (
+    <section id="tone" className="card scroll-mt-6 p-6">
+      <h3 className="text-[17px] font-semibold tracking-tightish">How it talks</h3>
+      <p className="mt-1 text-[14.5px] text-muted">Pick how answers should sound. Rebuild your Q&A list after changing this.</p>
+      <div className="mt-4 grid grid-cols-3 gap-2.5">
+        {TONES.map((t) => (
+          <button key={t.value} onClick={() => t.value !== tone && saveBot({ tone: t.value }, `Now: ${t.label.toLowerCase()}`)}
+            className={cn('flex flex-col items-start rounded-xl border p-3.5 text-left transition-colors', tone === t.value ? 'border-accent bg-accent/[0.06] ring-1 ring-accent' : 'border-line hover:bg-subtle')}>
+            <p className="text-[14.5px] font-semibold">{t.label}</p>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">“{t.example}”</p>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** Drag the bubble to where it should sit on the website. It stays there as people scroll. */
+function PlacementCard({ bot }: { bot: Bot }) {
+  const W = 1280, H = 800 // the preview stands for a 1280 x 800 page
+  const frame = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState(bot.placement ?? { side: 'right', x: 20, y: 20 })
+  const [drag, setDrag] = useState(false)
+  useEffect(() => setPos(bot.placement ?? { side: 'right', x: 20, y: 20 }), [bot.placement])
+  const move = (e: React.PointerEvent) => {
+    if (!drag || !frame.current) return
+    const r = frame.current.getBoundingClientRect(), k = W / r.width, b = 60 / k
+    const cx = Math.min(Math.max(e.clientX - r.left, b / 2), r.width - b / 2), cy = Math.min(Math.max(e.clientY - r.top, b / 2), r.height - b / 2)
+    const side = cx < r.width / 2 ? 'left' : 'right'
+    const x = Math.round(((side === 'left' ? cx : r.width - cx) - b / 2) * k), y = Math.round((r.height - cy - b / 2) * (H / r.height))
+    setPos({ side, x, y })
+  }
+  const drop = () => { if (!drag) return; setDrag(false); saveBot({ placement: pos }, 'Saved. The bubble sits there now.') }
+  const pct = (n: number, of: number) => `${(n / of) * 100}%`
+  return (
+    <section id="placement" className="card scroll-mt-6 p-6">
+      <div className="flex items-start gap-4">
+        <div className="flex-1">
+          <h3 className="text-[17px] font-semibold tracking-tightish">Where the bubble sits</h3>
+          <p className="mt-1 text-[14.5px] text-muted">Drag the bubble to where you want it on your website. It stays in that spot as people scroll. On phones it sits in the same corner.</p>
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" onClick={() => saveBot({ placement: { side: 'left', x: 20, y: 20 } })}>Bottom left</Button>
+          <Button size="sm" variant="secondary" onClick={() => saveBot({ placement: { side: 'right', x: 20, y: 20 } })}>Bottom right</Button>
+        </div>
+      </div>
+      <div ref={frame} onPointerMove={move} onPointerUp={drop} onPointerLeave={drop}
+        className="relative mt-4 aspect-[16/10] w-full touch-none select-none overflow-hidden rounded-xl border border-line bg-subtle">
+        <div className="flex h-[7%] items-center gap-1.5 border-b border-line bg-surface px-3">{[0, 1, 2].map((i) => <span key={i} className="h-2 w-2 rounded-full bg-line" />)}</div>
+        <div className="space-y-2 p-[4%]">{[70, 92, 84, 60].map((w, i) => <div key={i} className="h-2.5 rounded-full bg-line/70" style={{ width: `${w}%` }} />)}</div>
+        <button onPointerDown={(e) => { e.preventDefault(); setDrag(true) }} aria-label="Drag the chat bubble"
+          className={cn('absolute grid aspect-square place-items-center rounded-full text-white shadow-pop', drag ? 'cursor-grabbing scale-110' : 'cursor-grab')}
+          style={{ width: pct(60, W), background: bot.accent, bottom: pct(pos.y, H), [pos.side]: pct(pos.x, W) }}>
+          <MessageCircle className="h-1/2 w-1/2" />
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/** The kinds of users the business has, so answers are only for the one asking. */
+function UserTypes({ bot }: { bot: Bot }) {
+  const [v, setV] = useState(bot.user_types ?? '')
+  useEffect(() => setV(bot.user_types ?? ''), [bot.user_types])
+  return (
+    <div className="rounded-xl border border-line p-4">
+      <p className="text-[14.5px] font-semibold">Kinds of users</p>
+      <p className="mt-0.5 text-[13.5px] text-muted">If your site has different kinds of users, list them, e.g. Junior, Parent, Poster. Then add <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">data-user-type="Junior"</code> to the line (or call <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">SupportAI.identify(id, name, type)</code> after sign-in) and answers are just for that kind of user.</p>
+      <div className="mt-3 flex gap-2">
+        <input value={v} onChange={(e) => setV(e.target.value)} placeholder="e.g. Junior, Parent, Poster" className="h-10 flex-1 rounded-lg border border-line bg-surface px-3 text-[14px] outline-none focus:border-ink/40" />
+        <Button size="sm" disabled={v === (bot.user_types ?? '')} onClick={() => saveBot({ user_types: v })}>Save</Button>
+      </div>
+    </div>
   )
 }

@@ -15,7 +15,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { 
 // Haiku: the low-cost model. It only runs when the free answer search below finds nothing.
 const MODEL = 'claude-haiku-5-5'
 // The current chat bubble version (see VERSION in widget/support-ai.js). Older cached copies update themselves.
-const WIDGET_VERSION = 5
+const WIDGET_VERSION = 6
 const MAX_TEXT = 2000
 const MAX_KNOWLEDGE_CHARS = 400_000
 
@@ -29,8 +29,17 @@ class HttpError extends Error { constructor(public status: number, msg: string) 
 const fail = (status: number, msg: string): never => { throw new HttpError(status, msg) }
 const clean = (s: unknown, max = MAX_TEXT) => String(s ?? '').replace(/\u0000/g, '').trim().slice(0, max)
 
-type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; auto_answer: boolean; human_topics: string; history_mode: string; created_at: string }
-const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', history_mode: b.history_mode || 'off', has_ai_key: !!aiKey(b), created_at: b.created_at })
+type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; auto_answer: boolean; human_topics: string; history_mode: string; tone: string; placement: any; user_types: string; created_at: string }
+const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', history_mode: b.history_mode || 'off', tone: b.tone || 'simple', placement: placementOf(b), user_types: b.user_types ?? '', has_ai_key: !!aiKey(b), created_at: b.created_at })
+// Where the chat bubble sits: which side, and how far (px) from that side and from the bottom.
+const placementOf = (b: Bot) => { const p = b.placement ?? {}; return { side: p.side === 'left' ? 'left' : 'right', x: Math.max(0, Math.min(2000, Number(p.x) || 20)), y: Math.max(0, Math.min(1500, Number(p.y) || 20)) } }
+// How the assistant writes. The owner picks it; it's used for live answers and the Q&A list.
+const TONES: Record<string, string> = {
+  simple: 'Happy and simple: 1 or 2 short sentences, about 25 words or fewer. Short everyday words. No long paragraphs. For a how-to, at most 3 short steps.',
+  friendly: 'Friendly and clear: 2 to 4 short sentences. For a how-to, short numbered steps.',
+  detailed: 'Detailed: explain fully, with all the steps and useful extra detail.',
+}
+const toneOf = (b: Bot) => (TONES[b.tone] ? b.tone : 'simple')
 // One platform-wide AI key (a Supabase secret) used for every business, kept hidden from them.
 const aiKey = (b: Bot) => Deno.env.get('ANTHROPIC_API_KEY') || b.ai_key || ''
 const JUNIOR_JOBS_TOPICS = `Payments, charges and refunds
@@ -63,7 +72,7 @@ async function messagesAfter(conversationId: string, afterId = 0) {
 
 // ---------- AI ----------
 
-const HANDOFF_TEXT = 'Good question. I’m not sure about that one, so I’ve passed it to a team member. They’ll reply right here as soon as they can.'
+const HANDOFF_TEXT = 'Okay, I’ve reached out to a team member for this one. They’ll reply right here as soon as they can.'
 
 async function loadKnowledge(botId: string) {
   const { data } = await db.from('knowledge').select('title, content, kind').eq('bot_id', botId).order('created_at')
@@ -83,13 +92,15 @@ async function loadKnowledge(botId: string) {
 }
 const topicList = (bot: Bot) => (bot.human_topics ?? '').split('\n').map((t) => t.trim()).filter(Boolean)
 
-function systemPrompt(bot: Bot, sites: string[] = []) {
+function systemPrompt(bot: Bot, sites: string[] = [], visitorType = '') {
   const topics = topicList(bot)
   const name = bot.business_name || 'this business'
   return `You are ${bot.bot_name}, the support assistant in the chat bubble on ${name}'s website and app. You answer visitors' questions about ${name} using ONLY the knowledge provided below (the business's own website, documents and saved answers).
 
 How to answer:
-- Be friendly, clear and short. Use plain Australian English.
+- Tone (the owner chose this, follow it closely): ${TONES[toneOf(bot)]}
+- Use plain Australian English.
+${visitorType ? `- This visitor is signed in as a ${visitorType}. Answer only for a ${visitorType}: don't explain how it works for other kinds of users${bot.user_types ? ` (${bot.user_types})` : ''}, unless they ask.` : bot.user_types ? `- This business has these kinds of users: ${bot.user_types}. If the answer is different for each and you can't tell which one the visitor is, give the most likely one briefly or ask which they are.` : ''}
 - For "how do I..." questions, give numbered steps naming the exact buttons and pages, as written in the knowledge.
 - Never invent anything: no made-up prices, dates, policies, rules, contact details, or anything about a person's own account, payment or job. Every fact in your reply must come from the knowledge.
 - Plain text only: no markdown headings or tables. Simple numbered lists are fine.
@@ -140,7 +151,7 @@ async function businessSites(bot: Bot, pageUrl?: string | null) {
   return [...hosts].slice(0, 5)
 }
 
-async function askClaude(bot: Bot, history: { role: string; content: string }[], pageUrl?: string | null): Promise<Reply> {
+async function askClaude(bot: Bot, history: { role: string; content: string }[], pageUrl?: string | null, visitorType = ''): Promise<Reply> {
   const apiKey = aiKey(bot)
   if (!apiKey) return answerWithoutAI(bot, history)
   // Try the free answers first; the AI only runs when nothing saved fits.
@@ -174,7 +185,7 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: replySchema } },
       system: [
         { type: 'text', text: `<knowledge>${knowledge || '\n(No knowledge has been added yet.)\n'}</knowledge>`, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: systemPrompt(bot, sites) },
+        { type: 'text', text: systemPrompt(bot, sites, visitorType) },
       ],
       ...(sites.length ? { tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', allowed_domains: sites, max_uses: 4 }] } : {}),
       ...(container ? { container } : {}),
@@ -202,8 +213,36 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
 }
 
 // ---------- starter Q&A list (free: no AI) ----------
-// Pulls questions and answers out of what the business already added: FAQ-style Q&As, questions followed by
-// their answer (common on websites and in documents), and document sections, which become a question about that section.
+// Makes an answer fit the owner's chosen tone without AI: "simple" keeps the first 1 to 2 sentences (or 3 steps),
+// "friendly" keeps a few sentences, "detailed" keeps it all.
+const firstSentences = (t: string, n: number) => t.split(/(?<=[.!?])\s+/).slice(0, n).join(' ').trim()
+function shorten(answer: string, tone: string) {
+  if (tone === 'detailed') return answer
+  const maxSent = tone === 'simple' ? 2 : 4, maxChars = tone === 'simple' ? 220 : 480
+  const lines = answer.split('\n').map((l) => l.trim()).filter(Boolean)
+  const steps = lines.filter((l) => /^(\d+[.)]|-|\u2022)\s/.test(l))
+  if (steps.length >= 2) {
+    const lead = lines[0] && !/^(\d+[.)]|-|\u2022)\s/.test(lines[0]) ? [lines[0]] : []
+    // Simple: each step is cut to its first sentence, without the bits in brackets.
+    const step = (l: string) => { if (tone !== 'simple') return l; const m = l.match(/^(\d+[.)]|-|\u2022)\s+(.*)$/)!; return `${m[1]} ${firstSentences(m[2].replace(/\s*\([^)]*\)/g, ''), 1)}` }
+    return [...lead, ...steps.slice(0, tone === 'simple' ? 3 : 6).map(step)].join('\n')
+  }
+  const text = lines.join(' ')
+  const sentences = text.split(/(?<=[.!?])\s+/)
+  let out = ''
+  for (const x of sentences.slice(0, maxSent)) { if (out && (out + ' ' + x).length > maxChars) break; out += (out ? ' ' : '') + x }
+  out = out.trim() || text.slice(0, maxChars)
+  return out.length > maxChars ? out.slice(0, out.lastIndexOf(' ', maxChars)) + '\u2026' : out
+}
+// The owner's "always send to a person" topics, as a test for questions. Each topic line is split into short phrases
+// ("Payments, charges and refunds" -> payments / charges / refunds); a question matches when it has all of a phrase's words.
+const GENERIC = new Set(['sign', 'account', 'detail', 'problem', 'anyth', 'own', 'someone', 'about'])
+function personTopics(bot: Bot) {
+  const phrases = topicList(bot).flatMap((t) => t.split(/,|\(|\)|\band\b|\bor\b/i)).map((x) => words(x)).filter((w) => w.length && !(w.length === 1 && GENERIC.has(w[0])))
+  return (question: string) => { const q = new Set(words(question)); return phrases.some((p) => p.every((w) => q.has(w))) }
+}
+// Pulls questions and answers out of what the business already added: FAQ-style Q&As, and questions followed by
+// their answer (common on websites and in documents).
 function extractQA(sources: { title: string; content: string }[], keepCase = new Set<string>()) {
   const out: { question: string; answer: string; topic: string }[] = []
   const tidy = (t: string) => t.replace(/\*\*/g, '').replace(/^#+\s*/gm, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
@@ -237,15 +276,6 @@ function extractQA(sources: { title: string; content: string }[], keepCase = new
         body.push(l)
       }
       if (body.join(' ').length >= 20) out.push({ question: q, answer: short(body.join('\n')), topic })
-    }
-    // 3. Document sections (## and ### headings) become a question about that section.
-    const parts = rest.split(/\n(?=#{2,3}\s)/)
-    for (const part of parts) {
-      const m = part.match(/^(#{2,3})\s+(.+)\n([\s\S]+)$/)
-      if (!m) continue
-      const body = m[3].split(/\n#{2,3}\s/)[0]
-      if (tidy(body).length < 60) continue
-      out.push({ question: asQuestion(m[2]), answer: short(body), topic: tidy(m[2]).replace(/\s*\(.*$/, '').slice(0, 60) })
     }
   }
   return out
@@ -364,6 +394,39 @@ async function readWebsite(start: string) {
 
 // ---------- actions ----------
 
+// The visitor's last 30 minutes of messages (only this sitting of the chat goes to the AI).
+async function recentHistory(convId: string) {
+  const { data } = await db.from('messages').select('role, content').eq('conversation_id', convId).gt('created_at', new Date(Date.now() - 30 * 60000).toISOString()).order('id', { ascending: false }).limit(20)
+  return (data ?? []).reverse()
+}
+
+// Works out and saves the reply to the visitor's latest message: a saved answer if one fits, otherwise the AI.
+async function replyTo(b: Bot, conv: any, text: string) {
+  const now = new Date().toISOString()
+    // The AI always tries first. Only while a team member is actively chatting (status "human") does it stay quiet.
+      // Only this sitting of the chat (the last 30 minutes) goes to the AI, so reopening an old saved chat costs nothing extra.
+      let reply: Reply
+      try { reply = await askClaude(b, await recentHistory(conv.id), conv.page_url, conv.visitor_type ?? '') } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
+      if (reply.flag) {
+        await flagChat(conv, reply.flag, text)
+        await addMessage(conv.id, 'ai', reply.text)
+      } else if (reply.handoff && conv.status === 'waiting') {
+        await addMessage(conv.id, 'ai', 'I couldn’t find that one either, so I’ve added it to your message for the team. They’ll reply right here.')
+        await addMessage(conv.id, 'system', `Also asked: ${reply.reason ?? text.slice(0, 200)}`)
+        await db.from('conversations').update({ last_message_at: now, seen_by_owner: false }).eq('id', conv.id)
+      } else if (reply.handoff) {
+        await handOff(conv, reply.reason ?? 'needs a person', reply.text)
+      } else {
+        let answerId: string | null = reply.answerId ?? null
+        if (reply.learned) {
+          const { data: saved } = await db.from('answers').insert({ bot_id: b.id, question: reply.learned.question, answer: reply.text, conversation_id: conv.id }).select('id').single()
+          answerId = saved?.id ?? null
+        }
+        await addMessage(conv.id, 'ai', reply.text, answerId)
+        await db.from('conversations').update({ status: conv.status === 'waiting' ? 'waiting' : 'ai', ai_answers: (conv.ai_answers ?? 0) + 1, last_message_at: now }).eq('id', conv.id)
+      }
+}
+
 async function handOff(conv: any, reason: string, text = HANDOFF_TEXT) {
   const now = new Date().toISOString()
   if (text) await addMessage(conv.id, 'ai', text)
@@ -377,7 +440,7 @@ async function handle(body: any) {
   // Chat bubble (public)
   if (a === 'widget.config') {
     const b = await botByKey(body.key)
-    return { bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, business_name: b.business_name, widget_version: WIDGET_VERSION, history_mode: b.history_mode || 'off' }
+    return { bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, business_name: b.business_name, widget_version: WIDGET_VERSION, history_mode: b.history_mode || 'off', placement: placementOf(b) }
   }
   if (a === 'widget.send') {
     const b = await botByKey(body.key)
@@ -402,32 +465,30 @@ async function handle(body: any) {
       await flagChat(conv, bad, text)
       if (conv.status !== 'human') await addMessage(conv.id, 'ai', REFUSE_TEXT)
     } else if (conv.status !== 'human') {
-    // The AI always tries first. Only while a team member is actively chatting (status "human") does it stay quiet.
-      // Only this sitting of the chat (the last 30 minutes) goes to the AI, so reopening an old saved chat costs nothing extra.
-      const { data: hist } = await db.from('messages').select('role, content').eq('conversation_id', conv.id).gt('created_at', new Date(Date.now() - 30 * 60000).toISOString()).order('id', { ascending: false }).limit(20)
-      let reply: Reply
-      try { reply = await askClaude(b, (hist ?? []).reverse(), conv.page_url) } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
-      if (reply.flag) {
-        await flagChat(conv, reply.flag, text)
-        await addMessage(conv.id, 'ai', reply.text)
-      } else if (reply.handoff && conv.status === 'waiting') {
-        await addMessage(conv.id, 'ai', 'I couldn’t find that one either, so I’ve added it to your message for the team. They’ll reply right here.')
-        await addMessage(conv.id, 'system', `Also asked: ${reply.reason ?? text.slice(0, 200)}`)
-        await db.from('conversations').update({ last_message_at: now, seen_by_owner: false }).eq('id', conv.id)
-      } else if (reply.handoff) {
-        await handOff(conv, reply.reason ?? 'needs a person', reply.text)
-      } else {
-        let answerId: string | null = reply.answerId ?? null
-        if (reply.learned) {
-          const { data: saved } = await db.from('answers').insert({ bot_id: b.id, question: reply.learned.question, answer: reply.text, conversation_id: conv.id }).select('id').single()
-          answerId = saved?.id ?? null
+      const visitorType = clean(body.visitor_type, 40)
+      if (visitorType && visitorType !== conv.visitor_type) { conv.visitor_type = visitorType; await db.from('conversations').update({ visitor_type: visitorType }).eq('id', conv.id) }
+      // Two steps (newer chat bubbles): answer free right away if a saved answer fits; otherwise tell the bubble to
+      // show "One moment" and ask for the AI answer with widget.ai.
+      if (body.two_step && aiKey(b)) {
+        const hist = await recentHistory(conv.id)
+        if (!(await freeAnswer(b, text, earlierAnswers(hist)))) {
+          return { conversation_id: conv.id, status: conv.status, rating: conv.rating, needs_ai: true, messages: (await messagesAfter(conv.id, after)).filter((m) => m.role !== 'system') }
         }
-        await addMessage(conv.id, 'ai', reply.text, answerId)
-        await db.from('conversations').update({ status: conv.status === 'waiting' ? 'waiting' : 'ai', ai_answers: (conv.ai_answers ?? 0) + 1, last_message_at: now }).eq('id', conv.id)
       }
+      await replyTo(b, conv, text)
     } else {
       await db.from('conversations').update({ last_message_at: now, seen_by_owner: false }).eq('id', conv.id)
     }
+    const fresh = await conversationFor(b, conv.id)
+    return { conversation_id: conv.id, status: fresh.status, rating: fresh.rating, messages: (await messagesAfter(conv.id, after)).filter((m) => m.role !== 'system') }
+  }
+  if (a === 'widget.ai') {
+    // Second step: the AI answers the visitor's latest message (only if it hasn't been answered yet).
+    const b = await botByKey(body.key)
+    const conv = await conversationFor(b, body.conversation_id, body.visitor_id)
+    const after = Number(body.after_id ?? 0)
+    const { data: last } = await db.from('messages').select('role, content').eq('conversation_id', conv.id).neq('role', 'system').order('id', { ascending: false }).limit(1).maybeSingle()
+    if (last?.role === 'visitor' && conv.status !== 'human') await replyTo(b, conv, last.content)
     const fresh = await conversationFor(b, conv.id)
     return { conversation_id: conv.id, status: fresh.status, rating: fresh.rating, messages: (await messagesAfter(conv.id, after)).filter((m) => m.role !== 'system') }
   }
@@ -511,10 +572,13 @@ async function handle(body: any) {
     case 'owner.bot': return { bot: publicBot(b) }
     case 'owner.update': {
       const p = body.patch ?? {}
-      const patch: Record<string, string | boolean> = {}
+      const patch: Record<string, unknown> = {}
       if (p.auto_answer !== undefined) patch.auto_answer = !!p.auto_answer
       if (p.human_topics !== undefined) patch.human_topics = clean(p.human_topics, 3000)
       if (p.history_mode !== undefined) patch.history_mode = ['off', 'on', 'choose'].includes(p.history_mode) ? p.history_mode : 'off'
+      if (p.tone !== undefined) patch.tone = TONES[p.tone] ? p.tone : 'simple'
+      if (p.user_types !== undefined) patch.user_types = clean(p.user_types, 300)
+      if (p.placement !== undefined) patch.placement = placementOf({ placement: p.placement } as Bot)
       if (p.bot_name !== undefined) patch.bot_name = clean(p.bot_name, 60) || 'Support'
       if (p.greeting !== undefined) patch.greeting = clean(p.greeting, 300)
       if (p.accent !== undefined && /^#[0-9a-f]{6}$/i.test(p.accent)) patch.accent = p.accent
@@ -658,14 +722,20 @@ async function handle(body: any) {
       // Builds the starter Q&A list from the business's website and documents. Free: no AI.
       const { data: kn } = await db.from('knowledge').select('title, content').eq('bot_id', b.id).order('created_at')
       if (!(kn ?? []).some((k) => String(k.content).trim().length > 200)) fail(400, 'Add your website or a document first, so there is something to build questions from.')
+      // Rebuild: start the list again (e.g. after changing the tone). Answers the owner already ticked are kept.
+      if (body.rebuild) await db.from('answers').delete().eq('bot_id', b.id).eq('source', 'starter').neq('status', 'approved')
       const { data: have } = await db.from('answers').select('question').eq('bot_id', b.id).limit(2000)
       const existing = (have ?? []).map((x) => ({ q: x.question, a: '' }))
       const ignore = new Set(words(b.business_name ?? ''))
       const rows: Record<string, string>[] = []
+      const limit = Math.min(300, Math.max(10, Number(body.count) || 300))
+      const personOnly = personTopics(b)
       for (const it of extractQA(kn ?? [], ignore)) {
-        if (rows.length >= 300) break
-        const question = clean(it.question, 300), answer = clean(it.answer, 4000)
+        if (rows.length >= limit) break
+        const question = clean(it.question, 300), answer = clean(shorten(it.answer, toneOf(b)), 4000)
         if (!question || !answer) continue
+        // Topics that always go to a person (like refunds) aren't answered by the assistant, so they don't go in the list.
+        if (personOnly(question)) continue
         if (bestMatch(question, existing, ignore).score >= 0.75) continue
         existing.push({ q: question, a: '' })
         rows.push({ bot_id: b.id, question, answer, topic: clean(it.topic, 60), status: 'draft', source: 'starter' })
