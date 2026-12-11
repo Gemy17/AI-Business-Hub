@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Copy } from 'lucide-react'
+import { Check, ChevronDown, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { toast } from '@/components/ui/Toast'
@@ -16,39 +16,46 @@ export function InstallPage() {
   const identify = `window.TutorialAI.identify({ id: user.id, type: user.type })`
   const copy = async (text: string, what: string) => { await navigator.clipboard.writeText(text); setCopied(what); toast.success('Copied'); setTimeout(() => setCopied(''), 2000) }
   const saveUrl = async () => { try { const r = await api<{ site: Site }>('owner.update', { patch: { site_url: url.trim() } }); useTa.getState().set({ site: r.site }); toast.success('Saved') } catch (e) { toast.error((e as Error).message) } }
+  const [more, setMore] = useState(false)
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5">
-      <div className="space-y-5">
-        <section className="card p-6">
-          <h3 className="text-[17px] font-semibold tracking-tightish">Put it on your website</h3>
-          <p className="mt-1 text-[14.5px] text-muted">Paste this one line into your site, just before <code className="rounded bg-subtle px-1 py-0.5 text-[13px]">&lt;/body&gt;</code>. It’s the same for every tutorial: turning one on or off, or editing it here, updates your site by itself.</p>
-          <Code text={code} copied={copied === 'line'} onCopy={() => copy(code, 'line')} />
-          <div className="mt-5 grid grid-cols-2 gap-3 text-[13.5px]">
-            {[
-              ['Your own web app (React, Vite, plain HTML)', 'Paste it into index.html before </body>. If you also use Support AI, put the two lines next to each other.'],
-              ['WordPress', 'Use a plugin like “WPCode”: Code Snippets → Add Snippet → paste it → set it to the footer.'],
-              ['Wix / Squarespace', 'Settings → Custom code (Wix) or Code Injection (Squarespace) → paste into the footer.'],
-              ['Shopify', 'Online Store → Themes → Edit code → theme.liquid → paste before </body>.'],
-            ].map(([t, d]) => <div key={t} className="rounded-xl border border-line p-3.5"><p className="font-semibold">{t}</p><p className="mt-1 text-muted">{d}</p></div>)}
-          </div>
-        </section>
-
-        <section className="card p-6">
-          <h3 className="text-[17px] font-semibold tracking-tightish">Who sees which tutorial</h3>
-          <p className="mt-1 text-[14.5px] text-muted">It works straight away: each tutorial starts when someone lands on its start page (for example a Junior’s home page), and it remembers who has finished or skipped it on that device.</p>
-          <p className="mt-3 text-[14.5px] text-muted"><span className="font-medium text-ink">Better, if your site has logins:</span> after someone signs in, run this line in your app. Then each person only ever sees their tutorial once, on any device{types.length ? `, and the type picks the right one (${types.map((t) => `“${t}”`).join(', ')})` : ''}.</p>
-          <Code text={identify} copied={copied === 'id'} onCopy={() => copy(identify, 'id')} />
-          <p className="mt-3 text-[13.5px] text-muted">To let people watch it again, add a “Show me around” button that runs <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">window.TutorialAI.start()</code>, or link to any page with <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">?tutorial=start</code> on the end.</p>
-        </section>
-      </div>
-      <section className="card sticky top-4 p-6">
-        <h3 className="text-[17px] font-semibold tracking-tightish">Your website</h3>
-        <p className="mt-1 text-[13.5px] text-muted">Used for previews and for reading your pages.</p>
-        <Input className="mt-3" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="mywebsite.com.au" />
-        <Button full className="mt-3" disabled={url.trim() === site.site_url || !url.trim()} onClick={saveUrl}>Save</Button>
-        {site.site_url && <p className="mt-3 text-[12.5px] text-muted">Tutorials only show on {hostOf(site.site_url)} once the line is pasted in and the site is published.</p>}
-        <p className="mt-4 border-t border-line pt-4 text-[12.5px] text-muted">Tutorial AI never uses AI credits: building and showing tutorials is all done by its own built-in writer.</p>
+    <div className="mx-auto max-w-[720px] space-y-5">
+      <section className="card p-6">
+        <h3 className="text-[17px] font-semibold tracking-tightish">Put it on your website</h3>
+        <p className="mt-1 text-[14.5px] text-muted">Copy this line and paste it into your site, just before <code className="rounded bg-subtle px-1 py-0.5 text-[13px]">&lt;/body&gt;</code>. That’s it. Any changes you make here show up on your site by themselves.</p>
+        <Code text={code} copied={copied === 'line'} onCopy={() => copy(code, 'line')} />
+        <button onClick={() => setMore(!more)} className="mt-4 inline-flex items-center gap-1 text-[14px] font-medium text-accent hover:underline">
+          {more ? 'Show less' : 'Show more'}<ChevronDown className={`h-4 w-4 transition-transform ${more ? 'rotate-180' : ''}`} />
+        </button>
       </section>
+      {more && (
+        <>
+          <section className="card p-6">
+            <h3 className="text-[15.5px] font-semibold">Where to paste it</h3>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-[13.5px]">
+              {[
+                ['Your own web app', 'Paste it into index.html before </body>. If you also use Support AI, put the two lines next to each other.'],
+                ['WordPress', 'Use a plugin like “WPCode”: Code Snippets → Add Snippet → paste it → set it to the footer.'],
+                ['Wix / Squarespace', 'Settings → Custom code (Wix) or Code Injection (Squarespace) → paste into the footer.'],
+                ['Shopify', 'Online Store → Themes → Edit code → theme.liquid → paste before </body>.'],
+              ].map(([t, d]) => <div key={t} className="rounded-xl border border-line p-3.5"><p className="font-semibold">{t}</p><p className="mt-1 text-muted">{d}</p></div>)}
+            </div>
+          </section>
+          <section className="card p-6">
+            <h3 className="text-[15.5px] font-semibold">Optional: for sites with logins</h3>
+            <p className="mt-1 text-[14px] text-muted">It already works without this. If your developer runs this line after someone signs in, each person sees their tutorial only once, on any device{types.length ? ` (types: ${types.map((t) => `“${t}”`).join(', ')})` : ''}.</p>
+            <Code text={identify} copied={copied === 'id'} onCopy={() => copy(identify, 'id')} />
+            <p className="mt-3 text-[13.5px] text-muted">To let people watch it again, link to any page with <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">?tutorial=start</code> on the end.</p>
+          </section>
+          <section className="card p-6">
+            <h3 className="text-[15.5px] font-semibold">Your website</h3>
+            <div className="mt-3 flex gap-2">
+              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="mywebsite.com.au" />
+              <Button disabled={url.trim() === site.site_url || !url.trim()} onClick={saveUrl}>Save</Button>
+            </div>
+            {site.site_url && <p className="mt-2 text-[12.5px] text-muted">Tutorials show on {hostOf(site.site_url)} once the line is pasted in and published.</p>}
+          </section>
+        </>
+      )}
     </div>
   )
 }
