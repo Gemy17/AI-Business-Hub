@@ -10,7 +10,7 @@
   window.__supportAI = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one straight away. Bump this together with WIDGET_VERSION in the server.
-  var VERSION = 4
+  var VERSION = 5
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
   var script = document.currentScript || document.querySelector('script[data-bot]')
   if (!script) return
@@ -69,8 +69,8 @@
     '.dot{position:absolute;top:2px;' + (LEFT ? 'left' : 'right') + ':2px;width:14px;height:14px;border-radius:50%;background:#e11d48;border:2px solid #fff;display:none}' +
     '.panel{position:absolute;bottom:76px;' + (LEFT ? 'left' : 'right') + ':0;width:370px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 120px);background:#fff;color:#111;border-radius:18px;box-shadow:0 18px 60px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden;opacity:0;transform:translateY(12px) scale(.98);pointer-events:none;transition:opacity .2s,transform .2s}' +
     '.panel.open{opacity:1;transform:none;pointer-events:auto}' +
-    '.head{background:var(--a);color:#fff;padding:12px 14px 12px 12px;display:flex;align-items:center;gap:10px}' +
-    '.new{display:flex;align-items:center;gap:5px;background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:999px;padding:6px 10px 6px 8px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}.new:hover{background:rgba(255,255,255,.3)}' +
+    '.head{background:var(--a);color:#fff;padding:12px 10px 12px 12px;display:flex;align-items:center;gap:8px}.head.h .av{display:none}' +
+    '.new{display:flex;align-items:center;gap:4px;flex:none;background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:999px;padding:6px 10px 6px 8px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}.new:hover{background:rgba(255,255,255,.3)}' +
     '.typing .t{font-size:13px;color:#555;margin-right:6px}' +
     '.av{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.22);display:grid;place-items:center;font-weight:700}' +
     '.ht{flex:1;min-width:0}.hn{font-weight:650;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hs{font-size:12.5px;opacity:.85;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
@@ -94,7 +94,8 @@
     '.foot textarea{flex:1;resize:none;border:1px solid #e0e0de;border-radius:12px;padding:10px 12px;font-size:14px;max-height:110px;outline:none;line-height:1.35}' +
     '.foot textarea:focus{border-color:var(--a)}' +
     '.send{width:42px;border:0;border-radius:12px;background:var(--a);color:#fff;cursor:pointer;display:grid;place-items:center}.send:disabled{opacity:.4;cursor:default}' +
-    '.hbtn{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:999px;width:30px;height:30px;display:none;place-items:center;cursor:pointer;flex:none}.hbtn:hover{background:rgba(255,255,255,.3)}.hbtn.on{display:grid}' +
+    '.hbtn{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:999px;width:32px;height:32px;display:none;place-items:center;cursor:pointer;flex:none}.hbtn:hover{background:rgba(255,255,255,.3)}.hbtn.on{display:grid}' +
+    '.hsave{display:none;align-items:center;gap:5px;font-size:11.5px;font-weight:600;cursor:pointer;flex:none}.hsave.on{display:flex}.hsave .sw{width:32px;height:19px;background:rgba(255,255,255,.3)}.hsave .sw:after{width:13px;height:13px}.hsave .sw.on{background:#fff}.hsave .sw.on:after{left:16px;background:var(--a)}' +
     '.hist{position:absolute;left:0;right:0;top:62px;bottom:0;background:#fff;display:none;flex-direction:column;z-index:2}.hist.open{display:flex}' +
     '.hh{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #ececea;font-size:14px;font-weight:650;color:#111}.hh span{flex:1}.hh button{border:0;background:none;color:#555;font-size:13px;cursor:pointer}' +
     '.save{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #ececea;font-size:13px;color:#333}.save span{flex:1}' +
@@ -105,8 +106,8 @@
     '.brand{text-align:center;font-size:11px;color:#a3a3a0;padding:0 0 8px;background:#fff}' +
     '@media (max-width:480px){.panel{position:fixed;inset:0;width:auto;max-width:none;height:auto;max-height:none;border-radius:0;bottom:0}}' +
     '</style>' +
-    '<div class="panel" part="panel"><div class="head"><button class="new" title="Start a new chat"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New chat</button><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Here to help</div></div><button class="hbtn" title="Your chats" aria-label="Your chats"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button><button class="x" aria-label="Close">\u00d7</button></div>' +
-    '<div class="hist"><div class="hh"><span>Your chats</span><button class="hclose">Back to chat</button></div><div class="save"><span>Save my chats on this device</span><button class="sw" aria-label="Save my chats"></button></div><div class="tabs"><button data-t="hist" class="on">Chats</button><button data-t="arch">Archived</button></div><div class="list"></div></div>' +
+    '<div class="panel" part="panel"><div class="head"><button class="hbtn" title="Your past chats" aria-label="Your past chats"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Here to help</div></div><label class="hsave" title="Save my chats on this device"><span>Save</span><button class="sw" aria-label="Save my chats"></button></label><button class="new" title="Start a new chat"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New</button><button class="x" aria-label="Close">\u00d7</button></div>' +
+    '<div class="hist"><div class="hh"><span>Your chats</span><button class="hclose">Back to chat</button></div><div class="tabs"><button data-t="hist" class="on">Chats</button><button data-t="arch">Archived</button></div><div class="list"></div></div>' +
     '<div class="body"></div>' +
     '<button class="human">Talk to a person</button>' +
     '<div class="foot"><textarea rows="1" placeholder="Type your question\u2026"></textarea><button class="send" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>' +
@@ -211,7 +212,14 @@
     setStatus('ai')
     bubble('ai', cfg.greeting)
   }
+  function refreshCfg() {
+    call('widget.config').then(function (c) {
+      if (c.widget_version > VERSION && !panel.classList.contains('open') && upgrade(c.widget_version)) return
+      cfg = c; applyCfg(); histMode = c.history_mode || 'off'; applyHistMode()
+    }).catch(function () {})
+  }
   function open() {
+    refreshCfg()
     if (!sending && convId && expired()) newChat()
     panel.classList.add('open'); dot.style.display = 'none'
     setTimeout(function () { input.focus() }, 150)
@@ -242,17 +250,20 @@
   // ---------- chat history ----------
   var histEl = $('.hist'), listEl = $('.list'), swEl = $('.sw'), tab = 'hist'
   function applyHistMode() {
-    $('.hbtn').classList.toggle('on', histMode !== 'off')
-    $('.save').style.display = histMode === 'choose' ? 'flex' : 'none'
+    // On for everyone: history button always. Customers choose: a Save switch top right, and the history button only while it's on.
+    var showHist = saving()
+    $('.hbtn').classList.toggle('on', showHist)
+    $('.head').classList.toggle('h', showHist)
+    $('.hsave').classList.toggle('on', histMode === 'choose')
     swEl.classList.toggle('on', saving())
-    if (histMode === 'off') closeHist()
+    if (!showHist) closeHist()
+    else remember(convId)
   }
   function closeHist() { histEl.classList.remove('open') }
   function when(iso) { try { var d = new Date(iso); return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) } catch (e) { return '' } }
   function renderHist() {
     Array.prototype.forEach.call(root.querySelectorAll('.tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-t') === tab) })
     var ids = readList(tab)
-    if (!saving() && tab === 'hist' && !ids.length) { listEl.innerHTML = '<div class="empty">' + (histMode === 'choose' ? 'Turn on \u201cSave my chats\u201d to keep your chats here.' : 'No saved chats yet.') + '</div>'; return }
     if (!ids.length) { listEl.innerHTML = '<div class="empty">' + (tab === 'arch' ? 'No archived chats.' : 'No saved chats yet.') + '</div>'; return }
     listEl.innerHTML = '<div class="empty">Loading\u2026</div>'
     call('widget.history', { ids: ids }).then(function (r) {
@@ -291,12 +302,11 @@
   $('.hbtn').onclick = function () { if (histEl.classList.contains('open')) closeHist(); else { tab = 'hist'; histEl.style.top = $('.head').offsetHeight + 'px'; histEl.classList.add('open'); renderHist() } }
   $('.hclose').onclick = closeHist
   Array.prototype.forEach.call(root.querySelectorAll('.tabs button'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); renderHist() } })
-  swEl.onclick = function () {
-    var on = !saving()
-    store.set('save:' + visitor, on ? '1' : null)
-    if (on) remember(convId)
-    else { writeList('hist', []); writeList('arch', []) } // turning it off forgets saved chats on this device
-    applyHistMode(); renderHist()
+  swEl.onclick = function (e) {
+    e.preventDefault()
+    // Off hides the history button and stops saving new chats; turning it back on brings the saved ones back.
+    store.set('save:' + visitor, saving() ? null : '1')
+    applyHistMode()
   }
   setInterval(function () { if (convId && !sending && expired()) newChat() }, 60000)
   window.SupportAI = {
