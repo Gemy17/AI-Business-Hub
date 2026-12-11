@@ -17,6 +17,7 @@ import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { APP_VERSION, desktop, useUpdateStatus } from '@/lib/system'
 import { cn } from '@/lib/cn'
+import { SignInsCard } from '@/onboarding/SignInsCard'
 import type { Brand, ScanResult, ThemePref } from '@/lib/types'
 
 const TABS = [
@@ -233,6 +234,7 @@ function BusinessSettings() {
   return (
     <>
       <WebsiteSettings />
+      <SignInsCard />
       <Section title="Business profile">
         <div className="space-y-4 p-5">
           <div className="flex items-center gap-4">

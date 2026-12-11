@@ -1,0 +1,456 @@
+// Shared sign-ins for every tool. No AI here, only code.
+//
+// The business tells us its website. We find the sign-in screen and work out
+// what it asks for (email, password, a code sent by email, a PIN, or a
+// "Continue with Google" button). Then we sign in as each type of user, one at
+// a time, in a hidden browser. Each time the site asks for something we don't
+// have, we stop and ask the owner. Codes are used once and never saved.
+// Emails, passwords and PINs are encrypted with the computer's own key
+// (Electron safeStorage) and never sent back to the app's screens.
+//
+// Each type of user gets its own browser session ('persist:tai-type-<name>'),
+// the same one Tutorial AI's page reader, preview and picker use.
+const { app, BrowserWindow, safeStorage, session } = require('electron')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+function chromeUA() {
+  const v = process.versions.chrome || '130.0.0.0'
+  const os = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : 'X11; Linux x86_64'
+  return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${v} Safari/537.36`
+}
+// Same naming as electron/tutorial.cjs, so both share one signed-in session per user type.
+const partition = (key) => 'persist:tai-' + String(key || 'public').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)
+function ses(key) {
+  const s = session.fromPartition(partition(key))
+  s.setUserAgent(chromeUA())
+  s.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'))
+  return s
+}
+function normUrl(u) {
+  let url = String(u || '').trim()
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url
+  const x = new URL(url)
+  if (!['http:', 'https:'].includes(x.protocol)) throw new Error('Use a normal website address')
+  return x.href
+}
+const cleanKey = (k) => String(k || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 60)
+
+// ---------- encrypted secrets ----------
+const FILE = () => path.join(app.getPath('userData'), 'shared-sign-ins.json')
+function readAll() { try { return JSON.parse(fs.readFileSync(FILE(), 'utf8')) } catch { return {} } }
+function writeAll(all) { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(all), { mode: 0o600 }) }
+const canEncrypt = () => { try { return safeStorage.isEncryptionAvailable() } catch { return false } }
+// If this computer can't encrypt, values are only kept in memory until the app closes. Never in plain text on disk.
+const mem = new Map()
+function getSecret(key) {
+  const raw = readAll()[cleanKey(key)]
+  let disk = {}
+  if (raw && canEncrypt()) { try { disk = JSON.parse(safeStorage.decryptString(Buffer.from(raw, 'base64'))) } catch {} }
+  return { ...disk, ...(mem.get(cleanKey(key)) || {}) }
+}
+function setSecret(key, patch) {
+  if (!canEncrypt()) {
+    const next = { ...(mem.get(cleanKey(key)) || {}), ...patch }
+    for (const k of Object.keys(next)) if (!next[k]) delete next[k]
+    mem.set(cleanKey(key), next)
+    return false
+  }
+  mem.delete(cleanKey(key))
+  const all = readAll()
+  const next = { ...getSecret(key), ...patch }
+  for (const k of Object.keys(next)) if (next[k] == null || next[k] === '') delete next[k]
+  all[cleanKey(key)] = safeStorage.encryptString(JSON.stringify(next)).toString('base64')
+  writeAll(all)
+  return true
+}
+const mask = (email) => { const [u, d] = String(email || '').split('@'); if (!d) return ''; return (u.length <= 2 ? u[0] + '•' : u.slice(0, 2) + '•••') + '@' + d }
+/** What the app may see: a hint of the email, and whether a password or PIN is saved. Never the values. */
+function hints() {
+  const out = {}
+  for (const key of new Set([...Object.keys(readAll()), ...mem.keys()])) { const s = getSecret(key); out[key] = { email: mask(s.email), password: !!s.password, pin: !!s.pin } }
+  return out
+}
+async function forget(key) {
+  if (key) {
+    const all = readAll(); delete all[cleanKey(key)]; writeAll(all); mem.delete(cleanKey(key))
+    await ses(key).clearStorageData().catch(() => {})
+    closeRun(key)
+  } else {
+    for (const k of Object.keys(readAll())) { await ses(k).clearStorageData().catch(() => {}); closeRun(k) }
+    writeAll({}); mem.clear()
+  }
+  return true
+}
+
+// ---------- reading a sign-in screen ----------
+// Runs inside the page. Says what the screen is asking for.
+const LOOK = `(() => {
+  const vis = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0.05 }
+  const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
+  const lab = (el) => { let t = [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.getAttribute('autocomplete')].join(' '); if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t += ' ' + l.innerText } const pl = el.closest('label'); if (pl) t += ' ' + pl.innerText; return t.toLowerCase() }
+  const inputs = [...document.querySelectorAll('input, textarea')].filter((e) => vis(e) && !e.disabled && !e.readOnly && !/^(hidden|submit|button|checkbox|radio|file|image|reset|search|range|color)$/i.test(e.type))
+  const text = clean(document.body ? document.body.innerText : '').slice(0, 4000)
+  const low = text.toLowerCase()
+  const isPass = (e) => e.type === 'password'
+  const isOtp = (e) => /one-time-code/.test(e.autocomplete) || /\\b(otp|code|token|verif|totp|passcode|2fa|mfa)\\b|idvpin|totppin/.test(lab(e))
+  const isPin = (e) => /\\bpin\\b/.test(lab(e)) && !/idvpin|totppin/.test(lab(e))
+  const isEmail = (e) => e.type === 'email' || /e-?mail|user ?name|username|login|identifier|\\buser\\b|account/.test(lab(e))
+  const singles = inputs.filter((e) => +e.maxLength === 1 || (e.getBoundingClientRect().width < 64 && /numeric|tel|text|number/.test(e.inputMode || e.type)))
+  let kind = '', boxes = 1
+  const pass = inputs.filter(isPass)
+  if (singles.length >= 4 && singles.length <= 8) { kind = /\\bpin\\b/.test(low) && !/code/.test(low) ? 'pin' : 'code'; boxes = singles.length }
+  else if (inputs.some(isOtp)) kind = 'code'
+  else if (pass.some(isPin) || inputs.some(isPin)) kind = 'pin'
+  else if (pass.length) kind = 'password'
+  else if (inputs.some(isEmail)) kind = 'email'
+  else if (inputs.length === 1 && /(enter|type).{0,30}\\bcode\\b|code (has been|was|we) sent|sent (you )?a code|verification code/.test(low)) kind = 'code'
+  else if (inputs.length === 1 && /(enter|type).{0,20}\\bpin\\b/.test(low)) kind = 'pin'
+  const BTN = 'button, [role=button], a, input[type=submit], input[type=button]'
+  const provs = []
+  for (const b of document.querySelectorAll(BTN)) { if (!vis(b)) continue; const t = clean(b.innerText || b.value || b.getAttribute('aria-label')); const m = /(?:continue|sign ?in|log ?in|sign ?up)? ?with (google|apple|microsoft|facebook)/i.exec(t); if (m && !provs.includes(m[1].toLowerCase())) provs.push(m[1].toLowerCase()) }
+  const loginLink = [...document.querySelectorAll(BTN)].filter(vis).find((b) => /^(log ?in|sign ?in|login|signin|my account|member login|account)$/i.test(clean(b.innerText || b.value || b.getAttribute('aria-label'))))
+  const logout = [...document.querySelectorAll(BTN)].some((b) => /^(log ?out|sign ?out|logout|signout)$/i.test(clean(b.innerText || b.getAttribute('aria-label'))))
+  const alert = [...document.querySelectorAll('[role=alert], [aria-live=assertive], .error, .alert-danger, [class*=error i], [class*=invalid i]')].filter(vis).map((e) => clean(e.innerText)).find((t) => t.length > 3 && t.length < 200) || ''
+  const blocked = /this browser or app may not be secure|couldn.t sign you in|unusual activity|are you a robot|verify you are human|captcha/i.test(low) || !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"]')
+  const chooser = /choose an account|use another account/i.test(low)
+  const emailBox = inputs.some((e) => !isPass(e) && !isOtp(e) && isEmail(e) && !e.value)
+  return { url: location.href, host: location.hostname, kind, boxes, emailBox, providers: provs, hasLoginLink: !!loginLink, logout, alert, blocked, chooser, inputs: inputs.length, title: document.title }
+})()`
+
+// Fills the box the screen asks for, then presses its button (or Enter).
+const FILL = (kind, value, email) => `(async () => {
+  const vis = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden' }
+  const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
+  const lab = (el) => { let t = [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.getAttribute('autocomplete')].join(' '); if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t += ' ' + l.innerText } return t.toLowerCase() }
+  const set = (el, v) => { el.focus(); const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value'); d && d.set ? d.set.call(el, v) : (el.value = v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })) }
+  const kind = ${JSON.stringify(kind)}, value = ${JSON.stringify(String(value || ''))}
+  const inputs = [...document.querySelectorAll('input, textarea')].filter((e) => vis(e) && !e.disabled && !e.readOnly && !/^(hidden|submit|button|checkbox|radio|file|image|reset|search|range|color)$/i.test(e.type))
+  const singles = inputs.filter((e) => +e.maxLength === 1 || (e.getBoundingClientRect().width < 64 && /numeric|tel|text|number/.test(e.inputMode || e.type)))
+  let target
+  if ((kind === 'code' || kind === 'pin') && singles.length >= 4 && singles.length <= 8) {
+    const chars = value.replace(/\\s+/g, '').split('')
+    singles.forEach((e, i) => set(e, chars[i] || ''))
+    target = singles[singles.length - 1]
+  } else {
+    const pick = {
+      email: (e) => e.type === 'email' || /e-?mail|user ?name|username|login|identifier|\\buser\\b|account/.test(lab(e)),
+      password: (e) => e.type === 'password',
+      pin: (e) => /\\bpin\\b/.test(lab(e)) || e.type === 'password',
+      code: (e) => /one-time-code/.test(e.autocomplete) || /otp|code|token|verif|totp|passcode|pin/.test(lab(e)),
+    }[kind]
+    target = inputs.find(pick) || (inputs.length === 1 ? inputs[0] : null)
+    if (!target) return { ok: false }
+    // Email and password on one screen: fill the email too.
+    const mail = ${JSON.stringify(String(email || ''))}
+    if (kind !== 'email' && mail) { const eb = inputs.find((e) => e !== target && e.type !== 'password' && (e.type === 'email' || /e-?mail|user ?name|username|login|identifier/.test(lab(e))) && !e.value); if (eb) set(eb, mail) }
+    set(target, value)
+  }
+  await new Promise((r) => setTimeout(r, 350))
+  const form = target.closest('form')
+  const BTN = 'button, [role=button], input[type=submit]'
+  const words = /^(next|continue|log ?in|sign ?in|submit|verify|confirm|done|go|send( me)? (a )?(code|link)|get (a )?code|enter|unlock)$/i
+  const scope = [...(form || document).querySelectorAll(BTN)].filter((b) => vis(b) && !b.disabled)
+  const notProvider = (b) => !/with (google|apple|microsoft|facebook)/i.test(b.innerText || '')
+  const btn = scope.find((b) => b.type === 'submit' && notProvider(b)) || scope.find((b) => words.test(clean(b.innerText || b.value)) && notProvider(b)) || [...document.querySelectorAll(BTN)].filter((b) => vis(b) && !b.disabled).find((b) => words.test(clean(b.innerText || b.value)))
+  if (btn) btn.click()
+  else if (form && form.requestSubmit) form.requestSubmit()
+  else return { ok: true, enter: true }
+  return { ok: true }
+})()`
+
+// Clicks "Log in" on a home page, or a "Continue with Google" button.
+const CLICK = (what) => `(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden' }
+  const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
+  const re = ${what === 'login' ? '/^(log ?in|sign ?in|login|signin|my account|member login|account)$/i' : `new RegExp('with ' + ${JSON.stringify(what)}, 'i')`}
+  const b = [...document.querySelectorAll('button, [role=button], a, input[type=submit], input[type=button]')].filter(vis).find((e) => re.test(clean(e.innerText || e.value || e.getAttribute('aria-label'))))
+  if (!b) return false
+  b.click(); return true
+})()`
+
+// A bar at the top of a window the owner finishes by hand.
+const BAR = (text) => `(() => {
+  if (document.getElementById('__abh_bar')) return
+  const b = document.createElement('div'); b.id = '__abh_bar'
+  b.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483646;display:flex;gap:12px;align-items:center;background:#111;color:#fff;font:600 14px system-ui,sans-serif;padding:8px 8px 8px 16px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.35)'
+  b.appendChild(document.createTextNode(${JSON.stringify(text)}))
+  const k = document.createElement('button'); k.textContent = 'Done, I’m signed in'
+  k.style.cssText = 'font:600 14px system-ui,sans-serif;border:0;border-radius:999px;padding:8px 16px;background:#FF6B1A;color:#fff;cursor:pointer'
+  k.onclick = () => console.log('__ABH_DONE__')
+  b.appendChild(k)
+  document.documentElement.appendChild(b)
+})()`
+
+function waitLoad(wc, ms = 15000) {
+  return new Promise((resolve) => {
+    if (!wc.isLoading()) return resolve()
+    const t = setTimeout(resolve, ms)
+    wc.once('did-stop-loading', () => { clearTimeout(t); resolve() })
+  })
+}
+async function settle(wc, ms = 2200) {
+  await sleep(400)
+  await waitLoad(wc)
+  await sleep(ms)
+}
+// Runs code in the page, but never waits forever (a page that never finishes loading would).
+function run(wc, code, ms = 8000) {
+  return Promise.race([wc.executeJavaScript(code), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))])
+}
+async function look(wc) {
+  try { return await run(wc, LOOK) } catch { return null }
+}
+const LOGIN_PATH = /(log-?in|sign-?in|auth|welcome|account\/?$|register|sign-?up|session|sso|oauth)/i
+
+// ---------- finding how the site signs people in ----------
+async function findLogin(win, url) {
+  const wc = win.webContents
+  await win.loadURL(normUrl(url)).catch(() => {})
+  await settle(wc)
+  for (let hop = 0; hop < 3; hop++) {
+    const s = await look(wc)
+    if (!s) break
+    if (s.kind || s.providers.length) return { screen: s, loginUrl: wc.getURL() }
+    if (!s.hasLoginLink) break
+    await run(wc, CLICK('login')).catch(() => false)
+    await settle(wc)
+  }
+  // Common addresses, if no button led there.
+  const origin = new URL(normUrl(url)).origin
+  for (const p of ['/login', '/signin', '/sign-in', '/auth/login', '/account/login', '/log-in']) {
+    await win.loadURL(origin + p).catch(() => {})
+    await settle(wc, 1500)
+    const s = await look(wc)
+    if (s && (s.kind || s.providers.length)) return { screen: s, loginUrl: wc.getURL() }
+  }
+  return { screen: null, loginUrl: '' }
+}
+
+/** Opens the site in a fresh hidden window and works out what its sign-in asks for. */
+async function probe(url) {
+  const key = 'probe'
+  await ses(key).clearStorageData().catch(() => {})
+  const win = new BrowserWindow({ show: false, width: 1200, height: 860, webPreferences: { session: ses(key), sandbox: true, contextIsolation: true } })
+  win.webContents.setAudioMuted(true)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  try {
+    const { screen, loginUrl } = await findLogin(win, url)
+    if (!screen) return { found: false, loginUrl: '', first: '', steps: [], providers: [], password: false }
+    return {
+      found: true,
+      loginUrl,
+      // What the first screen asks for. Later screens (password, code, PIN) are found while signing in.
+      first: screen.kind || '',
+      steps: screen.kind ? ((screen.kind === 'password' || screen.kind === 'pin') && screen.emailBox ? ['email', screen.kind] : [screen.kind]) : [],
+      password: screen.kind === 'password' || false,
+      providers: screen.providers,
+    }
+  } finally {
+    if (!win.isDestroyed()) win.destroy()
+    ses(key).clearStorageData().catch(() => {})
+  }
+}
+
+// ---------- signing in, one type of user at a time ----------
+// key -> { win (the main window), cur (the window in front: may be a Google pop-up), origin, loginUrl, tries, codeAsked, provider }
+const runs = new Map()
+function closeRun(key) {
+  const r = runs.get(cleanKey(key))
+  if (!r) return
+  runs.delete(cleanKey(key))
+  for (const w of BrowserWindow.getAllWindows()) if (w.__abhKey === cleanKey(key) && !w.isDestroyed()) w.destroy()
+}
+function makeWin(key, show) {
+  const win = new BrowserWindow({ show, width: 1100, height: 820, autoHideMenuBar: true, title: 'Signing in', webPreferences: { session: ses(key), sandbox: true, contextIsolation: true } })
+  win.__abhKey = cleanKey(key)
+  win.webContents.setAudioMuted(true)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { show: false, autoHideMenuBar: true, webPreferences: { session: ses(key), sandbox: true, contextIsolation: true } } }))
+  win.webContents.on('did-create-window', (child) => {
+    child.__abhKey = cleanKey(key)
+    const r = runs.get(cleanKey(key)); if (r) r.cur = child
+    child.on('closed', () => { const rr = runs.get(cleanKey(key)); if (rr && rr.cur === child) rr.cur = win })
+  })
+  return win
+}
+
+/** Is this user signed in? We're back on the site, no sign-in boxes, and not on a sign-in page. */
+function looksSignedIn(s, origin, loginUrl) {
+  if (!s) return false
+  let onSite = false
+  try { onSite = new URL(s.url).origin === origin } catch {}
+  if (!onSite) return false
+  if (s.logout && !s.kind) return true
+  if (s.kind || s.providers.length || s.hasLoginLink) return false
+  const p = new URL(s.url).pathname
+  return !LOGIN_PATH.test(p) && s.url.split('#')[0] !== String(loginUrl).split('#')[0]
+}
+
+const ASK = {
+  email: 'What email does this account sign in with?',
+  password: 'The site is asking for this account’s password.',
+  code: 'The site sent a code to this account’s email. Check the inbox and type the code here.',
+  pin: 'The site is asking for this account’s PIN.',
+}
+
+/**
+ * Moves the sign-in on as far as it can. Returns one of:
+ *  { state: 'done', url }                        signed in
+ *  { state: 'need', need, message, error? }      waiting on the owner for an email, password, code or PIN
+ *  { state: 'manual', message }                  this screen needs a person (e.g. a robot check)
+ */
+async function advance(key) {
+  const r = runs.get(cleanKey(key))
+  if (!r) throw new Error('Start signing in again')
+  const secret = getSecret(key)
+  for (let i = 0; i < 14; i++) {
+    const w = r.cur && !r.cur.isDestroyed() ? r.cur : r.win
+    if (w.isDestroyed()) throw new Error('The sign-in window closed. Try again.')
+    const wc = w.webContents
+    await settle(wc, 1200)
+    let s = await look(wc)
+    // The main window may have moved on while a pop-up closed itself.
+    if (w !== r.win && (!s || r.cur.isDestroyed())) { r.cur = r.win; continue }
+    if (looksSignedIn(s, r.origin, r.loginUrl)) {
+      closeRun(key)
+      return { state: 'done', url: s.url }
+    }
+    if (!s) { await sleep(1200); continue }
+    if (s.blocked) return showManual(r, 'This sign-in wants a person to finish it (for example a robot check). Please finish it in the window that just opened.')
+    if (s.chooser && !s.kind) {
+      // Google's "Choose an account": pick ours, or "Use another account".
+      const email = secret.email || ''
+      const ok = await run(wc, `(() => { const want = ${JSON.stringify(email.toLowerCase())}; const els = [...document.querySelectorAll('[data-identifier], [data-email], li, div[role=link]')]; const m = els.find((e) => want && String(e.getAttribute('data-identifier') || e.getAttribute('data-email') || e.innerText || '').toLowerCase().includes(want)) || els.find((e) => /use another account/i.test(e.innerText)); if (!m) return false; m.click(); return true })()`).catch(() => false)
+      if (!ok) return showManual(r, 'Please choose the account in the window that just opened.')
+      continue
+    }
+    const kind = s.kind
+    if (!kind) {
+      // Only a "Continue with Google" style button here.
+      if (s.providers.length && r.tries.provider < 2) {
+        r.tries.provider++
+        const prov = r.provider && s.providers.includes(r.provider) ? r.provider : s.providers[0]
+        await run(wc, CLICK(prov)).catch(() => false)
+        await sleep(1500)
+        continue
+      }
+      if (s.hasLoginLink && r.tries.link < 2) { r.tries.link++; await run(wc, CLICK('login')).catch(() => false); continue }
+      r.tries.blank = (r.tries.blank || 0) + 1
+      if (r.tries.blank > 3) return showManual(r, 'I couldn’t tell what this screen wants. Please finish signing in in the window that just opened.')
+      await sleep(1500)
+      continue
+    }
+    // A box we can fill.
+    let value = ''
+    if (kind === 'email') value = secret.email
+    if (kind === 'password') value = secret.password
+    if (kind === 'pin') value = secret.pin
+    if (kind === 'code') value = r.code || ''
+    if ((kind === 'password' || kind === 'pin') && s.emailBox && !secret.email) return { state: 'need', need: 'email', message: ASK.email }
+    const sig = kind + '|' + s.url.split('?')[0]
+    const tried = r.tries[sig] || 0
+    if (!value || tried >= 1) {
+      // Wrong last time (same screen again), or we don't have it yet: ask the owner.
+      const wrong = tried >= 1 && !!value
+      if (wrong && kind !== 'email' && kind !== 'code') setSecret(key, { [kind]: '' })
+      if (kind === 'code') r.code = ''
+      r.tries[sig] = 0
+      return { state: 'need', need: kind, boxes: s.boxes, message: ASK[kind], error: wrong ? (s.alert || `That ${kind === 'code' ? 'code' : kind} didn’t work. Please check it and try again.`) : (s.alert && i > 0 ? s.alert : undefined) }
+    }
+    r.tries[sig] = tried + 1
+    if (kind === 'code') r.code = ''
+    const res = await run(wc, FILL(kind, value, secret.email)).catch(() => ({ ok: false }))
+    if (!res || !res.ok) return showManual(r, 'I couldn’t type into this screen. Please finish signing in in the window that just opened.')
+    if (res.enter) { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); wc.sendInputEvent({ type: 'char', keyCode: '\r' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }) }
+    await sleep(1800)
+  }
+  return showManual(r, 'This is taking longer than usual. Please finish signing in in the window that just opened.')
+}
+
+function showManual(r, message) {
+  const w = r.cur && !r.cur.isDestroyed() ? r.cur : r.win
+  r.manual = true
+  return { state: 'manual', message, visible: !w.isDestroyed() }
+}
+
+/** Starts signing in as one type of user. */
+async function start({ key, url, loginUrl, provider, checkUrl }) {
+  key = cleanKey(key)
+  closeRun(key)
+  const win = makeWin(key, false)
+  const origin = new URL(normUrl(url)).origin
+  const r = { win, cur: win, origin, loginUrl: loginUrl || '', tries: { provider: 0, link: 0 }, provider: provider || '' }
+  runs.set(key, r)
+  // Already signed in from last time? Look at this user's own start page (e.g. /junior/home) first.
+  if (checkUrl) {
+    await win.loadURL(normUrl(checkUrl)).catch(() => {})
+    await settle(win.webContents)
+    const s = await look(win.webContents)
+    if (looksSignedIn(s, origin, loginUrl)) { closeRun(key); return { state: 'done', url: s.url, already: true } }
+  }
+  if (loginUrl) {
+    await win.loadURL(normUrl(loginUrl)).catch(() => {})
+    await settle(win.webContents)
+    const s = await look(win.webContents)
+    // Sites often send signed-in people straight past the sign-in page.
+    if (looksSignedIn(s, origin, loginUrl)) { closeRun(key); return { state: 'done', url: s.url, already: true } }
+  } else {
+    const f = await findLogin(win, url)
+    r.loginUrl = f.loginUrl
+  }
+  return advance(key)
+}
+
+/** The owner gave us what the site asked for. Emails, passwords and PINs are saved encrypted; codes are used once. */
+async function answer({ key, kind, value }) {
+  key = cleanKey(key)
+  const r = runs.get(key)
+  if (!r) throw new Error('Start signing in again')
+  const v = String(value || '').trim()
+  if (!v) throw new Error('Type it in first')
+  if (kind === 'code') r.code = v.replace(/\s+/g, '')
+  else setSecret(key, { [kind]: kind === 'email' ? v.toLowerCase() : v })
+  return advance(key)
+}
+
+/** Shows the sign-in window so the owner can finish by hand. Resolves when they press Done or close it. */
+function manual({ key }) {
+  key = cleanKey(key)
+  const r = runs.get(key)
+  if (!r) throw new Error('Start signing in again')
+  return new Promise((resolve) => {
+    const w = r.cur && !r.cur.isDestroyed() ? r.cur : r.win
+    let finished = false
+    const finish = async () => {
+      if (finished) return
+      finished = true
+      // Check the main window: that's where the site lands after signing in.
+      const main = r.win
+      let s = null
+      if (!main.isDestroyed()) { await settle(main.webContents, 800); s = await look(main.webContents) }
+      const ok = looksSignedIn(s, r.origin, r.loginUrl) || (s && s.url && new URL(s.url).origin === r.origin && !s.kind && !s.providers.length)
+      closeRun(key)
+      resolve(ok ? { state: 'done', url: s.url } : { state: 'manual', message: 'It doesn’t look signed in yet. Try again.', failed: true })
+    }
+    const deco = () => { if (!w.isDestroyed()) w.webContents.executeJavaScript(BAR('Finish signing in, then click')).catch(() => {}) }
+    w.webContents.on('console-message', (...a) => { const m = typeof a[0] === 'object' && a[0] && 'message' in a[0] ? a[0].message : a[2]; if (m === '__ABH_DONE__') finish() })
+    w.webContents.on('did-finish-load', () => setTimeout(deco, 700))
+    w.webContents.on('did-navigate-in-page', () => setTimeout(deco, 500))
+    // When the site lands back home signed in, finish by itself.
+    const poll = setInterval(async () => {
+      if (finished || r.win.isDestroyed()) return clearInterval(poll)
+      const s = await look(r.win.webContents)
+      if (looksSignedIn(s, r.origin, r.loginUrl)) { clearInterval(poll); finish() }
+    }, 2500)
+    w.on('closed', () => { clearInterval(poll); if (w === r.win) { finished = true; runs.delete(key); resolve({ state: 'manual', message: 'The window was closed before signing in.', failed: true }) } else setTimeout(finish, 1500) })
+    w.setTitle('Finish signing in')
+    w.show(); w.focus()
+    deco()
+  })
+}
+
+function cancel(key) { closeRun(key); return true }
+
+module.exports = { probe, start, answer, manual, cancel, hints, forget, canEncrypt, partition }
