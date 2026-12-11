@@ -321,15 +321,30 @@ function plan(draft: Draft) {
   if (draft.perType) return draft.types.map((t) => ({ key: t.name, type: t }))
   return [{ key: EVERYONE, type: { ...draft.types[0], name: EVERYONE, pages: draft.types.flatMap((t) => t.pages) } }]
 }
-function candidates(draft: Draft, type: UserType, key: string) {
-  const out = new Map<string, { path: string; title: string; read: boolean }>()
-  const add = (path: string, title: string, read: boolean) => { const k = path.replace(/\/$/, '') || '/'; const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { path: k, title: title || old?.title || k, read: read || !!old?.read }) }
-  for (const p of draft.suggested[key] ?? (key === EVERYONE ? Object.values(draft.suggested).flat() : [])) add(p.path, p.title, false)
-  for (const p of type.pages) add(p.path, p.title, true)
-  if (!type.signedIn) for (const p of draft.publicPages) add(p.path, p.title, true)
+const normPath = (p: string) => p.replace(/[?#].*$/, '').replace(/\/$/, '') || '/'
+/** Is this page just the public website (same address and same content as when signed out)? */
+function isPublic(draft: Draft, page: { path: string; title?: string; text?: string }) {
+  const pub = draft.publicPages.find((p) => normPath(p.path) === normPath(page.path))
+  if (!pub) return false
+  if (page.text === undefined) return true
+  return pub.title === page.title && pub.text.slice(0, 300) === page.text.slice(0, 300)
+}
+type Cand = { path: string; title: string; read: boolean; public: boolean }
+function candidates(draft: Draft, type: UserType, key: string): Cand[] {
+  const out = new Map<string, Cand>()
+  const add = (path: string, title: string, read: boolean, pub: boolean) => { const k = normPath(path); const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { path: k, title: title || old?.title || k, read: read || !!old?.read, public: old ? old.public && pub : pub }) }
+  const signedIn = type.signedIn || type.pages.some((p) => !isPublic(draft, p))
+  // Pages read while signed in as this type come first: that's the real app.
+  for (const p of type.pages) add(p.path, p.title, true, isPublic(draft, p))
+  for (const p of draft.suggested[key] ?? (key === EVERYONE ? Object.values(draft.suggested).flat() : [])) {
+    const pub = isPublic(draft, { path: p.path })
+    // Once signed in, only suggest pages we didn't see as public website pages.
+    if (!signedIn || !pub) add(p.path, p.title, false, pub)
+  }
+  for (const p of draft.publicPages) add(p.path, p.title, true, true)
   return [...out.values()]
 }
-
+const inApp = (list: Cand[]) => list.filter((c) => !c.public)
 /** 5. Which pages, and when it starts. */
 function PagesStep({ draft, set }: StepProps) {
   const tuts = plan(draft)
@@ -338,8 +353,10 @@ function PagesStep({ draft, set }: StepProps) {
     if (Object.keys(draft.chosen).length) return
     const chosen: Draft['chosen'] = {}
     for (const { key, type } of tuts) {
-      const sug = (draft.suggested[key] ?? (key === EVERYONE ? Object.values(draft.suggested).flat() : [])).map((p) => p.path.replace(/\/$/, '') || '/')
-      chosen[key] = sug.length ? [...new Set(sug)].slice(0, 8) : candidates(draft, type, key).slice(0, 5).map((p) => p.path)
+      const list = candidates(draft, type, key)
+      const app = inApp(list)
+      // Tick the signed-in app pages (read ones first); only fall back to public pages when that's all there is.
+      chosen[key] = (app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read)] : list).slice(0, 8).map((p) => p.path)
     }
     set({ chosen })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -348,11 +365,15 @@ function PagesStep({ draft, set }: StepProps) {
     set({ chosen: { ...draft.chosen, [key]: cur.includes(path) ? cur.filter((p) => p !== path) : [...cur, path] } })
   }
   const ready = tuts.every(({ key }) => (draft.chosen[key] ?? []).length > 0)
+  const [showPublic, setShowPublic] = useState(false)
+  const anyPublicHidden = tuts.some(({ key, type }) => { const all = candidates(draft, type, key); return inApp(all).length > 0 && all.length > inApp(all).length })
   return (
-    <Q title="Which pages should the tutorial show?" sub={draft.shared ? `I already know your users (${draft.types.map((t) => t.name).join(', ')}) and I’m signed in as each, so I’ve ticked the pages they need most. Untick any you don’t want.` : 'I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.'}>
+    <Q title="Which pages should the tutorial show?" sub={draft.shared ? `I already know your users (${draft.types.map((t) => t.name).join(', ')}). I’ve ticked the pages inside your app that they need most. Untick any you don’t want.` : 'I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.'}>
       <div className="space-y-6">
         {tuts.map(({ key, type }) => {
-          const list = candidates(draft, type, key)
+          const all = candidates(draft, type, key)
+          const app = inApp(all)
+          const list = showPublic || !app.length ? all : app
           return (
             <div key={key}>
               {tuts.length > 1 && <p className="mb-2 text-[15px] font-semibold">{key}</p>}
@@ -363,16 +384,18 @@ function PagesStep({ draft, set }: StepProps) {
                     return (
                       <button key={p.path} onClick={() => toggle(key, p.path)} className={cn('flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors', on ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')}>
                         <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-md border', on ? 'border-accent bg-accent text-accent-ink' : 'border-line')}>{on && <Check className="h-3 w-3" strokeWidth={3} />}</span>
-                        <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{p.title}</span><span className="block truncate text-[12px] text-muted">{p.path}{p.read ? '' : ' · from what I know'}</span></span>
+                        <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{p.title}</span><span className="block truncate text-[12px] text-muted">{p.path}{p.public ? ' · public website' : p.read ? '' : ' · from what I know'}</span></span>
                       </button>
                     )
                   })}
                 </div>
-              ) : <p className="text-[13.5px] text-muted">I couldn’t find pages for {key}. Go back and sign in as {key}, or add your site’s files.</p>}
+              ) : null}
+              {!app.length && <p className="mt-2 rounded-xl bg-subtle px-3.5 py-2.5 text-[13.5px] text-muted">I couldn’t see inside the app as {key === EVERYONE ? 'a signed-in user' : key} yet, so these are your public pages. Sign in as {key === EVERYONE ? 'them' : key} again in your website sign-ins, then build this again.</p>}
             </div>
           )
         })}
       </div>
+      {anyPublicHidden && <button onClick={() => setShowPublic(!showPublic)} className="mt-4 text-[13.5px] font-medium text-accent hover:underline">{showPublic ? 'Hide public website pages' : 'Also show public website pages'}</button>}
       <div className="mt-8">
         <p className="label mb-2">When should it start?</p>
         <div className="space-y-2.5">
