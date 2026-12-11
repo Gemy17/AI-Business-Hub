@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, Check, CircleHelp, Globe, KeyRound, ListChecks, Loader2, Lock, Mail, Plus, ShieldCheck, Sparkles, Users, X } from 'lucide-react'
+import { ArrowRight, Check, CircleHelp, Globe, KeyRound, ListChecks, Loader2, Lock, Mail, MessageCircle, Plus, ShieldCheck, Sparkles, TriangleAlert, Users, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Badge, OptionCard } from '@/components/ui/Controls'
+import { Badge, OptionCard, Segmented } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
 import { ToolIcon } from '@/components/ToolIcon'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
-import { desktop, type ScannedPage } from '@/lib/system'
+import { desktop } from '@/lib/system'
 import { accessBridge, keyFor, useAccess, type AccessResult, type AccessType, type SignInStep } from '@/lib/access'
 import type { ToolDef } from '@/tools/types'
 import { findTypes } from '@/tools/tutorial/autowrite'
 import { EnsureBot } from '@/tools/support/Setup'
-import { api as supportApi } from '@/tools/support/api'
-import { knownText, shareWithSupport } from './shareWithTools'
+import { api as supportApi, isJuniorJobs } from '@/tools/support/api'
+import { knownText } from './shareWithTools'
+import { readType, tellTools } from './readPages'
 
 /*
  * The first time a business starts a tool, this short setup runs once:
@@ -25,7 +26,7 @@ import { knownText, shareWithSupport } from './shareWithTools'
  * No AI credits are used anywhere here.
  */
 
-type Stage = 'welcome' | 'site' | 'reading' | 'types' | 'permission' | 'signin' | 'signed' | 'qa' | 'finish'
+type Stage = 'welcome' | 'site' | 'reading' | 'types' | 'permission' | 'signin' | 'signed' | 'tone' | 'qa' | 'finish'
 const tutorialBridge = desktop?.tutorial
 const hostOf = (u: string) => { try { return new URL(/^https?:/i.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, '') } catch { return u } }
 const urlFor = (site: string, p: string) => { try { return new URL(p || '/', /^https?:/i.test(site) ? site : 'https://' + site).href } catch { return site } }
@@ -37,11 +38,11 @@ export function FirstRun({ tool }: { tool: ToolDef }) {
   const businessId = useStore((s) => s.business?.id)
   const sharedDone = a.businessId === businessId && a.status !== 'new'
   const wantsQa = tool.id === 'support' && !a.toolSteps.support
-  const [stage, setStage] = useState<Stage>(sharedDone ? (wantsQa ? 'qa' : 'finish') : 'welcome')
+  const [stage, setStage] = useState<Stage>(sharedDone ? (wantsQa ? 'tone' : 'finish') : 'welcome')
   const go = (s: Stage) => setStage(s)
-  const afterShared = () => go(tool.id === 'support' && !useAccess.getState().toolSteps.support ? 'qa' : 'finish')
+  const afterShared = () => go(tool.id === 'support' && !useAccess.getState().toolSteps.support ? 'tone' : 'finish')
 
-  const steps: Stage[] = sharedDone ? ['qa'] : ['site', 'types', 'permission', 'signin', ...(wantsQa ? ['qa' as Stage] : [])]
+  const steps: Stage[] = sharedDone ? ['tone', 'qa'] : ['site', 'types', 'permission', 'signin', ...(wantsQa ? ['tone' as Stage, 'qa' as Stage] : [])]
   const at = Math.max(0, steps.indexOf(stage === 'reading' ? 'site' : stage === 'signed' ? 'signin' : stage))
 
   const body = (
@@ -58,6 +59,7 @@ export function FirstRun({ tool }: { tool: ToolDef }) {
           {stage === 'permission' && <PermissionStep onYes={() => go('signin')} onNo={afterShared} />}
           {stage === 'signin' && <SignInStepView onDone={() => go('signed')} />}
           {stage === 'signed' && <SignedStep onNext={afterShared} />}
+          {stage === 'tone' && <ToneStep onNext={() => go('qa')} />}
           {stage === 'qa' && <QaStep onDone={() => go('finish')} />}
           {stage === 'finish' && <Finish tool={tool} />}
         </motion.div>
@@ -85,7 +87,7 @@ function Welcome({ tool, onGo, onSkip }: { tool: ToolDef; onGo: () => void; onSk
     { icon: Globe, t: 'Check your website' },
     { icon: Users, t: 'Find the types of people who use it' },
     { icon: KeyRound, t: 'Sign in as each type, so your tools see what they see' },
-    ...(tool.id === 'support' ? [{ icon: ListChecks, t: 'Offer to build your Q&A list' }] : []),
+    ...(tool.id === 'support' ? [{ icon: MessageCircle, t: 'Pick how your assistant talks' }, { icon: ListChecks, t: 'Offer to build your Q&A list' }] : []),
   ]
   return (
     <section className="card overflow-hidden p-0">
@@ -337,20 +339,16 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
     setBusy('Waiting for you to finish in the window…')
     handle(await accessBridge.manual({ key: t.key }))
   }
-  // Signed in: read what this type can see.
+  // Signed in: read every page this type can see (menus, tabs and the site's own page list).
   const read = async (landed?: string) => {
-    if (!tutorialBridge) return
-    setBusy(`Signed in. Looking at what ${t.name} see…`)
-    const pub = new Set(useAccess.getState().publicPages.map((p) => p.path))
-    const urls = [...new Set([landed || siteUrl, t.start_path && urlFor(siteUrl, t.start_path)].filter(Boolean) as string[])]
-    const off = tutorialBridge.onProgress((p) => setBusy(`Looking at what ${t.name} see… ${p.pages} page${p.pages === 1 ? '' : 's'}`))
-    const s = await tutorialBridge.scan({ key: t.key, urls, max: 18 })
-    off()
-    const pages: ScannedPage[] = s.ok ? s.result.pages : []
-    const mine = pages.filter((p) => !pub.has(p.path))
-    const start_path = t.start_path || (landed ? pathOf(landed) : '')
-    useAccess.getState().setType(t.name, { signedIn: true, pages, scannedAt: new Date().toISOString(), start_path })
-    toast.success(`Signed in as ${t.name}${mine.length ? `, read ${mine.length} page${mine.length === 1 ? '' : 's'}` : ''}`)
+    setBusy(`Signed in. Looking at every page ${t.name} see…`)
+    try {
+      const r = await readType(t, landed, (n, title) => setBusy(`Looking at every page ${t.name} see… ${n} · ${title}`))
+      if (r.found) toast.success(`Signed in as ${t.name}, read ${r.found} page${r.found === 1 ? '' : 's'}`)
+      else if (r.setup) toast(`${t.name}: this test account hasn’t finished setting up on your site yet`)
+      else { setErr(`I signed in, but couldn’t see any ${t.name} pages. It may not have really signed in. Try again, or finish it in the window.`); setRes({ state: 'manual', message: '' }); setBusy(''); useAccess.getState().setType(t.name, { signedIn: false }); return }
+      if (!r.found) useAccess.getState().setType(t.name, { skipped: true })
+    } catch (e) { setErr((e as Error).message); setBusy('') }
   }
   useEffect(() => { if (!started.current) { started.current = true; start() } }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const skip = () => { accessBridge?.cancel(t.key).catch(() => {}); useAccess.getState().setType(t.name, { skipped: true }) }
@@ -393,7 +391,6 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   )
 }
 const maskEmail = (e: string) => { const [u, d] = e.trim().toLowerCase().split('@'); return d ? (u.length <= 2 ? u[0] + '•' : u.slice(0, 2) + '•••') + '@' + d : '' }
-const pathOf = (u: string) => { try { const x = new URL(u); return x.hash.startsWith('#/') ? x.hash.slice(1) : x.pathname } catch { return '' } }
 
 /** 6. All signed in. */
 function SignedStep({ onNext }: { onNext: () => void }) {
@@ -401,7 +398,7 @@ function SignedStep({ onNext }: { onNext: () => void }) {
   const pub = useAccess((s) => s.publicPages.length)
   const [busy, setBusy] = useState(true)
   useEffect(() => {
-    shareWithSupport().catch(() => 0).finally(() => setBusy(false))
+    tellTools().catch(() => 0).finally(() => setBusy(false))
   }, [])
   const signed = types.filter((t) => t.signedIn)
   return (
@@ -413,10 +410,14 @@ function SignedStep({ onNext }: { onNext: () => void }) {
             <div key={t.name} className="flex items-center gap-3 rounded-xl border border-line px-4 py-3">
               <span className={cn('grid h-8 w-8 place-items-center rounded-lg', t.signedIn ? 'bg-good/15 text-good' : 'bg-subtle text-muted')}>{t.signedIn ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}</span>
               <span className="flex-1 text-[15px] font-medium">{t.name}</span>
-              <span className="text-[13px] text-muted">{t.signedIn ? `${t.pages.length} page${t.pages.length === 1 ? '' : 's'} read` : 'Skipped'}</span>
+              <span className="text-[13px] text-muted">{t.signedIn ? `${t.pages.length} page${t.pages.length === 1 ? '' : 's'} read` : t.setupPath ? 'Account not finished' : 'Skipped'}</span>
             </div>
           ))}
         </div>
+      )}
+      {types.some((t) => t.setupPath) && (
+        <p className="mt-4 flex items-start gap-2.5 rounded-xl bg-subtle px-4 py-3 text-[13.5px] text-muted"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+          <span>{types.filter((t) => t.setupPath).map((t) => t.name).join(' and ')}: your site sent the test account to a setup page ({types.find((t) => t.setupPath)!.setupPath}), so it isn’t finished yet. Finish signing it up on your site, then press <b>Read pages again</b> in Settings → Business → Website sign-ins.</span></p>
       )}
       <div className="mt-7 flex items-center justify-end gap-3">
         {busy && <span className="flex items-center gap-2 text-[13px] text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" />Sharing with your tools…</span>}
@@ -426,16 +427,62 @@ function SignedStep({ onNext }: { onNext: () => void }) {
   )
 }
 
-/** 7. Support AI only: build the Q&A list now, or later. */
+/** 7. Support AI only: how it talks. */
+const GENERIC = {
+  q: 'How do I change my password?',
+  simple: 'Easy! Go to Profile, then Settings, and tap Change password. 👍',
+  friendly: 'You can change it in your Profile. Tap Settings, then Change password, type your new one twice and press Save.',
+  detailed: 'To change your password, open your Profile from the menu and tap Settings. Choose Change password, type your current password, then your new one twice. It needs at least 8 characters. Press Save, and you’ll stay signed in on this device…',
+}
+const TONES = [
+  { v: 'simple', label: 'Happy and simple', sub: 'Short and friendly. One or two sentences.', ex: 'Kids Coins are Junior Jobs’ fun extra currency! You earn them for jobs and swap them for gift cards. 🎉' },
+  { v: 'friendly', label: 'Clear and friendly', sub: 'A few sentences, with the steps if needed.', ex: 'Kids Coins are an extra currency on Junior Jobs, separate from your real money. You earn them by finishing jobs and challenges, and you can spend them on gift cards in Rewards.' },
+  { v: 'detailed', label: 'Detailed', sub: 'Full answers with every step and detail.', ex: 'Kids Coins are Junior Jobs’ reward currency. They’re separate from the money you earn. You get them for finishing jobs, challenges and courses, and you can see your balance in Rewards → Kids Coins. To spend them, open Rewards → Claim Rewards and pick a gift card…' },
+] as const
+function ToneStep({ onNext }: { onNext: () => void }) {
+  const [tone, setTone] = useState<string>(useAccess.getState().toolSteps['support-tone'] || 'simple')
+  const [busy, setBusy] = useState(false)
+  const pick = TONES.find((t) => t.v === tone)!
+  const jj = isJuniorJobs(useStore.getState().business?.name)
+  const example = jj ? pick.ex : GENERIC[pick.v]
+  const next = async () => {
+    setBusy(true)
+    useAccess.getState().set({ toolSteps: { ...useAccess.getState().toolSteps, 'support-tone': tone } })
+    await supportApi('owner.update', { patch: { tone } }).catch(() => {})
+    setBusy(false)
+    onNext()
+  }
+  return (
+    <EnsureBot>
+      <Card icon={<MessageCircle className="h-6 w-6" />} title="How should your assistant talk?" sub="It answers your customers in this style, and writes your Q&A list this way too. You can change it later.">
+        <div className="space-y-2.5">
+          {TONES.map((t) => <OptionCard key={t.v} selected={tone === t.v} onClick={() => setTone(t.v)} sub={t.sub}>{t.label}{t.v === 'simple' ? ' (recommended)' : ''}</OptionCard>)}
+        </div>
+        <div className="mt-5 rounded-2xl bg-subtle p-4">
+          <p className="text-[12.5px] font-medium text-muted">Example: “{jj ? 'What are Kids Coins?' : GENERIC.q}”</p>
+          <AnimatePresence mode="wait">
+            <motion.p key={tone} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="mt-2 w-fit max-w-[90%] rounded-2xl rounded-bl-md bg-surface px-4 py-2.5 text-[14.5px] shadow-card">{example}</motion.p>
+          </AnimatePresence>
+        </div>
+        <div className="mt-7 flex justify-end">
+          <Button variant="accent" size="lg" loading={busy} onClick={next}>Next <ArrowRight className="h-4 w-4" /></Button>
+        </div>
+      </Card>
+    </EnsureBot>
+  )
+}
+
+/** 8. Support AI only: build the Q&A list now, or later. */
 function QaStep({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false)
+  const [count, setCount] = useState('100')
   const nav = useNavigate()
   const mark = (v: string) => { const a = useAccess.getState(); a.set({ status: a.status === 'new' ? 'done' : a.status, toolSteps: { ...a.toolSteps, support: v } }) }
   const now = async () => {
     setBusy(true)
     try {
-      await shareWithSupport().catch(() => 0)
-      const r = await supportApi<{ added: number }>('owner.qa_generate')
+      await tellTools().catch(() => 0)
+      const r = await supportApi<{ added: number }>('owner.qa_generate', { count: Number(count) })
       mark('qa-done')
       toast.success(r.added ? `Made ${r.added} questions and answers. Tick the good ones.` : 'Your Q&A list is ready.')
       nav('/tools/support/learned')
@@ -445,7 +492,11 @@ function QaStep({ onDone }: { onDone: () => void }) {
   return (
     <EnsureBot>
       <Card icon={<ListChecks className="h-6 w-6" />} title="Want me to build your Q&A list now?"
-        sub="I’ll write the questions your customers are likely to ask, with an answer for each, from your website, your documents and what I just saw. Usually between 100 and 300.">
+        sub="I’ll write the questions your customers are likely to ask, with an answer for each, from your website, your documents and what I just saw, written in the tone you picked.">
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <span className="text-[15px] font-medium">How many?</span>
+          <Segmented id="qa-count" value={count} onChange={setCount} options={['50', '100', '200', '300'].map((v) => ({ value: v, label: v }))} />
+        </div>
         <div className="space-y-2.5 rounded-2xl border border-line p-5 text-[14.5px]">
           <p className="flex items-start gap-3"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" />Your assistant answers these straight away, for free.</p>
           <p className="flex items-start gap-3"><Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" />You go through them and tap <b>Good</b>, <b>Needs work</b> or <b>Edit</b>.</p>

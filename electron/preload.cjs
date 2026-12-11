@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld('desktop', {
     hints: () => ipcRenderer.invoke('access:hints'),
     forget: (key) => ipcRenderer.invoke('access:forget', key),
     secure: () => ipcRenderer.invoke('access:secure'),
+    read: (o) => ipcRenderer.invoke('access:read', o),
+    onProgress: (cb) => {
+      const l = (_e, p) => cb(p)
+      ipcRenderer.on('access:progress', l)
+      return () => ipcRenderer.removeListener('access:progress', l)
+    },
   },
   onUpdate: (cb) => {
     const l = (_e, s) => cb(s)
