@@ -207,7 +207,7 @@ function ToneCard({ bot }: { bot: Bot }) {
   return (
     <section id="tone" className="card scroll-mt-6 p-6">
       <h3 className="text-[17px] font-semibold tracking-tightish">How it talks</h3>
-      <p className="mt-1 text-[14.5px] text-muted">Pick how answers should sound. Rebuild your Q&A list after changing this.</p>
+      <p className="mt-1 text-[14.5px] text-muted">Pick how answers should sound. Your Q&A list is cut to fit straight away.</p>
       <div className="mt-4 grid grid-cols-3 gap-2.5">
         {TONES.map((t) => (
           <button key={t.value} onClick={() => t.value !== tone && saveBot({ tone: t.value }, `Now: ${t.label.toLowerCase()}`)}

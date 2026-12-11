@@ -13,12 +13,12 @@ export function TryChat({ open, onClose }: { open: boolean; onClose: () => void 
   const html = useMemo(() => {
     if (!bot) return ''
     const code = widgetCode.replace(/<\/script/gi, '<\\/script')
-    return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#f4f4f2;font-family:system-ui,sans-serif}p{margin:0;padding:18px 20px;color:#777;font-size:13px}</style></head><body><p>This is your real chat bubble, exactly as customers see it.</p><script data-bot="${bot.public_key}" data-api="${API_URL}" data-user="hub-test" data-user-name="You (testing in the Hub)">${code}</script><script>setTimeout(function(){window.SupportAI&&window.SupportAI.open()},600)</script></body></html>`
+    return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#f4f4f2;font-family:system-ui,sans-serif}p{margin:0;padding:18px 20px;color:#777;font-size:13px}</style></head><body><p>This is your real chat bubble, exactly as customers see it.</p><script data-bot="${bot.public_key}" data-api="${API_URL}" data-user="hub-test" data-preview="1280x800" data-user-name="You (testing in the Hub)">${code}</script><script>setTimeout(function(){window.SupportAI&&window.SupportAI.open()},600)</script></body></html>`
   }, [bot])
   return (
-    <Sheet open={open} onClose={onClose} title={`Try ${bot?.bot_name ?? 'your assistant'}`} className="sm:max-w-[520px]">
-      <p className="pb-3 text-[13px] text-muted">This is the real chat bubble with your current settings, so you can test it without publishing your website. Test chats show in your inbox as “You (testing in the Hub)”.</p>
-      {open && html && <iframe title="Chat bubble test" srcDoc={html} className="h-[68vh] w-full rounded-2xl border border-line bg-subtle" />}
+    <Sheet open={open} onClose={onClose} title={`Try ${bot?.bot_name ?? 'your assistant'}`} className="sm:max-w-5xl">
+      <p className="pb-3 text-[13px] text-muted">This is the real chat bubble with your current settings, in the spot you picked, so you can test it without publishing your website. Test chats show in your inbox as “You (testing in the Hub)”.</p>
+      {open && html && <iframe title="Chat bubble test" srcDoc={html} className="h-[min(64vh,620px)] w-full rounded-2xl border border-line bg-subtle" />}
     </Sheet>
   )
 }
