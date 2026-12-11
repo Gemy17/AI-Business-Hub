@@ -88,7 +88,8 @@ async function forget(key) {
 // ---------- reading a sign-in screen ----------
 // Runs inside the page. Says what the screen is asking for.
 const LOOK = `(() => {
-  const vis = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0.05 }
+  // Inputs count even when see-through: many PIN and code boxes hide the real input under a drawn box.
+  const vis = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none' }
   const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
   const lab = (el) => { let t = [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.getAttribute('autocomplete')].join(' '); if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t += ' ' + l.innerText } const pl = el.closest('label'); if (pl) t += ' ' + pl.innerText; return t.toLowerCase() }
   const inputs = [...document.querySelectorAll('input, textarea')].filter((e) => vis(e) && !e.disabled && !e.readOnly && !/^(hidden|submit|button|checkbox|radio|file|image|reset|search|range|color)$/i.test(e.type))
@@ -98,10 +99,12 @@ const LOOK = `(() => {
   const isOtp = (e) => /one-time-code/.test(e.autocomplete) || /\\b(otp|code|token|verif|totp|passcode|2fa|mfa)\\b|idvpin|totppin/.test(lab(e))
   const isPin = (e) => /\\bpin\\b/.test(lab(e)) && !/idvpin|totppin/.test(lab(e))
   const isEmail = (e) => e.type === 'email' || /e-?mail|user ?name|username|login|identifier|\\buser\\b|account/.test(lab(e))
-  const singles = inputs.filter((e) => +e.maxLength === 1 || (e.getBoundingClientRect().width < 64 && /numeric|tel|text|number/.test(e.inputMode || e.type)))
+  const singles = inputs.filter((e) => (e.maxLength > 0 && e.maxLength <= 2) || (e.getBoundingClientRect().width <= 72 && /numeric|tel|text|number/.test(e.inputMode || e.type)))
+  const heading = clean((document.querySelector('h1, h2, [role=heading]') || {}).innerText).slice(0, 80)
+  const creating = /\\b(create|set ?up|choose|new|confirm|again|re-?enter)\\b/i.test(heading)
   let kind = '', boxes = 1
   const pass = inputs.filter(isPass)
-  if (singles.length >= 4 && singles.length <= 8) { kind = /\\bpin\\b/.test(low) && !/code/.test(low) ? 'pin' : 'code'; boxes = singles.length }
+  if (singles.length >= 4 && singles.length <= 8) { kind = singles.some(isPin) || (/\\bpin\\b/.test(low) && !/\\bcode\\b/.test(low)) ? 'pin' : 'code'; boxes = singles.length }
   else if (inputs.some(isOtp)) kind = 'code'
   else if (pass.some(isPin) || inputs.some(isPin)) kind = 'pin'
   else if (pass.length) kind = 'password'
@@ -117,7 +120,7 @@ const LOOK = `(() => {
   const blocked = /this browser or app may not be secure|couldn.t sign you in|unusual activity|are you a robot|verify you are human|captcha/i.test(low) || !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"]')
   const chooser = /choose an account|use another account/i.test(low)
   const emailBox = inputs.some((e) => !isPass(e) && !isOtp(e) && isEmail(e) && !e.value)
-  return { url: location.href, host: location.hostname, kind, boxes, emailBox, providers: provs, hasLoginLink: !!loginLink, logout, alert, blocked, chooser, inputs: inputs.length, title: document.title }
+  return { url: location.href, host: location.hostname, kind, boxes, emailBox, heading, creating, providers: provs, hasLoginLink: !!loginLink, logout, alert, blocked, chooser, inputs: inputs.length, title: document.title }
 })()`
 
 // Fills the box the screen asks for, then presses its button (or Enter).
@@ -128,7 +131,7 @@ const FILL = (kind, value, email) => `(async () => {
   const set = (el, v) => { el.focus(); const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value'); d && d.set ? d.set.call(el, v) : (el.value = v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })) }
   const kind = ${JSON.stringify(kind)}, value = ${JSON.stringify(String(value || ''))}
   const inputs = [...document.querySelectorAll('input, textarea')].filter((e) => vis(e) && !e.disabled && !e.readOnly && !/^(hidden|submit|button|checkbox|radio|file|image|reset|search|range|color)$/i.test(e.type))
-  const singles = inputs.filter((e) => +e.maxLength === 1 || (e.getBoundingClientRect().width < 64 && /numeric|tel|text|number/.test(e.inputMode || e.type)))
+  const singles = inputs.filter((e) => (e.maxLength > 0 && e.maxLength <= 2) || (e.getBoundingClientRect().width <= 72 && /numeric|tel|text|number/.test(e.inputMode || e.type)))
   let target
   if ((kind === 'code' || kind === 'pin') && singles.length >= 4 && singles.length <= 8) {
     const chars = value.replace(/\\s+/g, '').split('')
@@ -282,6 +285,7 @@ function looksSignedIn(s, origin, loginUrl) {
   let onSite = false
   try { onSite = new URL(s.url).origin === origin } catch {}
   if (!onSite) return false
+  if (/\bpin\b|verify|otp|2fa|mfa|two-factor|passcode/i.test(new URL(s.url).pathname)) return false
   if (s.logout && !s.kind) return true
   if (s.kind || s.providers.length || s.hasLoginLink) return false
   const p = new URL(s.url).pathname
@@ -349,7 +353,7 @@ async function advance(key) {
     if (kind === 'pin') value = secret.pin
     if (kind === 'code') value = r.code || ''
     if ((kind === 'password' || kind === 'pin') && s.emailBox && !secret.email) return { state: 'need', need: 'email', message: ASK.email }
-    const sig = kind + '|' + s.url.split('?')[0]
+    const sig = kind + '|' + s.url.split('?')[0] + '|' + (s.heading || '')
     const tried = r.tries[sig] || 0
     if (!value || tried >= 1) {
       // Wrong last time (same screen again), or we don't have it yet: ask the owner.
@@ -357,11 +361,12 @@ async function advance(key) {
       if (wrong && kind !== 'email' && kind !== 'code') setSecret(key, { [kind]: '' })
       if (kind === 'code') r.code = ''
       r.tries[sig] = 0
-      return { state: 'need', need: kind, boxes: s.boxes, message: ASK[kind], error: wrong ? (s.alert || `That ${kind === 'code' ? 'code' : kind} didn’t work. Please check it and try again.`) : (s.alert && i > 0 ? s.alert : undefined) }
+      return { state: 'need', need: kind, boxes: s.boxes, creating: kind === 'pin' && s.creating, message: kind === 'pin' && s.creating ? 'The site wants this account to make a PIN. Pick one and I’ll type it in (twice if it asks).' : ASK[kind], error: wrong ? (s.alert || `That ${kind === 'code' ? 'code' : kind} didn’t work. Please check it and try again.`) : (s.alert && i > 0 ? s.alert : undefined) }
     }
     r.tries[sig] = tried + 1
     if (kind === 'code') r.code = ''
-    const res = await run(wc, FILL(kind, value, secret.email)).catch(() => ({ ok: false }))
+    // If the page moves on while we type (many PIN and code boxes send themselves), that's fine.
+    const res = await run(wc, FILL(kind, value, secret.email)).catch(() => ({ ok: true, moved: true }))
     if (!res || !res.ok) return showManual(r, 'I couldn’t type into this screen. Please finish signing in in the window that just opened.')
     if (res.enter) { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); wc.sendInputEvent({ type: 'char', keyCode: '\r' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }) }
     await sleep(1800)
@@ -389,6 +394,8 @@ async function start({ key, url, loginUrl, provider, checkUrl }) {
     await settle(win.webContents)
     const s = await look(win.webContents)
     if (looksSignedIn(s, origin, loginUrl)) { closeRun(key); return { state: 'done', url: s.url, already: true } }
+    // Still signed in, but the site wants a PIN or code first: carry on from here.
+    if (s && s.kind && s.kind !== 'email' && new URL(s.url).origin === origin) return advance(key)
   }
   if (loginUrl) {
     await win.loadURL(normUrl(loginUrl)).catch(() => {})
