@@ -17,6 +17,21 @@ interface DesktopBridge {
   onUpdate: (cb: (s: UpdateStatus) => void) => () => void
   scanWebsite?: (url: string) => Promise<{ ok: true; result: ScanResult } | { ok: false; error: string }>
   onScanProgress?: (cb: (p: ScanProgress) => void) => () => void
+  /** Tutorial AI: present in app versions from 0.8.0. */
+  tutorial?: TutorialBridge
+}
+type Res<T> = Promise<{ ok: true; result: T } | { ok: false; error: string }>
+export interface ScannedElement { tag: string; text: string; selector: string; where: string }
+export interface ScannedPage { path: string; url: string; title: string; text: string; elements: ScannedElement[] }
+export interface PickedTarget { selector: string; text: string; tag: string; path: string }
+export interface TutorialBridge {
+  login: (o: { key: string; url: string; email?: string; password?: string; label?: string }) => Res<{ url: string }>
+  forget: (key: string) => Res<void>
+  scan: (o: { key: string; urls: string[]; max?: number }) => Res<{ pages: ScannedPage[] }>
+  preview: (o: { key: string; url: string; code: string; tutorial: unknown; style: unknown; step?: number }) => Res<unknown>
+  pick: (o: { key: string; url: string }) => Res<PickedTarget | null>
+  readFolder: () => Res<{ canceled: boolean; folder?: string; files?: number; routes?: string[]; summary?: string }>
+  onProgress: (cb: (p: { pages: number; title: string }) => void) => () => void
 }
 /** Present when running as the installed desktop app. */
 export const desktop = (window as unknown as { desktop?: DesktopBridge }).desktop

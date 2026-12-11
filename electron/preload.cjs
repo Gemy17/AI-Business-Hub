@@ -12,6 +12,19 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('site:progress', l)
     return () => ipcRenderer.removeListener('site:progress', l)
   },
+  tutorial: {
+    login: (o) => ipcRenderer.invoke('tai:login', o),
+    forget: (key) => ipcRenderer.invoke('tai:forget', key),
+    scan: (o) => ipcRenderer.invoke('tai:scan', o),
+    preview: (o) => ipcRenderer.invoke('tai:preview', o),
+    pick: (o) => ipcRenderer.invoke('tai:pick', o),
+    readFolder: () => ipcRenderer.invoke('tai:folder'),
+    onProgress: (cb) => {
+      const l = (_e, p) => cb(p)
+      ipcRenderer.on('tai:progress', l)
+      return () => ipcRenderer.removeListener('tai:progress', l)
+    },
+  },
   onUpdate: (cb) => {
     const l = (_e, s) => cb(s)
     ipcRenderer.on('update-status', l)

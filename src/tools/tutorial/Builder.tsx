@@ -1,0 +1,451 @@
+import { useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ArrowLeft, Check, FolderOpen, Globe, KeyRound, Loader2, LogIn, Plus, Sparkles, Users, X } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
+import { Input, Textarea } from '@/components/ui/Input'
+import { Badge, OptionCard } from '@/components/ui/Controls'
+import { toast } from '@/components/ui/Toast'
+import { businessKnowledge, useStore } from '@/lib/store'
+import { cn } from '@/lib/cn'
+import type { ScannedPage } from '@/lib/system'
+import { useSupport } from '@/tools/support/api'
+import { api, bridge, hostOf, newId, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Step, type Tutorial, type UserType } from './api'
+
+/*
+ * Building a tutorial, in a few simple steps:
+ *  1. pick the website (and, if they like, its files and a note for the AI)
+ *  2. we read it (free) and the AI spots the types of users (one small AI call)
+ *  3. one tutorial each, or one for everyone?
+ *  4. sign in as each type, so we can see their pages (free)
+ *  5. tick the pages and when it starts
+ *  6. the AI writes the steps (one small AI call per tutorial), then the owner edits them
+ */
+
+const EVERYONE = 'Everyone'
+const blankType = (name: string, description = '', start_path = ''): UserType => ({ name, description, start_path, email: '', password: '', signedIn: false, pages: [] })
+
+export function Builder({ onDone }: { onDone: (id?: string) => void }) {
+  const draft = useTa((s) => s.draft)!
+  const set = (p: Partial<Draft>) => useTa.getState().set({ draft: { ...useTa.getState().draft!, ...p } })
+  const cancel = () => { useTa.getState().set({ draft: undefined }); onDone() }
+  const steps: Draft['stage'][] = ['site', 'types', 'logins', 'pages']
+  const at = Math.max(0, steps.indexOf(draft.stage === 'reading' ? 'site' : draft.stage === 'writing' ? 'pages' : draft.stage))
+  return (
+    <div className="mx-auto max-w-[760px]">
+      <div className="mb-6 flex items-center gap-3">
+        <button onClick={cancel} className="-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[14px] font-medium text-muted hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" /> All tutorials</button>
+        <div className="ml-auto flex items-center gap-1.5">
+          {steps.map((s, i) => <span key={s} className={cn('h-1.5 rounded-full transition-all', i <= at ? 'w-8 bg-accent' : 'w-4 bg-line')} />)}
+        </div>
+      </div>
+      <AnimatePresence mode="wait">
+        <motion.div key={draft.stage} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22 }}>
+          {draft.stage === 'site' && <SiteStep draft={draft} set={set} />}
+          {draft.stage === 'reading' && <ReadingStep draft={draft} set={set} />}
+          {draft.stage === 'types' && <TypesStep draft={draft} set={set} />}
+          {draft.stage === 'logins' && <LoginsStep draft={draft} set={set} />}
+          {draft.stage === 'pages' && <PagesStep draft={draft} set={set} />}
+          {draft.stage === 'writing' && <WritingStep draft={draft} set={set} onDone={onDone} />}
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  )
+}
+
+type StepProps = { draft: Draft; set: (p: Partial<Draft>) => void }
+
+function Q({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
+  return (
+    <section className="card p-7">
+      <h2 className="text-[22px] font-semibold tracking-[-0.02em]">{title}</h2>
+      {sub && <p className="mt-1.5 text-[15px] text-muted">{sub}</p>}
+      <div className="mt-6">{children}</div>
+    </section>
+  )
+}
+
+/** 1. Which website? */
+function SiteStep({ draft, set }: StepProps) {
+  const business = useStore((s) => s.business)
+  const supportKnows = !!useSupport((s) => s.secret)
+  const known = business?.website?.url
+  const [other, setOther] = useState(!known || (!!draft.siteUrl && hostOf(draft.siteUrl) !== hostOf(known)))
+  const [url, setUrl] = useState(other ? draft.siteUrl : '')
+  const [reading, setReading] = useState(false)
+  const pickFolder = async () => {
+    if (!bridge) return
+    setReading(true)
+    try {
+      const r = await bridge.readFolder()
+      if (!r.ok) throw new Error(r.error)
+      if (r.result.canceled) return
+      if (!r.result.files) { toast.error('No website files found in that folder'); return }
+      set({ files: { folder: r.result.folder!, files: r.result.files!, routes: r.result.routes ?? [], summary: r.result.summary ?? '' } })
+      toast.success(`Read ${r.result.files} files`)
+    } catch (e) { toast.error((e as Error).message) } finally { setReading(false) }
+  }
+  const siteUrl = other ? url.trim() : known ?? ''
+  const next = () => set({ siteUrl, known: !other, stage: 'reading' })
+  return (
+    <Q title="Which website is the tutorial for?" sub="Pick your website or web app. I’ll read it and ask you a few quick questions.">
+      <div className="space-y-2.5">
+        {known && (
+          <OptionCard selected={!other} onClick={() => setOther(false)} icon={<Globe className="h-[18px] w-[18px]" />} sub={supportKnows ? 'Already known from your business profile and Support AI' : 'Already known from your business profile'}>
+            {business?.name} · {hostOf(known)}
+          </OptionCard>
+        )}
+        <OptionCard selected={other} onClick={() => setOther(true)} icon={<Plus className="h-[18px] w-[18px]" />} sub="Type its address">A different website</OptionCard>
+        {other && <div className="pt-1"><Input placeholder="e.g. mywebsite.com.au" value={url} onChange={(e) => setUrl(e.target.value)} autoFocus /></div>}
+      </div>
+
+      <div className="mt-7 grid gap-5">
+        <div>
+          <span className="label mb-1.5 block">Your website’s files (optional)</span>
+          <div className="flex items-center gap-3 rounded-xl border border-line p-3.5">
+            <FolderOpen className="h-5 w-5 shrink-0 text-accent" />
+            <p className="flex-1 text-[13.5px] text-muted">
+              {draft.files ? <><span className="font-medium text-ink">Read {draft.files.files} files from “{draft.files.folder}”</span>, with {draft.files.routes.length} pages.</> : 'If you have your site’s code, choose its folder. It helps me see the pages behind your login. Nothing is uploaded except the page names and button words.'}
+            </p>
+            {bridge ? (
+              <div className="flex gap-1.5">
+                {draft.files && <Button size="sm" variant="ghost" onClick={() => set({ files: undefined })}>Remove</Button>}
+                <Button size="sm" variant="secondary" loading={reading} onClick={pickFolder}>{draft.files ? 'Change' : 'Choose folder'}</Button>
+              </div>
+            ) : <Badge>Desktop app only</Badge>}
+          </div>
+        </div>
+        <Textarea label="Anything I should know? (optional)" rows={3} placeholder="e.g. Keep it short and fun. Show Juniors how to find and apply for their first job." value={draft.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+      </div>
+      <div className="mt-7 flex justify-end">
+        <Button variant="accent" size="lg" disabled={!siteUrl} onClick={next}>Next</Button>
+      </div>
+    </Q>
+  )
+}
+
+/** Summary of what we read, sent to the AI so it can spot user types and pages. */
+function pageDigest(p: ScannedPage, userType = '') {
+  return { path: p.path, title: p.title, user_type: userType, text: p.text.slice(0, 1200), labels: p.elements.filter((e) => e.tag !== 'heading').map((e) => e.text).filter(Boolean).slice(0, 60) }
+}
+function context(draft: Draft) {
+  const supportSecret = useSupport.getState().secret
+  const business = useStore.getState().business
+  return {
+    site_url: draft.siteUrl,
+    prompt: draft.prompt,
+    files: draft.files?.summary ?? '',
+    support_secret: draft.known ? supportSecret : undefined,
+    hub_info: draft.known && !supportSecret && business ? businessKnowledge(business).slice(0, 40000) : undefined,
+  }
+}
+
+/** 2. Reading the site, then one small AI call to spot the user types. */
+function ReadingStep({ draft, set }: StepProps) {
+  const [status, setStatus] = useState('Opening your website…')
+  const [error, setError] = useState<string>()
+  const run = async () => {
+    setError(undefined)
+    try {
+      let pages: ScannedPage[] = draft.publicPages
+      if (bridge && !pages.length) {
+        setStatus('Reading your website…')
+        const off = bridge.onProgress((p) => setStatus(`Reading your website… ${p.pages} page${p.pages === 1 ? '' : 's'}`))
+        const r = await bridge.scan({ key: 'public', urls: [draft.siteUrl], max: 12 })
+        off()
+        if (!r.ok) throw new Error(r.error)
+        pages = r.result.pages
+        set({ publicPages: pages })
+      }
+      setStatus('Working out who uses your site…')
+      const saved = useTa.getState().types
+      const out = await api<{ summary: string; has_login: boolean; user_types: { name: string; description: string; start_path: string }[]; pages: { path: string; title: string; user_type: string }[] }>('owner.analyze', { ...context(draft), pages: pages.map((p) => pageDigest(p)) })
+      const types = (out.user_types.length ? out.user_types : [{ name: EVERYONE, description: '', start_path: '' }]).map((t) => {
+        const old = saved.find((s) => s.name.toLowerCase() === t.name.toLowerCase())
+        return old ? { ...old, description: t.description || old.description, start_path: t.start_path || old.start_path } : blankType(t.name, t.description, t.start_path)
+      })
+      const suggested: Draft['suggested'] = {}
+      for (const p of out.pages) (suggested[p.user_type] ||= []).push({ path: p.path, title: p.title })
+      set({ summary: out.summary, hasLogin: out.has_login, types, suggested, perType: types.length > 1, stage: 'types' })
+    } catch (e) { setError((e as Error).message) }
+  }
+  useEffect(() => { run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className="card grid place-items-center px-8 py-20 text-center">
+      {error ? (
+        <>
+          <p className="text-[17px] font-semibold">That didn’t work</p>
+          <p className="mt-1 max-w-md text-[14.5px] text-muted">{error}</p>
+          <div className="mt-6 flex gap-2"><Button variant="secondary" onClick={() => set({ stage: 'site' })}>Back</Button><Button onClick={run}>Try again</Button></div>
+        </>
+      ) : (
+        <>
+          <Loader2 className="h-7 w-7 animate-spin text-accent" />
+          <p className="mt-4 text-[17px] font-semibold">{status}</p>
+          <p className="mt-1 text-[14.5px] text-muted">{hostOf(draft.siteUrl)}</p>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** 3. The user types, and one tutorial each or one for all. */
+function TypesStep({ draft, set }: StepProps) {
+  const [adding, setAdding] = useState('')
+  const types = draft.types
+  const add = () => { const n = adding.trim(); if (!n || types.some((t) => t.name.toLowerCase() === n.toLowerCase())) return; set({ types: [...types.filter((t) => t.name !== EVERYONE), blankType(n)] }); setAdding('') }
+  const remove = (n: string) => { const rest = types.filter((t) => t.name !== n); set({ types: rest.length ? rest : [blankType(EVERYONE)], perType: rest.length > 1 && draft.perType }) }
+  const several = types.length > 1
+  return (
+    <Q title={several ? `I found ${types.length} types of users` : 'Who uses your site?'} sub={draft.summary || undefined}>
+      <div className="flex flex-wrap gap-2">
+        {types.map((t) => (
+          <span key={t.name} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface py-1.5 pl-3.5 pr-1.5 text-[14.5px] font-medium" title={t.description}>
+            <Users className="h-4 w-4 text-accent" />{t.name}
+            <button onClick={() => remove(t.name)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-subtle hover:text-ink" aria-label={`Remove ${t.name}`}><X className="h-3.5 w-3.5" /></button>
+          </span>
+        ))}
+        <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-line py-1 pl-3 pr-1">
+          <input value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder="Add a type" className="w-28 bg-transparent text-[14px] outline-none placeholder:text-faint" />
+          <button onClick={add} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-subtle hover:text-ink" aria-label="Add"><Plus className="h-3.5 w-3.5" /></button>
+        </span>
+      </div>
+      <p className="mt-2 text-[13px] text-muted">Wrong? Remove or add types. Each type sees its own pages.</p>
+      {several && (
+        <div className="mt-7">
+          <p className="label mb-2">Would you like a tutorial for each, or just one?</p>
+          <div className="space-y-2.5">
+            <OptionCard selected={draft.perType} onClick={() => set({ perType: true })} sub={`${types.map((t) => t.name).join(', ')} each get their own`}>A tutorial for each (recommended)</OptionCard>
+            <OptionCard selected={!draft.perType} onClick={() => set({ perType: false })} sub="Everyone sees the same steps">Just one for everyone</OptionCard>
+          </div>
+        </div>
+      )}
+      <div className="mt-7 flex justify-between">
+        <Button variant="ghost" onClick={() => set({ stage: 'site', publicPages: [] })}>Back</Button>
+        <Button variant="accent" size="lg" onClick={() => set({ stage: draft.hasLogin ? 'logins' : 'pages' })}>Next</Button>
+      </div>
+    </Q>
+  )
+}
+
+/** 4. Sign in as each type, so we can read the pages they see. */
+function LoginsStep({ draft, set }: StepProps) {
+  const types = draft.perType ? draft.types : draft.types.slice(0, 1)
+  const update = (name: string, p: Partial<UserType>) => {
+    const next = useTa.getState().draft!.types.map((t) => (t.name === name ? { ...t, ...p } : t))
+    set({ types: next })
+    // Keep logins and page reads for next time (and for previews).
+    const saved = useTa.getState().types.filter((t) => t.name !== name)
+    const me = next.find((t) => t.name === name)
+    if (me) useTa.getState().set({ types: [...saved, me] })
+  }
+  return (
+    <Q title="Sign in as each type of user" sub="Pages behind your login can’t be seen until someone signs in. Use a test account for each type. If you type its email and password I’ll fill them in, or just sign in yourself in the window that opens (Google sign-in works too).">
+      {!bridge && <p className="mb-4 rounded-xl bg-subtle px-4 py-3 text-[13.5px] text-muted">Signing in needs the AI Business Hub desktop app. You can skip this step.</p>}
+      <div className="space-y-3">
+        {types.map((t) => <LoginRow key={t.name} t={t} draft={draft} update={(p) => update(t.name, p)} />)}
+      </div>
+      <p className="mt-4 flex items-center gap-2 text-[12.5px] text-muted"><KeyRound className="h-3.5 w-3.5" /> Test passwords stay on this computer. They’re never sent to the AI or our servers.</p>
+      <div className="mt-7 flex justify-between">
+        <Button variant="ghost" onClick={() => set({ stage: 'types' })}>Back</Button>
+        <Button variant="accent" size="lg" onClick={() => set({ stage: 'pages' })}>{types.some((t) => t.signedIn) ? 'Next' : 'Skip for now'}</Button>
+      </div>
+    </Q>
+  )
+}
+
+function LoginRow({ t, draft, update }: { t: UserType; draft: Draft; update: (p: Partial<UserType>) => void }) {
+  const [busy, setBusy] = useState('')
+  const signIn = async () => {
+    if (!bridge) return
+    setBusy('Waiting for you to sign in…')
+    try {
+      const key = sessionKey(t.name)
+      const r = await bridge.login({ key, url: draft.siteUrl, email: t.email, password: t.password, label: t.name })
+      if (!r.ok) throw new Error(r.error)
+      setBusy('Reading their pages…')
+      const extra = [t.start_path, ...(draft.suggested[t.name] ?? []).map((p) => p.path), ...(draft.files?.routes ?? []).filter((p) => !p.includes(':') && t.name !== EVERYONE && p.toLowerCase().includes(t.name.toLowerCase().replace(/s$/, '')))]
+      const urls = [r.result.url || draft.siteUrl, ...extra.filter((p) => p && !p.includes(':')).map((p) => urlFor(draft.siteUrl, p))]
+      const off = bridge.onProgress((p) => setBusy(`Reading their pages… ${p.pages}`))
+      const s = await bridge.scan({ key, urls: [...new Set(urls)], max: 18 })
+      off()
+      if (!s.ok) throw new Error(s.error)
+      const publicPaths = new Set(draft.publicPages.map((p) => p.path))
+      const mine = s.result.pages.filter((p) => !publicPaths.has(p.path))
+      update({ signedIn: mine.length > 0, pages: s.result.pages, scannedAt: new Date().toISOString() })
+      if (mine.length) toast.success(`Read ${mine.length} ${t.name} page${mine.length === 1 ? '' : 's'}`)
+      else toast(`I couldn’t see any signed-in pages for ${t.name}. Try signing in again.`)
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy('') }
+  }
+  const mine = t.pages.length - draft.publicPages.length
+  return (
+    <div className="rounded-2xl border border-line p-4">
+      <div className="flex items-center gap-3">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-subtle"><Users className="h-[18px] w-[18px]" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold">{t.name === EVERYONE ? 'A test account' : t.name}</p>
+          <p className="text-[13px] text-muted">{t.signedIn ? `Signed in · ${Math.max(mine, 0) || t.pages.length} pages read` : t.description || 'Not signed in yet'}</p>
+        </div>
+        {t.signedIn && <Badge tone="good"><Check className="h-3 w-3" /> Done</Badge>}
+        <Button size="sm" variant={t.signedIn ? 'secondary' : 'accent'} loading={!!busy} disabled={!bridge} onClick={signIn}><LogIn className="h-4 w-4" />{t.signedIn ? 'Sign in again' : 'Sign in'}</Button>
+      </div>
+      {busy ? <p className="mt-3 flex items-center gap-2 text-[13px] text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" />{busy}</p> : (
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
+          <Input placeholder="Test email (optional)" value={t.email} onChange={(e) => update({ email: e.target.value })} autoComplete="off" />
+          <Input type="password" placeholder="Test password (optional)" value={t.password} onChange={(e) => update({ password: e.target.value })} autoComplete="new-password" />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The tutorials we'll write: one per type, or one for everyone. */
+function plan(draft: Draft) {
+  if (draft.perType) return draft.types.map((t) => ({ key: t.name, type: t }))
+  return [{ key: EVERYONE, type: { ...draft.types[0], name: EVERYONE, pages: draft.types.flatMap((t) => t.pages) } }]
+}
+function candidates(draft: Draft, type: UserType, key: string) {
+  const out = new Map<string, { path: string; title: string; read: boolean }>()
+  const add = (path: string, title: string, read: boolean) => { const k = path.replace(/\/$/, '') || '/'; const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { path: k, title: title || old?.title || k, read: read || !!old?.read }) }
+  for (const p of draft.suggested[key] ?? (key === EVERYONE ? Object.values(draft.suggested).flat() : [])) add(p.path, p.title, false)
+  for (const p of type.pages) add(p.path, p.title, true)
+  if (!type.signedIn) for (const p of draft.publicPages) add(p.path, p.title, true)
+  return [...out.values()]
+}
+
+/** 5. Which pages, and when it starts. */
+function PagesStep({ draft, set }: StepProps) {
+  const tuts = plan(draft)
+  // Tick the suggested pages the first time.
+  useEffect(() => {
+    if (Object.keys(draft.chosen).length) return
+    const chosen: Draft['chosen'] = {}
+    for (const { key, type } of tuts) {
+      const sug = (draft.suggested[key] ?? (key === EVERYONE ? Object.values(draft.suggested).flat() : [])).map((p) => p.path.replace(/\/$/, '') || '/')
+      chosen[key] = sug.length ? [...new Set(sug)].slice(0, 8) : candidates(draft, type, key).slice(0, 5).map((p) => p.path)
+    }
+    set({ chosen })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = (key: string, path: string) => {
+    const cur = draft.chosen[key] ?? []
+    set({ chosen: { ...draft.chosen, [key]: cur.includes(path) ? cur.filter((p) => p !== path) : [...cur, path] } })
+  }
+  const ready = tuts.every(({ key }) => (draft.chosen[key] ?? []).length > 0)
+  return (
+    <Q title="Which pages should the tutorial show?" sub="I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.">
+      <div className="space-y-6">
+        {tuts.map(({ key, type }) => {
+          const list = candidates(draft, type, key)
+          return (
+            <div key={key}>
+              {tuts.length > 1 && <p className="mb-2 text-[15px] font-semibold">{key}</p>}
+              {list.length ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {list.map((p) => {
+                    const on = (draft.chosen[key] ?? []).includes(p.path)
+                    return (
+                      <button key={p.path} onClick={() => toggle(key, p.path)} className={cn('flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors', on ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')}>
+                        <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-md border', on ? 'border-accent bg-accent text-accent-ink' : 'border-line')}>{on && <Check className="h-3 w-3" strokeWidth={3} />}</span>
+                        <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{p.title}</span><span className="block truncate text-[12px] text-muted">{p.path}{p.read ? '' : ' · from what I know'}</span></span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : <p className="text-[13.5px] text-muted">I couldn’t find pages for {key}. Go back and sign in as {key}, or add your site’s files.</p>}
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-8">
+        <p className="label mb-2">When should it start?</p>
+        <div className="space-y-2.5">
+          {(Object.keys(START_LABEL) as StartWhen[]).map((k) => (
+            <OptionCard key={k} selected={draft.startWhen === k} onClick={() => set({ startWhen: k })}
+              sub={k === 'first_login' ? 'Recommended. Shows once, right after they sign in.' : k === 'first_visit' ? 'Shows once to every new visitor, signed in or not.' : 'Add a “Show me around” button or link on your site.'}>
+              {START_LABEL[k]}{k === 'first_login' ? ' (recommended)' : ''}
+            </OptionCard>
+          ))}
+        </div>
+      </div>
+      <div className="mt-7 flex items-center justify-between">
+        <Button variant="ghost" onClick={() => set({ stage: draft.hasLogin ? 'logins' : 'types' })}>Back</Button>
+        <div className="flex items-center gap-3">
+          <p className="text-[12.5px] text-muted">Uses a tiny bit of AI, once</p>
+          <Button variant="accent" size="lg" disabled={!ready} onClick={() => set({ stage: 'writing' })}><Sparkles className="h-4 w-4" />Write my tutorial{tuts.length > 1 ? 's' : ''}</Button>
+        </div>
+      </div>
+    </Q>
+  )
+}
+
+/** 6. The AI writes the steps; we turn its picks back into things the script can find. */
+function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string) => void }) {
+  const tuts = useMemo(() => plan(draft), [draft])
+  const [done, setDone] = useState<string[]>([])
+  const [error, setError] = useState<string>()
+  const run = async () => {
+    setError(undefined)
+    try {
+      const made: string[] = []
+      for (const { key, type } of tuts) {
+        if (done.includes(key)) continue
+        const chosen = draft.chosen[key] ?? []
+        const refs = new Map<string, { selector?: string; text?: string; tag?: string }>()
+        let n = 0
+        const all = [...type.pages, ...draft.publicPages]
+        const pages = chosen.map((path) => {
+          const p = all.find((x) => (x.path.replace(/\/$/, '') || '/') === path)
+          const sug = Object.values(draft.suggested).flat().find((x) => x.path === path)
+          if (!p) return { path, title: sug?.title ?? path, scanned: false, elements: [], text: '' }
+          const elements = p.elements.map((e) => { const ref = 'e' + ++n; refs.set(ref, { selector: e.selector || undefined, text: e.text || undefined, tag: e.tag === 'link' ? 'a' : e.tag === 'heading' ? undefined : e.tag }); return { ref, tag: e.tag, text: e.text, where: e.where } })
+          return { path: p.path, title: p.title, scanned: true, elements, text: p.text.slice(0, 1200) }
+        })
+        const out = await api<{ steps: { path: string; ref: string; target_text: string; title: string; text: string; action: 'next' | 'click' }[] }>('owner.generate', { ...context(draft), user_type: key, start_when: draft.startWhen, pages })
+        const steps: Step[] = out.steps.map((s) => ({
+          id: newId(), path: s.path, title: s.title, text: s.text, action: s.action,
+          target: (s.ref && refs.get(s.ref)) || (s.target_text ? { text: s.target_text } : null),
+        }))
+        const tutorial: Tutorial = {
+          name: key === EVERYONE ? 'Welcome tour' : `${key} tour`,
+          user_type: key === EVERYONE ? '' : key,
+          start_when: draft.startWhen,
+          start_path: type.start_path || chosen[0] || '',
+          steps,
+          status: 'draft',
+        }
+        const r = await api<{ tutorial: Tutorial }>('owner.save_tutorial', { tutorial })
+        made.push(r.tutorial.id!)
+        setDone((d) => [...d, key])
+      }
+      // Remember the website for next time.
+      const site = useTa.getState().site
+      if (site && site.site_url !== draft.siteUrl) api('owner.update', { patch: { site_url: draft.siteUrl } }).then((r) => useTa.getState().set({ site: r.site })).catch(() => {})
+      await refreshTutorials()
+      toast.success(made.length > 1 ? `${made.length} tutorials written. Check them, then turn them on.` : 'Tutorial written. Check it, then turn it on.')
+      useTa.getState().set({ draft: undefined })
+      onDone(made[0])
+    } catch (e) { setError((e as Error).message) }
+  }
+  useEffect(() => { run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className="card px-8 py-14">
+      <div className="mx-auto max-w-sm text-center">
+        {error ? <p className="text-[17px] font-semibold">That didn’t work</p> : <Loader2 className="mx-auto h-7 w-7 animate-spin text-accent" />}
+        {!error && <p className="mt-4 text-[17px] font-semibold">Writing your tutorial{tuts.length > 1 ? 's' : ''}…</p>}
+        <p className="mt-1 text-[14.5px] text-muted">{error ?? 'Usually 10 to 30 seconds each.'}</p>
+      </div>
+      <div className="mx-auto mt-6 max-w-sm space-y-2">
+        {tuts.map(({ key }) => (
+          <div key={key} className="flex items-center gap-3 rounded-xl border border-line px-4 py-2.5 text-[14px]">
+            {done.includes(key) ? <Check className="h-4 w-4 text-good" /> : <Loader2 className={cn('h-4 w-4 text-muted', !error && 'animate-spin')} />}
+            <span className="font-medium">{key === EVERYONE ? 'Welcome tour' : `${key} tour`}</span>
+          </div>
+        ))}
+      </div>
+      {error && <div className="mt-6 flex justify-center gap-2"><Button variant="secondary" onClick={() => set({ stage: 'pages' })}>Back</Button><Button onClick={run}>Try again</Button></div>}
+    </section>
+  )
+}
+
+export function newDraft(siteUrl = ''): Draft {
+  return { stage: 'site', siteUrl, known: true, prompt: '', publicPages: [], summary: '', hasLogin: false, types: [], perType: true, chosen: {}, suggested: {}, startWhen: 'first_login' }
+}
