@@ -1,0 +1,476 @@
+import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ArrowRight, Check, CircleHelp, Globe, KeyRound, ListChecks, Loader2, Lock, Mail, Plus, ShieldCheck, Sparkles, Users, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { Badge, OptionCard } from '@/components/ui/Controls'
+import { toast } from '@/components/ui/Toast'
+import { ToolIcon } from '@/components/ToolIcon'
+import { useStore } from '@/lib/store'
+import { cn } from '@/lib/cn'
+import { desktop, type ScannedPage } from '@/lib/system'
+import { accessBridge, keyFor, useAccess, type AccessResult, type AccessType, type SignInStep } from '@/lib/access'
+import type { ToolDef } from '@/tools/types'
+import { findTypes } from '@/tools/tutorial/autowrite'
+import { EnsureBot } from '@/tools/support/Setup'
+import { api as supportApi } from '@/tools/support/api'
+import { knownText, shareWithSupport } from './shareWithTools'
+
+/*
+ * The first time a business starts a tool, this short setup runs once:
+ *   website → who uses it → may I sign in? → sign in as each type, one at a time
+ *   → (Support AI) build the Q&A list now or later → done.
+ * Everything found is shared by every tool, so later tools skip it.
+ * No AI credits are used anywhere here.
+ */
+
+type Stage = 'welcome' | 'site' | 'reading' | 'types' | 'permission' | 'signin' | 'signed' | 'qa' | 'finish'
+const tutorialBridge = desktop?.tutorial
+const hostOf = (u: string) => { try { return new URL(/^https?:/i.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, '') } catch { return u } }
+const urlFor = (site: string, p: string) => { try { return new URL(p || '/', /^https?:/i.test(site) ? site : 'https://' + site).href } catch { return site } }
+const ease = [0.22, 1, 0.36, 1] as const
+const one = (name: string) => name.replace(/ies$/, 'y').replace(/s$/, '')
+
+export function FirstRun({ tool }: { tool: ToolDef }) {
+  const a = useAccess()
+  const businessId = useStore((s) => s.business?.id)
+  const sharedDone = a.businessId === businessId && a.status !== 'new'
+  const wantsQa = tool.id === 'support' && !a.toolSteps.support
+  const [stage, setStage] = useState<Stage>(sharedDone ? (wantsQa ? 'qa' : 'finish') : 'welcome')
+  const go = (s: Stage) => setStage(s)
+  const afterShared = () => go(tool.id === 'support' && !useAccess.getState().toolSteps.support ? 'qa' : 'finish')
+
+  const steps: Stage[] = sharedDone ? ['qa'] : ['site', 'types', 'permission', 'signin', ...(wantsQa ? ['qa' as Stage] : [])]
+  const at = Math.max(0, steps.indexOf(stage === 'reading' ? 'site' : stage === 'signed' ? 'signin' : stage))
+
+  const body = (
+    <div className="mx-auto max-w-[680px]">
+      {stage !== 'welcome' && stage !== 'finish' && steps.length > 1 && (
+        <div className="mb-5 flex justify-center gap-1.5">{steps.map((s, i) => <span key={s} className={cn('h-1.5 rounded-full transition-all duration-300', i <= at ? 'w-8 bg-accent' : 'w-4 bg-line')} />)}</div>
+      )}
+      <AnimatePresence mode="wait">
+        <motion.div key={stage} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.28, ease }}>
+          {stage === 'welcome' && <Welcome tool={tool} onGo={() => go('site')} onSkip={() => { useAccess.getState().set({ businessId, status: 'skipped' }); afterShared() }} />}
+          {stage === 'site' && <SiteStep onNext={() => go('reading')} onNoSite={() => { useAccess.getState().set({ businessId, status: 'skipped', siteUrl: '' }); afterShared() }} />}
+          {stage === 'reading' && <ReadingStep onDone={() => go('types')} onBack={() => go('site')} />}
+          {stage === 'types' && <TypesStep onNext={() => go(useAccess.getState().hasLogin ? 'permission' : 'signed')} onBack={() => go('site')} />}
+          {stage === 'permission' && <PermissionStep onYes={() => go('signin')} onNo={afterShared} />}
+          {stage === 'signin' && <SignInStepView onDone={() => go('signed')} />}
+          {stage === 'signed' && <SignedStep onNext={afterShared} />}
+          {stage === 'qa' && <QaStep onDone={() => go('finish')} />}
+          {stage === 'finish' && <Finish tool={tool} />}
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  )
+  // Support AI's knowledge helps spot the user types, so make sure its assistant exists first.
+  return tool.id === 'support' ? <EnsureBot>{body}</EnsureBot> : body
+}
+
+function Card({ icon, title, sub, children }: { icon?: React.ReactNode; title: string; sub?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <section className="card p-8">
+      {icon && <span className="mb-5 grid h-12 w-12 place-items-center rounded-2xl bg-accent/15 text-accent">{icon}</span>}
+      <h2 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{title}</h2>
+      {sub && <p className="mt-2 text-[15.5px] leading-relaxed text-muted">{sub}</p>}
+      {children && <div className="mt-7">{children}</div>}
+    </section>
+  )
+}
+
+/** 0. What's about to happen. */
+function Welcome({ tool, onGo, onSkip }: { tool: ToolDef; onGo: () => void; onSkip: () => void }) {
+  const items = [
+    { icon: Globe, t: 'Check your website' },
+    { icon: Users, t: 'Find the types of people who use it' },
+    { icon: KeyRound, t: 'Sign in as each type, so your tools see what they see' },
+    ...(tool.id === 'support' ? [{ icon: ListChecks, t: 'Offer to build your Q&A list' }] : []),
+  ]
+  return (
+    <section className="card overflow-hidden p-0">
+      <div className="px-8 pb-7 pt-9 text-center">
+        <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 20 }} className="mx-auto w-fit"><ToolIcon id={tool.id} size={64} /></motion.div>
+        <h2 className="mt-5 text-[26px] font-semibold tracking-[-0.025em]">Let’s get {tool.name} ready</h2>
+        <p className="mx-auto mt-2 max-w-md text-[15.5px] text-muted">A few quick questions, about two minutes. You only do this once. Every tool you add later will already know it.</p>
+      </div>
+      <ul className="space-y-1 border-t border-line px-8 py-5">
+        {items.map(({ icon: I, t }, i) => (
+          <motion.li key={t} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.15 + i * 0.07 }} className="flex items-center gap-3 py-1.5 text-[15px]">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-subtle"><I className="h-4 w-4" /></span>{t}
+          </motion.li>
+        ))}
+      </ul>
+      <div className="flex items-center justify-between border-t border-line px-8 py-5">
+        <Button variant="ghost" onClick={onSkip}>Skip for now</Button>
+        <Button variant="accent" size="lg" onClick={onGo}>Let’s go <ArrowRight className="h-4 w-4" /></Button>
+      </div>
+    </section>
+  )
+}
+
+/** 1. Which website? */
+function SiteStep({ onNext, onNoSite }: { onNext: () => void; onNoSite: () => void }) {
+  const business = useStore((s) => s.business)
+  const saved = useAccess((s) => s.siteUrl)
+  const known = business?.website?.url
+  const [other, setOther] = useState(!known)
+  const [url, setUrl] = useState(saved && saved !== known ? saved : '')
+  const siteUrl = (other ? url : known ?? '').trim()
+  const next = () => {
+    const a = useAccess.getState()
+    // A different site means the old sign-ins don't apply.
+    if (a.siteUrl && hostOf(a.siteUrl) !== hostOf(siteUrl)) { accessBridge?.forget().catch(() => {}); a.set({ types: [], publicPages: [], method: undefined }) }
+    a.set({ businessId: business?.id, siteUrl })
+    onNext()
+  }
+  return (
+    <Card icon={<Globe className="h-6 w-6" />} title="Which website do your customers use?" sub="Your website or web app. I’ll look at it and work out who uses it.">
+      <div className="space-y-2.5">
+        {known && <OptionCard selected={!other} onClick={() => setOther(false)} icon={<Globe className="h-[18px] w-[18px]" />} sub="From your business profile">{hostOf(known)}</OptionCard>}
+        <OptionCard selected={other} onClick={() => setOther(true)} icon={<Plus className="h-[18px] w-[18px]" />} sub="Type its address">{known ? 'A different website' : 'My website'}</OptionCard>
+        {other && <div className="pt-1"><Input placeholder="e.g. mywebsite.com.au" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && siteUrl && next()} autoFocus /></div>}
+      </div>
+      {!desktop && <p className="mt-4 rounded-xl bg-subtle px-4 py-3 text-[13.5px] text-muted">Reading your website needs the AI Business Hub desktop app.</p>}
+      <div className="mt-7 flex justify-between">
+        <Button variant="ghost" onClick={onNoSite}>I don’t have one</Button>
+        <Button variant="accent" size="lg" disabled={!siteUrl || !tutorialBridge} onClick={next}>Next <ArrowRight className="h-4 w-4" /></Button>
+      </div>
+    </Card>
+  )
+}
+
+/** 2. Reading the site, finding how people sign in, and who uses it. */
+function ReadingStep({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+  const [status, setStatus] = useState('Opening your website…')
+  const [error, setError] = useState<string>()
+  const run = async () => {
+    setError(undefined)
+    const a = useAccess.getState()
+    try {
+      if (!tutorialBridge) throw new Error('This needs the AI Business Hub desktop app.')
+      const off = tutorialBridge.onProgress((p) => setStatus(`Reading your website… ${p.pages} page${p.pages === 1 ? '' : 's'}`))
+      const r = await tutorialBridge.scan({ key: 'public', urls: [a.siteUrl], max: 12 })
+      off()
+      if (!r.ok) throw new Error(r.error)
+      const pages = r.result.pages
+      setStatus('Finding how people sign in…')
+      let method = a.method
+      if (accessBridge) {
+        const p = await accessBridge.probe(a.siteUrl)
+        if (p.ok && p.result.found) method = { loginUrl: p.result.loginUrl, first: p.result.first, steps: p.result.steps ?? (p.result.first ? [p.result.first] : []), providers: p.result.providers }
+      }
+      setStatus('Working out who uses your site…')
+      const info = await knownText()
+      const business = useStore.getState().business
+      const found = findTypes({ routes: [], pages, info, siteName: business?.name || hostOf(a.siteUrl), about: business?.website?.description || business?.about || '' })
+      const names = found.types.filter((t) => t.name !== 'Everyone')
+      const types: AccessType[] = (names.length ? names : [{ name: 'Everyone', description: '', start_path: '' }]).map((t) => {
+        const old = a.types.find((o) => o.name.toLowerCase() === t.name.toLowerCase())
+        return old ? { ...old, description: t.description || old.description, start_path: t.start_path || old.start_path } : { name: t.name, description: t.description, start_path: t.start_path, key: keyFor(t.name), signedIn: false, pages: [] }
+      })
+      useAccess.getState().set({ publicPages: pages, method, summary: found.summary, hasLogin: !!method || found.hasLogin, types })
+      onDone()
+    } catch (e) { setError((e as Error).message) }
+  }
+  useEffect(() => { run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className="card grid place-items-center px-8 py-20 text-center">
+      {error ? (
+        <>
+          <p className="text-[17px] font-semibold">That didn’t work</p>
+          <p className="mt-1 max-w-md text-[14.5px] text-muted">{error}</p>
+          <div className="mt-6 flex gap-2"><Button variant="secondary" onClick={onBack}>Back</Button><Button onClick={run}>Try again</Button></div>
+        </>
+      ) : (
+        <>
+          <Loader2 className="h-7 w-7 animate-spin text-accent" />
+          <p className="mt-4 text-[17px] font-semibold">{status}</p>
+          <p className="mt-1 text-[14.5px] text-muted">{hostOf(useAccess.getState().siteUrl)}</p>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** 3. Who uses it. */
+function TypesStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
+  const types = useAccess((s) => s.types)
+  const hasLogin = useAccess((s) => s.hasLogin)
+  const [adding, setAdding] = useState('')
+  const set = (t: AccessType[]) => useAccess.getState().set({ types: t })
+  const add = () => {
+    const n = adding.trim().replace(/^./, (c) => c.toUpperCase())
+    if (!n || types.some((t) => t.name.toLowerCase() === n.toLowerCase())) return
+    set([...types.filter((t) => t.name !== 'Everyone'), { name: n, description: '', start_path: '', key: keyFor(n), signedIn: false, pages: [] }])
+    setAdding('')
+  }
+  const remove = (n: string) => { const rest = types.filter((t) => t.name !== n); set(rest.length ? rest : [{ name: 'Everyone', description: '', start_path: '', key: keyFor('Everyone'), signedIn: false, pages: [] }]) }
+  const several = types.length > 1 || types[0]?.name !== 'Everyone'
+  return (
+    <Card icon={<Users className="h-6 w-6" />} title={several ? `I found ${types.length} type${types.length === 1 ? '' : 's'} of users` : 'Who uses your site?'}
+      sub={several ? 'Each type sees different pages after signing in. Remove any that are wrong, or add one I missed.' : 'I couldn’t tell the types apart. If different people see different pages (like customers and staff), add them here.'}>
+      <div className="flex flex-wrap gap-2">
+        {types.map((t, i) => (
+          <motion.span key={t.name} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.05 }} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface py-1.5 pl-3.5 pr-1.5 text-[15px] font-medium" title={t.description}>
+            <Users className="h-4 w-4 text-accent" />{t.name === 'Everyone' ? 'Everyone (one type)' : t.name}
+            <button onClick={() => remove(t.name)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-subtle hover:text-ink" aria-label={`Remove ${t.name}`}><X className="h-3.5 w-3.5" /></button>
+          </motion.span>
+        ))}
+        <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-line py-1 pl-3 pr-1">
+          <input value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder="Add a type" className="w-28 bg-transparent text-[14px] outline-none placeholder:text-faint" />
+          <button onClick={add} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-subtle hover:text-ink" aria-label="Add"><Plus className="h-3.5 w-3.5" /></button>
+        </span>
+      </div>
+      {!hasLogin && <p className="mt-5 rounded-xl bg-subtle px-4 py-3 text-[13.5px] text-muted">I couldn’t find a sign-in on your site, so there’s nothing to sign in to. If it does have one, you can add it later in Settings.</p>}
+      <div className="mt-7 flex justify-between">
+        <Button variant="ghost" onClick={onBack}>Back</Button>
+        <Button variant="accent" size="lg" onClick={onNext}>Looks right <ArrowRight className="h-4 w-4" /></Button>
+      </div>
+    </Card>
+  )
+}
+
+const STEP_WORD: Record<SignInStep, string> = { email: 'email', password: 'password', code: 'a code sent by email', pin: 'a PIN' }
+function methodText(m?: { first: string; steps: SignInStep[]; providers: string[] }) {
+  if (!m) return ''
+  const prov = m.providers.map((p) => p[0].toUpperCase() + p.slice(1))
+  const steps = m.steps.length ? m.steps : m.first ? [m.first as SignInStep] : []
+  if (!steps.length && prov.length) return `“Continue with ${prov.join(' or ')}”`
+  const s = steps.map((x) => STEP_WORD[x]).join(', then ')
+  return s ? s[0].toUpperCase() + s.slice(1) + (prov.length ? ` (or ${prov.join('/')})` : '') : ''
+}
+
+/** 4. May I sign in? */
+function PermissionStep({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
+  const types = useAccess((s) => s.types)
+  const method = useAccess((s) => s.method)
+  const how = methodText(method)
+  const google = !!method && !method.steps.length && method.providers.includes('google')
+  return (
+    <Card icon={<KeyRound className="h-6 w-6" />} title="Can I sign in to a test account for each?"
+      sub={<>To see what {types.length > 1 ? types.map((t) => t.name).join(', ').replace(/, ([^,]*)$/, ' and $1') : 'your users'} see, I need to sign in as each one. I’ll do it myself, one at a time, and only stop to ask you for what the site wants.</>}>
+      <div className="space-y-3">
+        {how && (
+          <div className="flex items-start gap-3 rounded-2xl border border-line p-4">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-subtle"><Mail className="h-[18px] w-[18px]" /></span>
+            <div>
+              <p className="text-[15px] font-semibold">Your site signs in with: {how}</p>
+              <p className="mt-0.5 text-[13.5px] text-muted">{google ? 'So each test account is a Google account. I’ll ask for its email, then its password, and a code if Google sends one.' : 'If it also asks for a password, a code from your email or a PIN, I’ll ask you right then.'}</p>
+            </div>
+          </div>
+        )}
+        <div className="flex items-start gap-3 rounded-2xl border border-line p-4">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-subtle"><ShieldCheck className="h-[18px] w-[18px]" /></span>
+          <div>
+            <p className="text-[15px] font-semibold">Kept safe on this computer</p>
+            <p className="mt-0.5 text-[13.5px] text-muted">Passwords and PINs are locked with this computer’s own encryption and never shown again. Codes are used once and thrown away. I only look around: I never post, pay or change anything.</p>
+          </div>
+        </div>
+        <p className="flex items-center gap-2 px-1 text-[13px] text-muted"><CircleHelp className="h-4 w-4" />Best to use test accounts, not real customers’ accounts.</p>
+      </div>
+      <div className="mt-7 flex justify-between">
+        <Button variant="ghost" onClick={onNo}>Not now</Button>
+        <Button variant="accent" size="lg" disabled={!accessBridge} onClick={onYes}>Yes, sign in <ArrowRight className="h-4 w-4" /></Button>
+      </div>
+      {!accessBridge && <p className="mt-3 text-right text-[13px] text-muted">Update the desktop app to use this.</p>}
+    </Card>
+  )
+}
+
+/** 5. Signing in, one type at a time. */
+function SignInStepView({ onDone }: { onDone: () => void }) {
+  const types = useAccess((s) => s.types)
+  const todo = types.filter((t) => !t.signedIn && !t.skipped)
+  const cur = todo[0]
+  useEffect(() => { if (!cur) onDone() }, [cur]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!cur) return null
+  const n = types.indexOf(cur) + 1
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap justify-center gap-2">
+        {types.map((t) => (
+          <span key={t.name} className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium transition-colors', t.signedIn ? 'border-good/40 bg-good/10 text-good' : t === cur ? 'border-ink text-ink' : 'border-line text-muted', t.skipped && 'line-through opacity-60')}>
+            {t.signedIn ? <Check className="h-3.5 w-3.5" /> : t === cur ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Users className="h-3.5 w-3.5" />}{t.name}
+          </span>
+        ))}
+      </div>
+      <OneSignIn key={cur.name} t={cur} n={n} of={types.length} />
+    </div>
+  )
+}
+
+function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
+  const siteUrl = useAccess((s) => s.siteUrl)
+  const method = useAccess((s) => s.method)
+  const [res, setRes] = useState<AccessResult>()
+  const [busy, setBusy] = useState('Starting…')
+  const [value, setValue] = useState('')
+  const [err, setErr] = useState<string>()
+  const started = useRef(false)
+  const label = t.name === 'Everyone' ? 'your test account' : `a ${one(t.name)}`
+
+  const handle = async (r: { ok: true; result: AccessResult } | { ok: false; error: string }) => {
+    if (!r.ok) { setErr(r.error); setBusy(''); return }
+    const out = r.result
+    if (out.state === 'need' && out.need) {
+      const m = useAccess.getState().method
+      if (m && !m.steps.includes(out.need)) useAccess.getState().set({ method: { ...m, steps: [...m.steps, out.need] } })
+    }
+    if (out.state === 'done') return read(out.url)
+    setRes(out); setValue(''); setBusy('')
+  }
+  const start = async () => {
+    if (!accessBridge) return
+    setErr(undefined); setRes(undefined); setBusy(`Opening the sign-in for ${t.name}…`)
+    handle(await accessBridge.start({ key: t.key, url: siteUrl, loginUrl: method?.loginUrl, provider: method?.providers[0], checkUrl: t.start_path ? urlFor(siteUrl, t.start_path) : undefined }))
+  }
+  const send = async () => {
+    if (!accessBridge || !res?.need || !value.trim()) return
+    const kind = res.need
+    setErr(undefined); setBusy(kind === 'code' ? 'Checking the code…' : 'Signing in…')
+    if (kind === 'email') useAccess.getState().setType(t.name, { email: maskEmail(value) })
+    handle(await accessBridge.answer({ key: t.key, kind, value }))
+  }
+  const manual = async () => {
+    if (!accessBridge) return
+    setBusy('Waiting for you to finish in the window…')
+    handle(await accessBridge.manual({ key: t.key }))
+  }
+  // Signed in: read what this type can see.
+  const read = async (landed?: string) => {
+    if (!tutorialBridge) return
+    setBusy(`Signed in. Looking at what ${t.name} see…`)
+    const pub = new Set(useAccess.getState().publicPages.map((p) => p.path))
+    const urls = [...new Set([landed || siteUrl, t.start_path && urlFor(siteUrl, t.start_path)].filter(Boolean) as string[])]
+    const off = tutorialBridge.onProgress((p) => setBusy(`Looking at what ${t.name} see… ${p.pages} page${p.pages === 1 ? '' : 's'}`))
+    const s = await tutorialBridge.scan({ key: t.key, urls, max: 18 })
+    off()
+    const pages: ScannedPage[] = s.ok ? s.result.pages : []
+    const mine = pages.filter((p) => !pub.has(p.path))
+    const start_path = t.start_path || (landed ? pathOf(landed) : '')
+    useAccess.getState().setType(t.name, { signedIn: true, pages, scannedAt: new Date().toISOString(), start_path })
+    toast.success(`Signed in as ${t.name}${mine.length ? `, read ${mine.length} page${mine.length === 1 ? '' : 's'}` : ''}`)
+  }
+  useEffect(() => { if (!started.current) { started.current = true; start() } }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const skip = () => { accessBridge?.cancel(t.key).catch(() => {}); useAccess.getState().setType(t.name, { skipped: true }) }
+
+  const need = res?.state === 'need' ? res.need : undefined
+  const title = busy ? `Signing in as ${label}` : need === 'email' ? `What’s the email for ${label}?` : need === 'password' ? `What’s the password for ${label}?` : need === 'code' ? `Type the code for ${label}` : need === 'pin' ? `What’s the PIN for ${label}?` : res?.state === 'manual' ? 'I need a hand with this one' : `Signing in as ${label}`
+  const sub = busy ? undefined : need === 'email' ? `The site asks for an email first. Use the ${one(t.name)} test account.` : need === 'code' ? `The site just emailed a code${t.email ? ` to ${t.email}` : ''}. Open that inbox, find the code and type it here.` : need === 'password' ? 'The site is asking for a password. I’ll keep it locked on this computer.' : need === 'pin' ? 'The site is asking for a PIN. I’ll keep it locked on this computer.' : res?.message
+  return (
+    <Card icon={need === 'code' ? <Mail className="h-6 w-6" /> : need ? <Lock className="h-6 w-6" /> : <KeyRound className="h-6 w-6" />} title={title} sub={sub}>
+      <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>
+      {busy ? (
+        <p className="flex items-center gap-2.5 rounded-xl bg-subtle px-4 py-3.5 text-[14.5px]"><Loader2 className="h-4 w-4 animate-spin text-accent" />{busy}</p>
+      ) : need ? (
+        <form onSubmit={(e) => { e.preventDefault(); send() }}>
+          <Input large autoFocus key={need}
+            type={need === 'password' || need === 'pin' ? 'password' : need === 'email' ? 'email' : 'text'}
+            inputMode={need === 'code' || need === 'pin' ? 'numeric' : undefined}
+            autoComplete={need === 'code' ? 'one-time-code' : 'off'}
+            placeholder={need === 'email' ? `${one(t.name).toLowerCase()}@example.com` : need === 'code' ? (res?.boxes && res.boxes > 1 ? '•'.repeat(res.boxes) : 'Code') : need === 'pin' ? 'PIN' : 'Password'}
+            value={value} onChange={(e) => setValue(e.target.value)} error={res?.error} />
+          {res?.error && <p className="mt-2 text-[13.5px] text-bad">{res.error}</p>}
+          <div className="mt-6 flex items-center justify-between">
+            <Button type="button" variant="ghost" onClick={skip}>Skip {t.name}</Button>
+            <Button type="submit" variant="accent" size="lg" disabled={!value.trim()}>Next <ArrowRight className="h-4 w-4" /></Button>
+          </div>
+        </form>
+      ) : (
+        <div>
+          {err && <p className="mb-4 rounded-xl bg-bad/10 px-4 py-3 text-[14px] text-bad">{err}</p>}
+          <div className="flex items-center justify-between">
+            <Button variant="ghost" onClick={skip}>Skip {t.name}</Button>
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={start}>Start again</Button>
+              {res?.state === 'manual' && <Button variant="accent" onClick={manual}>Open the window</Button>}
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  )
+}
+const maskEmail = (e: string) => { const [u, d] = e.trim().toLowerCase().split('@'); return d ? (u.length <= 2 ? u[0] + '•' : u.slice(0, 2) + '•••') + '@' + d : '' }
+const pathOf = (u: string) => { try { const x = new URL(u); return x.hash.startsWith('#/') ? x.hash.slice(1) : x.pathname } catch { return '' } }
+
+/** 6. All signed in. */
+function SignedStep({ onNext }: { onNext: () => void }) {
+  const types = useAccess((s) => s.types)
+  const pub = useAccess((s) => s.publicPages.length)
+  const [busy, setBusy] = useState(true)
+  useEffect(() => {
+    shareWithSupport().catch(() => 0).finally(() => setBusy(false))
+  }, [])
+  const signed = types.filter((t) => t.signedIn)
+  return (
+    <Card icon={<Check className="h-6 w-6" />} title={signed.length ? (signed.length === types.length ? 'Thanks! I’ve signed in to all your users' : `Thanks! I’ve signed in to ${signed.length} of ${types.length}`) : 'All set'}
+      sub={signed.length ? 'I’ve looked at what each one sees. All your tools share this, so you won’t be asked again.' : `I read ${pub} public page${pub === 1 ? '' : 's'} of your site. All your tools share this.`}>
+      {signed.length > 0 && (
+        <div className="space-y-2">
+          {types.map((t) => (
+            <div key={t.name} className="flex items-center gap-3 rounded-xl border border-line px-4 py-3">
+              <span className={cn('grid h-8 w-8 place-items-center rounded-lg', t.signedIn ? 'bg-good/15 text-good' : 'bg-subtle text-muted')}>{t.signedIn ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}</span>
+              <span className="flex-1 text-[15px] font-medium">{t.name}</span>
+              <span className="text-[13px] text-muted">{t.signedIn ? `${t.pages.length} page${t.pages.length === 1 ? '' : 's'} read` : 'Skipped'}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="mt-7 flex items-center justify-end gap-3">
+        {busy && <span className="flex items-center gap-2 text-[13px] text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" />Sharing with your tools…</span>}
+        <Button variant="accent" size="lg" disabled={busy} onClick={onNext}>Next <ArrowRight className="h-4 w-4" /></Button>
+      </div>
+    </Card>
+  )
+}
+
+/** 7. Support AI only: build the Q&A list now, or later. */
+function QaStep({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const nav = useNavigate()
+  const mark = (v: string) => { const a = useAccess.getState(); a.set({ status: a.status === 'new' ? 'done' : a.status, toolSteps: { ...a.toolSteps, support: v } }) }
+  const now = async () => {
+    setBusy(true)
+    try {
+      await shareWithSupport().catch(() => 0)
+      const r = await supportApi<{ added: number }>('owner.qa_generate')
+      mark('qa-done')
+      toast.success(r.added ? `Made ${r.added} questions and answers. Tick the good ones.` : 'Your Q&A list is ready.')
+      nav('/tools/support/learned')
+    } catch (e) { toast.error((e as Error).message); setBusy(false) }
+  }
+  const later = () => { mark('qa-skipped'); onDone() }
+  return (
+    <EnsureBot>
+      <Card icon={<ListChecks className="h-6 w-6" />} title="Want me to build your Q&A list now?"
+        sub="I’ll write the questions your customers are likely to ask, with an answer for each, from your website, your documents and what I just saw. Usually between 100 and 300.">
+        <div className="space-y-2.5 rounded-2xl border border-line p-5 text-[14.5px]">
+          <p className="flex items-start gap-3"><Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" />Your assistant answers these straight away, for free.</p>
+          <p className="flex items-start gap-3"><Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" />You go through them and tap <b>Good</b>, <b>Needs work</b> or <b>Edit</b>.</p>
+          <p className="flex items-start gap-3"><CircleHelp className="mt-0.5 h-4 w-4 shrink-0 text-accent" />Uses no AI credits. You can also do it later from the Q&A list.</p>
+        </div>
+        <div className="mt-7 flex justify-between">
+          <Button variant="ghost" disabled={busy} onClick={later}>Skip, I’ll do it later</Button>
+          <Button variant="accent" size="lg" loading={busy} onClick={now}>Do it now</Button>
+        </div>
+      </Card>
+    </EnsureBot>
+  )
+}
+
+/** 8. Done. */
+function Finish({ tool }: { tool: ToolDef }) {
+  const businessId = useStore((s) => s.business?.id)
+  // Marks the shared setup as finished for this business, so the tool's pages show.
+  useEffect(() => {
+    const a = useAccess.getState()
+    a.set({ businessId, status: a.status === 'new' ? 'done' : a.status, toolSteps: { ...a.toolSteps, [tool.id]: a.toolSteps[tool.id] || 'done' } })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Card icon={<Sparkles className="h-6 w-6" />} title={`${tool.name} is ready`}>
+      <Badge tone="good"><Check className="h-3 w-3" /> Set up</Badge>
+    </Card>
+  )
+}

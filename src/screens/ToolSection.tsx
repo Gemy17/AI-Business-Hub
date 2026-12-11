@@ -11,14 +11,20 @@ import { useStore, useSubscription } from '@/lib/store'
 import { getTool } from '@/tools/registry'
 import type { ToolDef } from '@/tools/types'
 import { cn, daysLeft } from '@/lib/cn'
+import { needsSetup, useAccess } from '@/lib/access'
+import { FirstRun } from '@/onboarding/FirstRun'
 
 /** /tools/:toolId/* — About page before a trial, the tool's own pages after. */
 export function ToolSection() {
   const { toolId = '', '*': rest = '' } = useParams()
   const tool = getTool(toolId)
   const sub = useSubscription(toolId)
+  const access = useAccess()
+  const businessId = useStore((s) => s.business?.id)
   if (!tool || tool.status !== 'available') return <Navigate to="/tools" replace />
   if (!sub) return <ToolAbout tool={tool} />
+  // The first tool a business starts runs a short shared setup (website, user types, sign-ins).
+  if (needsSetup(tool.id, access, businessId)) return <Page><BackToTools /><FirstRun tool={tool} /></Page>
 
   const slug = rest.split('/')[0] ?? ''
   const page = tool.pages.find((p) => p.slug === slug) ?? tool.pages[0]

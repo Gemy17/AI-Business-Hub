@@ -5,6 +5,7 @@ const path = require('node:path')
 const { autoUpdater } = require('electron-updater')
 const { scanSite } = require('./scan.cjs')
 const tutorial = require('./tutorial.cjs')
+const access = require('./access.cjs')
 
 const isMac = process.platform === 'darwin'
 let win
@@ -69,6 +70,15 @@ ipcMain.handle('tai:scan', safe((e, o) => tutorial.scan(o || {}, (p) => { if (!e
 ipcMain.handle('tai:preview', safe((_e, o) => tutorial.preview(o || {})))
 ipcMain.handle('tai:pick', safe((_e, o) => tutorial.pick(o || {})))
 ipcMain.handle('tai:folder', safe(() => tutorial.readFolder(win)))
+// Shared sign-ins for every tool (passwords stay encrypted in here, never sent to the screens).
+ipcMain.handle('access:probe', safe((_e, url) => access.probe(url)))
+ipcMain.handle('access:start', safe((_e, o) => access.start(o || {})))
+ipcMain.handle('access:answer', safe((_e, o) => access.answer(o || {})))
+ipcMain.handle('access:manual', safe((_e, o) => access.manual(o || {})))
+ipcMain.handle('access:cancel', safe((_e, key) => access.cancel(key)))
+ipcMain.handle('access:hints', safe(() => access.hints()))
+ipcMain.handle('access:forget', safe((_e, key) => access.forget(key)))
+ipcMain.handle('access:secure', safe(() => access.canEncrypt()))
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }))
 ipcMain.handle('update:check', () => { if (!app.isPackaged) { send('latest'); return } check() })
 ipcMain.handle('update:install', () => autoUpdater.quitAndInstall(false, true))
