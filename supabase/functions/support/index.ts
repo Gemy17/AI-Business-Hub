@@ -145,7 +145,7 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
   if (!apiKey) return answerWithoutAI(bot, history)
   // Try the free answers first; the AI only runs when nothing saved fits.
   const lastQ = [...history].reverse().find((m) => m.role === 'visitor')?.content ?? ''
-  const free = await freeAnswer(bot, lastQ)
+  const free = await freeAnswer(bot, lastQ, earlierAnswers(history))
   if (free) return { text: free.text, handoff: false, answerId: free.answerId, free: true }
   const knowledge = await loadKnowledge(bot.id)
   const sites = bot.auto_answer ? await businessSites(bot, pageUrl) : []
@@ -204,12 +204,18 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
 // With no AI key yet, answer only when a saved question clearly matches. Otherwise hand to the team.
 const STOP = new Set('a an and are as at be can do does for from how i if in is it me my of on or the to what when where which who why will with you your'.split(' '))
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9$ ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, ''))
-function bestMatch(question: string, pairs: { q: string; a: string; id?: string }[]) {
-  const qw = new Set(words(question))
+// The business's own name is in lots of questions ("what is Junior Jobs", "how do Junior Jobs payments work"),
+// so on its own it must never make two questions look alike. Those words are left out of the comparison.
+function bestMatch(question: string, pairs: { q: string; a: string; id?: string }[], ignore = new Set<string>()) {
+  const all = words(question)
+  const qw = new Set(all.filter((w) => !ignore.has(w)))
   let best = { score: 0, a: '', id: undefined as string | undefined }
   for (const p of pairs) {
-    const pw = words(p.q)
-    if (!pw.length || !qw.size) continue
+    const pAll = words(p.q)
+    const pw = pAll.filter((w) => !ignore.has(w))
+    // A question that's only the business's name ("what is Junior Jobs?") only matches a saved question that's the same.
+    if (!qw.size) { if (!pw.length && pAll.length && pAll.every((w) => all.includes(w))) best = { score: 1, a: p.a, id: p.id }; continue }
+    if (!pw.length) continue
     const hit = pw.filter((w) => qw.has(w)).length
     const score = hit / Math.max(pw.length, qw.size)
     if (score > best.score) best = { score, a: p.a, id: p.id }
@@ -246,24 +252,29 @@ async function flagChat(conv: any, reason: string, message: string) {
 }
 
 // Free answers, no AI call: saved FAQs, answers the team taught, and answers the AI worked out before.
-async function freeAnswer(bot: Bot, question: string): Promise<{ text: string; answerId?: string } | null> {
-  if (!question.trim()) return null
+// "no, I asked...", "that's not what I asked": the last answer was wrong, so don't serve a saved one again.
+const CORRECTION = /^\s*(no+|nah|nope|wrong|not (what|that)|that'?s not|thats not|i (asked|said|meant)|you didn'?t|that (isn'?t|doesn'?t)|huh|what\?)(?=\W|$)/i
+async function freeAnswer(bot: Bot, question: string, earlier: string[] = []): Promise<{ text: string; answerId?: string } | null> {
+  if (!question.trim() || CORRECTION.test(question)) return null
+  const ignore = new Set(words(`${bot.business_name ?? ''}`))
+  const pick = (m: { score: number; a: string; id?: string }, min: number, strict = false) =>
+    (strict ? m.score >= min : m.score > min) && !earlier.includes(m.a.trim()) ? { text: m.a, answerId: m.id } : null
   const { data: kn } = await db.from('knowledge').select('content').eq('bot_id', bot.id)
   const faq = (kn ?? []).flatMap((k) => [...String(k.content).matchAll(/\*\*Q: ([^*]+)\*\*\s*\nA: ([\s\S]*?)(?=\n\n\*\*Q:|\n\n#|$)/g)].map((m) => ({ q: m[1], a: m[2].trim() })))
   const { data: ans } = await db.from('answers').select('id, question, answer, status').eq('bot_id', bot.id).neq('status', 'rejected').order('updated_at', { ascending: false }).limit(1000)
   const checked = (ans ?? []).filter((x) => x.status !== 'learned').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
   const unchecked = (ans ?? []).filter((x) => x.status === 'learned').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
-  const m1 = bestMatch(question, [...faq, ...checked])
-  if (m1.score > 0.5) return { text: m1.a, answerId: m1.id }
+  const m1 = pick(bestMatch(question, [...faq, ...checked], ignore), 0.5)
+  if (m1) return m1
   // Not checked yet: reuse only for a near-identical question.
-  const m2 = bestMatch(question, unchecked)
-  if (m2.score >= 0.75) return { text: m2.a, answerId: m2.id }
-  return null
+  return pick(bestMatch(question, unchecked, ignore), 0.75, true)
 }
+
+const earlierAnswers = (history: { role: string; content: string }[]) => history.filter((m) => m.role === 'ai').map((m) => m.content.trim())
 
 async function answerWithoutAI(bot: Bot, history: { role: string; content: string }[]): Promise<Reply> {
   const question = [...history].reverse().find((m) => m.role === 'visitor')?.content ?? ''
-  const free = await freeAnswer(bot, question)
+  const free = await freeAnswer(bot, question, earlierAnswers(history))
   if (free) return { text: free.text, handoff: false, answerId: free.answerId }
   return { text: HANDOFF_TEXT, handoff: true, reason: 'No matching answer saved yet.' }
 }
