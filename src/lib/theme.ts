@@ -178,7 +178,7 @@ export function buildTheme(brand: Brand): Theme | null {
     radius, btnRadius,
     btnUpper: !!mainBtn?.upper,
     shadow: d.cards.length ? d.cards.filter((c) => c.shadow).length >= d.cards.length / 2 : true,
-    headFont: fonts ? brand.font : undefined,
+    headFont: brand.headFont ?? (fonts ? brand.font : undefined),
     bodyFont: fonts ? d.bodyFont ?? undefined : undefined,
     banner: brand.banner === false ? undefined : { image: d.heroImage, title: d.title, tagline: d.tagline },
     accents,

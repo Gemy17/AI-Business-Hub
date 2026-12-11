@@ -332,4 +332,13 @@ async function scanSite(rawUrl, progress) {
   }
 }
 
-module.exports = { scanSite }
+/** A Google Font by name, as a data URL (the owner picks it in Settings). */
+async function fontByName(name) {
+  const family = String(name || '').trim().replace(/\s+/g, ' ')
+  if (!/^[A-Za-z0-9 ]{2,40}$/.test(family)) throw new Error('Type a font name, like Fredoka')
+  const data = await googleFont(family)
+  if (!data) throw new Error('Couldn’t find that font on Google Fonts')
+  return { family, data }
+}
+
+module.exports = { scanSite, fontByName }

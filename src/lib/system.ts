@@ -15,6 +15,7 @@ interface DesktopBridge {
   installUpdate: () => Promise<void>
   setTheme: (dark: boolean, bar?: { color: string; symbol: string } | null) => Promise<void>
   onUpdate: (cb: (s: UpdateStatus) => void) => () => void
+  getFont?: (name: string) => Promise<{ ok: true; result: { family: string; data: string } } | { ok: false; error: string }>
   scanWebsite?: (url: string) => Promise<{ ok: true; result: ScanResult } | { ok: false; error: string }>
   onScanProgress?: (cb: (p: ScanProgress) => void) => () => void
   /** Tutorial AI: present in app versions from 0.8.0. */

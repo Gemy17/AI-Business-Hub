@@ -94,6 +94,58 @@ function Appearance() {
   )
 }
 
+const FONT_IDEAS = ['Fredoka', 'Baloo 2', 'Lilita One', 'Nunito', 'Poppins', 'Quicksand', 'Rubik', 'Montserrat', 'Outfit', 'Lexend', 'Comfortaa', 'Titan One', 'Luckiest Guy', 'Chewy', 'Paytone One', 'Righteous', 'DM Sans', 'Playfair Display']
+
+/** Heading font: the website's, or one the owner picks (for a font that's only in their logo). Free, from Google Fonts. */
+function FontPicker({ brand, tweak }: { brand: Brand; tweak: (p: Partial<Brand>) => void }) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState('')
+  const current = brand.headFont ?? (brand.fonts !== false ? brand.font : undefined)
+  const pick = async (n: string) => {
+    if (!desktop?.getFont || !n.trim()) return
+    setBusy(n)
+    const r = await desktop.getFont(n.trim())
+    setBusy('')
+    if (!r.ok) { toast.error(r.error); return }
+    tweak({ headFont: r.result })
+    setOpen(false); setName('')
+    toast.success(`Headings now use ${r.result.family}`)
+  }
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[14px] font-medium">Heading font</p>
+          <p className="brand-font truncate text-[20px] font-semibold leading-tight">{current?.family ?? 'Standard'}</p>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          {brand.headFont && <Button variant="ghost" size="sm" onClick={() => tweak({ headFont: undefined })}>Use website’s</Button>}
+          <Button variant="secondary" size="sm" disabled={!desktop?.getFont} onClick={() => setOpen((v) => !v)}>Change</Button>
+        </div>
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+            <div className="mt-3 rounded-xl bg-subtle p-4">
+              <p className="text-[13px] text-muted">If your logo uses a special font, pick it here. Your website’s text uses {brand.font?.family ?? 'a standard font'}.</p>
+              <div className="mt-3 flex gap-2">
+                <div className="flex-1"><Input placeholder="Font name, like Fredoka" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') pick(name) }} /></div>
+                <Button className="h-11" loading={!!busy && busy === name} disabled={!name.trim()} onClick={() => pick(name)}>Use font</Button>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {FONT_IDEAS.map((f) => (
+                  <button key={f} disabled={!!busy} onClick={() => pick(f)} className={cn('h-8 rounded-full border border-line bg-surface px-3 text-[13px] font-medium transition-colors hover:border-ink/30', busy === f && 'animate-pulse')}>{f}</button>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
 const CORNERS: { value: NonNullable<Brand['roundness']>; label: string }[] = [
   { value: 'site', label: 'Like my website' }, { value: 'square', label: 'Square' }, { value: 'soft', label: 'Soft' }, { value: 'round', label: 'Round' },
 ]
@@ -154,12 +206,7 @@ function BusinessDesign() {
                   <p className="label mb-2">Corners</p>
                   <Segmented id="corners" value={brand.roundness ?? 'site'} onChange={(v) => tweak({ roundness: v })} options={CORNERS} />
                 </div>
-                {brand.font && (
-                  <div className="flex items-center justify-between gap-4">
-                    <div><p className="text-[14px] font-medium">Use my website’s font</p><p className="text-[12.5px] text-muted">{brand.font.family}{brand.design?.bodyFont && brand.design.bodyFont.family !== brand.font.family ? ` and ${brand.design.bodyFont.family}` : ''}</p></div>
-                    <Switch checked={brand.fonts !== false} onChange={(v) => tweak({ fonts: v })} label="Use my website’s font" />
-                  </div>
-                )}
+                <FontPicker brand={brand} tweak={tweak} />
                 <div className="flex items-center justify-between gap-4">
                   <div><p className="text-[14px] font-medium">Show my banner on the dashboard</p><p className="text-[12.5px] text-muted">{brand.design?.heroImage ? 'Uses the photo from the top of your website' : 'In your brand colour'}</p></div>
                   <Switch checked={brand.banner !== false} onChange={(v) => tweak({ banner: v })} label="Show my banner" />

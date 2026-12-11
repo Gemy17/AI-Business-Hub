@@ -47,7 +47,7 @@ export function MiniHub({ p, radius = 18, btnRadius = 12, font, name, logo, bann
 export function DesignChoice({ theme, value, onChange, name, logo }: { theme: Theme; value?: 'business' | 'hub'; onChange: (v: 'business' | 'hub') => void; name: string; logo?: string }) {
   const f = theme.headFont
   const opts = [
-    { v: 'business' as const, title: `${name}’s design`, sub: 'Your colours, fonts, buttons and banner', p: theme[theme.native], radius: theme.radius, btnRadius: theme.btnRadius, banner: !!theme.banner, font: f ? `"Preview Head", "${f.family.replace(/["\;{}<>]/g, '')}"` : undefined },
+    { v: 'business' as const, title: `${name}’s design`, sub: 'Your colours, fonts, buttons and banner', p: theme[theme.native], radius: theme.radius, btnRadius: theme.btnRadius, banner: !!theme.banner, font: f ? `"Preview Head", "${f.family.replace(/["\;{}<>]/g, '')}", system-ui, sans-serif` : undefined },
     { v: 'hub' as const, title: 'Standard look', sub: 'Clean black and white', p: HUB.light, radius: 18, btnRadius: 12, font: undefined, banner: false },
   ]
   return (

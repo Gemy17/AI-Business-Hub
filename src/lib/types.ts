@@ -51,6 +51,8 @@ export interface Brand {
   design?: SiteDesign
   /** Owner's tweaks to the business design. */
   roundness?: 'site' | 'square' | 'soft' | 'round'
+  /** Heading font the owner picked (e.g. the font in their logo). Wins over the website's. */
+  headFont?: { family: string; data: string | null }
   fonts?: boolean
   banner?: boolean
 }
