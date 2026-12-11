@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowRight, Bell, Check, ChevronRight, Lock } from 'lucide-react'
+import { ArrowRight, Bell, Check, ChevronRight } from 'lucide-react'
 import { Page } from './AppShell'
 import { NotificationItem } from '@/components/NotificationItem'
 import { PinnedWidgets } from '@/components/ToolWidget'
@@ -25,16 +25,6 @@ function Card({ title, action, children, className, i = 0 }: { title?: string; a
       )}
       {children}
     </motion.section>
-  )
-}
-
-function Stat({ label, value, note, locked, i }: { label: string; value: string; note: string; locked?: boolean; i: number }) {
-  return (
-    <motion.div {...rise(i)} className="card p-7">
-      <p className="flex items-center gap-1.5 text-[14px] font-medium text-muted">{label}{locked && <Lock className="h-3 w-3 text-faint" />}</p>
-      <p className={cn('mt-4 text-[38px] font-semibold leading-none tracking-[-0.03em] tabular-nums', locked && 'text-faint')}>{value}</p>
-      <p className="mt-4 text-[13.5px] text-muted">{note}</p>
-    </motion.div>
   )
 }
 
@@ -78,10 +68,7 @@ export function Dashboard() {
   const design = useStore((s) => s.settings.design)
   const unread = notifications.filter((n) => !n.read).length
   const setup = [
-    { label: 'Create your account', done: true, to: '/settings/account' },
-    { label: 'Add your business details', done: true, to: '/settings/business' },
     { label: 'Add your website', done: !!business.website, to: '/settings/business' },
-    { label: 'Add your ABN', done: business.abn.replace(/\D/g, '').length === 11, to: '/settings/business' },
     { label: 'Match the Hub to your brand', done: design === 'business', to: '/settings/appearance' },
     { label: 'Upload your logo', done: !!business.logo, to: '/settings/business' },
     { label: 'Tell your AI about how you work', done: business.notes.trim().length > 20, to: '/settings/business' },
@@ -105,30 +92,25 @@ export function Dashboard() {
       </motion.div>
       )}
 
-      {/* Stats: only real numbers */}
-      <div className="grid grid-cols-3 gap-5">
-        <Stat i={1} label="Team size" value={business.teamSize.replace(' people', '') || '—'} note="From your business profile" />
-        <Stat i={2} label="Revenue this month" value="—" note="Shows once Bookkeeping AI is connected" locked />
-        <Stat i={3} label="Income this month" value="—" note="Shows once Bookkeeping AI is connected" locked />
-      </div>
-
       <PinnedWidgets />
 
       <div className="mt-5 grid grid-cols-5 gap-5">
-        {/* Notifications */}
-        <Card i={4} className="col-span-3" title="Notifications" action={unread > 0 ? <Badge tone="accent">{unread} new</Badge> : undefined}>
-          {notifications.length ? (
-            <ul className="mt-2 border-t border-line"><AnimatePresence initial={false}>{notifications.slice(0, 5).map((n, i) => <NotificationItem key={n.id} n={n} index={i} />)}</AnimatePresence></ul>
-          ) : (
-            <Empty icon={<Bell className="h-5 w-5" />} title="You’re all caught up" body="When a tool needs something from you, it’ll show up here." />
-          )}
-          {notifications.length > 5 && (
-            <button onClick={() => nav('/notifications')} className="flex w-full items-center justify-center gap-1.5 border-t border-line py-3 text-[13.5px] font-medium text-muted hover:bg-subtle hover:text-ink">See all <ArrowRight className="h-3.5 w-3.5" /></button>
-          )}
+        {/* Tools on the way */}
+        <Card i={2} className={doneCount < setup.length ? 'col-span-3' : 'col-span-5'} title="Your tools" action={<button onClick={() => nav('/tools')} className="text-[13px] font-medium text-muted hover:text-ink">All tools</button>}>
+          <div className="px-7 pb-7 pt-3">
+            <div className="space-y-1">
+              {shown.map((t) => (
+                <button key={t.id} onClick={() => nav(t.status === 'available' ? `/tools/${t.id}` : '/tools')} className="-mx-3 flex w-[calc(100%+24px)] items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle">
+                  <ToolIcon id={t.id} size={40} muted={t.status !== 'available'} />
+                  <div className="min-w-0 flex-1"><p className="text-[15px] font-semibold tracking-tightish">{t.name}</p><p className="truncate text-[13px] text-muted">{subs.some((x) => x.toolId === t.id) ? 'Open' : t.status === 'available' ? '14-day free trial' : 'Coming soon'}</p></div>
+                  {waitlist.includes(t.id) && t.status !== 'available' ? <Bell className="h-4 w-4 text-accent" aria-label="You’ll be notified" /> : <ChevronRight className="h-4 w-4 text-faint" />}
+                </button>
+              ))}
+            </div>
+          </div>
         </Card>
-
-        {/* Setup checklist */}
-        <Card i={5} className="col-span-2" title="Finish setting up" action={<span className="text-[13px] font-medium tabular-nums text-muted">{doneCount} of {setup.length}</span>}>
+        {doneCount < setup.length && (
+        <Card i={3} className="col-span-2" title="Finish setting up" action={<span className="text-[13px] font-medium tabular-nums text-muted">{doneCount} of {setup.length}</span>}>
           <div className="px-7 pb-2 pt-4">
             <div className="h-1.5 overflow-hidden rounded-full bg-line"><motion.div className="h-full rounded-full bg-accent" initial={{ width: 0 }} animate={{ width: `${pct * 100}%` }} transition={{ delay: 0.3, duration: 0.8, ease: [0.22, 1, 0.36, 1] }} /></div>
           </div>
@@ -144,35 +126,22 @@ export function Dashboard() {
             ))}
           </ul>
         </Card>
+        )}
       </div>
 
       <div className="mt-5 grid grid-cols-5 gap-5">
-        {/* Business summary */}
-        <Card i={6} className="col-span-3" title="Your business" action={<button onClick={() => nav('/settings/business')} className="text-[13px] font-medium text-muted hover:text-ink">Edit</button>}>
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-5 px-7 pb-7 pt-5 text-[15px]">
-            <div><dt className="text-[13px] text-muted">Industry</dt><dd className="mt-1 font-medium">{business.industry}</dd></div>
-            <div><dt className="text-[13px] text-muted">Based in</dt><dd className="mt-1 font-medium">{business.state === 'AUS' ? 'Australia-wide' : business.state}</dd></div>
-            <div className="col-span-2"><dt className="text-[13px] text-muted">{business.buildTypes.length ? 'Builds' : 'What you do'}</dt><dd className="mt-1 font-medium">{business.buildTypes.length ? business.buildTypes.join(', ') : business.about || <span className="text-faint">Not added</span>}</dd></div>
-            <div><dt className="text-[13px] text-muted">ABN</dt><dd className="mt-1 font-medium">{business.abn || <span className="text-faint">Not added</span>}</dd></div>
-            <div><dt className="text-[13px] text-muted">Uses</dt><dd className="mt-1 font-medium">{business.currentTools.join(', ')}</dd></div>
-          </dl>
+        {/* Notifications */}
+        <Card i={4} className="col-span-5" title="Notifications" action={unread > 0 ? <Badge tone="accent">{unread} new</Badge> : undefined}>
+          {notifications.length ? (
+            <ul className="mt-2 border-t border-line"><AnimatePresence initial={false}>{notifications.slice(0, 5).map((n, i) => <NotificationItem key={n.id} n={n} index={i} />)}</AnimatePresence></ul>
+          ) : (
+            <Empty icon={<Bell className="h-5 w-5" />} title="You’re all caught up" body="When a tool needs something from you, it’ll show up here." />
+          )}
+          {notifications.length > 5 && (
+            <button onClick={() => nav('/notifications')} className="flex w-full items-center justify-center gap-1.5 border-t border-line py-3 text-[13.5px] font-medium text-muted hover:bg-subtle hover:text-ink">See all <ArrowRight className="h-3.5 w-3.5" /></button>
+          )}
         </Card>
 
-        {/* Tools on the way */}
-        <Card i={7} className="col-span-2" title="Your tools" action={<button onClick={() => nav('/tools')} className="text-[13px] font-medium text-muted hover:text-ink">All tools</button>}>
-          <div className="px-7 pb-7 pt-3">
-            <p className="text-[14.5px] text-muted">{mine.length ? 'Open a tool, or pin its cards to this dashboard.' : 'Every tool comes with a 14-day free trial.'}</p>
-            <div className="mt-4 space-y-1">
-              {shown.map((t) => (
-                <button key={t.id} onClick={() => nav(t.status === 'available' ? `/tools/${t.id}` : '/tools')} className="-mx-3 flex w-[calc(100%+24px)] items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle">
-                  <ToolIcon id={t.id} size={40} muted={t.status !== 'available'} />
-                  <div className="min-w-0 flex-1"><p className="text-[15px] font-semibold tracking-tightish">{t.name}</p><p className="truncate text-[13px] text-muted">{subs.some((x) => x.toolId === t.id) ? 'Open' : t.status === 'available' ? '14-day free trial' : 'Coming soon'}</p></div>
-                  {waitlist.includes(t.id) && t.status !== 'available' ? <Bell className="h-4 w-4 text-accent" aria-label="You’ll be notified" /> : <ChevronRight className="h-4 w-4 text-faint" />}
-                </button>
-              ))}
-            </div>
-          </div>
-        </Card>
       </div>
     </Page>
   )

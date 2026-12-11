@@ -206,7 +206,7 @@ function vars(p: Palette) {
 }
 
 const fontFace = (name: string, f: { family: string; data: string | null }) =>
-  f.data ? `@font-face{font-family:"${name}";src:url(${f.data}) format("woff2");font-weight:100 900;font-display:swap}` : ''
+  f.data ? `@font-face{font-family:"${name}";src:url(${f.data});font-weight:100 900;font-display:swap}` : ''
 const safeFamily = (s: string) => s.replace(/["\\;{}<>]/g, '')
 
 /** The CSS for a theme. Scoped to html.brand-on so turning it off is one class. */
@@ -220,7 +220,7 @@ export function themeCss(t: Theme, scope = 'html.brand-on') {
     `${scope}:not(.dark){${vars(t.light)}color-scheme:light}`,
     `${scope}.dark{${vars(t.dark)}color-scheme:dark}`,
     `${scope}{--r-xl:${Math.round(r * 0.78)}px;--r-2xl:${r}px;--r-3xl:${Math.round(r * 1.33)}px;--r-btn:${t.btnRadius}px;--btn-case:${t.btnUpper ? 'uppercase' : 'none'}}`,
-    head ? `${scope} h1,${scope} h2,${scope} .brand-font{font-family:"Brand Head","${head}",var(--font-body,inherit)}` : '',
+    head ? `${scope} h1,${scope} h2,${scope} .brand-font{font-family:"Brand Head","${head}",${body ? '"Brand Body",' : ''}-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif}` : '',
     body ? `${scope}{--font-body:"Brand Body","${body}"}` : '',
     t.shadow ? '' : `${scope} .card{box-shadow:none}`,
   ].join('\n')

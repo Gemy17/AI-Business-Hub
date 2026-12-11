@@ -34,8 +34,8 @@ const BUILD = [
   { v: 'Granny flats', icon: House }, { v: 'Townhouses & duplexes', icon: Building }, { v: 'Commercial', icon: Warehouse }, { v: 'Something else', icon: Plus },
 ]
 const TEAM = [
-  { v: 'Just me', sub: 'Owner-operator' }, { v: '2–5 people', sub: 'Small crew' }, { v: '6–15 people', sub: 'Growing team' },
-  { v: '16–50 people', sub: 'Established builder' }, { v: '50+ people', sub: 'Large builder' },
+  { v: 'Just me', sub: 'Owner-operator' }, { v: '2–5 people', sub: 'Small team' }, { v: '6–15 people', sub: 'Growing team' },
+  { v: '16–50 people', sub: 'Established business' }, { v: '50+ people', sub: 'Large business' },
 ]
 const HELP = [
   { v: 'Answering customer questions', icon: MessageCircle, tool: 'support' }, { v: 'Bookkeeping & invoices', icon: Calculator, tool: 'bookkeeping' },
@@ -54,7 +54,7 @@ const fmtAbn = (s: string) => s.replace(/\D/g, '').slice(0, 11).replace(/^(\d{2}
 const ease = [0.22, 1, 0.36, 1] as const
 
 const GROUPS = [
-  { title: 'Your business', steps: ['website', 'design', 'name', 'industry', 'what', 'abn', 'state', 'logo'] },
+  { title: 'Your business', steps: ['website', 'design', 'name', 'industry', 'what', 'state', 'logo'] },
   { title: 'Your team', steps: ['team'] },
   { title: 'What you need', steps: ['help', 'current', 'tools'] },
 ]
@@ -73,20 +73,19 @@ export function Onboarding() {
 
   const preview = useMemo(() => (d.site?.design ? buildTheme({ colors: d.site.colors, font: d.site.font ?? undefined, design: d.site.design }) : null), [d.site])
   const steps = [
-    { key: 'website', q: `Welcome, ${first}. Does your business have a website?`, sub: 'We’ll read it to learn about your business, fill in most of this for you, and match the app to your brand.', ok: !!d.site, skip: d.site ? undefined : 'No website' },
-    ...(preview ? [{ key: 'design', q: 'Want your Hub to look like your business?', sub: 'We’ll copy your website’s colours, fonts, buttons and banner onto the whole Hub. It’s free, and you can change it any time in Settings.', ok: !!d.design }] : []),
+    { key: 'website', q: `Welcome, ${first}. Does your business have a website?`, sub: 'We’ll read it and fill in most of this for you.', ok: !!d.site, skip: d.site ? undefined : 'No website' },
+    ...(preview ? [{ key: 'design', q: 'Want your Hub to look like your business?', sub: 'Your colours, fonts and buttons across the whole Hub. You can change it later.', ok: !!d.design }] : []),
     { key: 'name', q: d.site ? 'Is this your business name?' : 'What’s your business called?', sub: 'This is how it’ll show across the app.', ok: d.name.trim().length > 1 },
     { key: 'industry', q: 'What kind of business is it?', sub: 'Your tools will be set up to suit it.', ok: !!d.industry },
     building
       ? { key: 'what', q: 'What do you build?', sub: 'Pick all that apply.', ok: d.buildTypes.length > 0 }
-      : { key: 'what', q: 'What does your business do?', sub: 'A sentence or two in your own words. Your AI tools will read this.', ok: d.about.trim().length > 10 },
-    { key: 'abn', q: 'What’s your ABN?', sub: 'Your tools will use it for invoices and BAS.', ok: d.abn.replace(/\D/g, '').length === 11, skip: 'Add later' },
+      : { key: 'what', q: 'What does your business do?', sub: 'A sentence or two is enough.', ok: d.about.trim().length > 10 },
     { key: 'state', q: 'Where are you based?', sub: 'So your tools follow the right rules.', ok: !!d.state },
     { key: 'logo', q: 'Add your logo', sub: 'Optional. It shows on your dashboard.', ok: true, skip: d.logo ? undefined : 'Skip' },
     { key: 'team', q: 'How big is your team?', sub: 'Including yourself.', ok: !!d.teamSize },
     { key: 'help', q: 'What do you want the most help with?', sub: 'Pick all that apply.', ok: d.helpWith.length > 0 },
     { key: 'current', q: 'What do you use right now?', sub: 'So your tools can connect to it later.', ok: d.currentTools.length > 0 },
-    { key: 'tools', q: 'Which tools should we tell you about first?', sub: 'None are out yet. We’ll let you know the moment each one is ready.', ok: true },
+    { key: 'tools', q: 'Which tools should we tell you about first?', sub: 'We’ll let you know when each one is ready.', ok: true },
   ]
   const s = steps[step]!
   const last = step === steps.length - 1
@@ -163,7 +162,7 @@ export function Onboarding() {
               )}
               <div className="min-w-0">
                 <p className="truncate text-[15px] font-semibold">{d.name.trim() || 'Your business'}</p>
-                <p className="truncate text-[12.5px] text-white/50">{[d.state === 'AUS' ? 'Australia-wide' : d.state, d.abn && `ABN ${d.abn}`].filter(Boolean).join(' · ') || 'Your details appear here'}</p>
+                <p className="truncate text-[12.5px] text-white/50">{(d.state === 'AUS' ? 'Australia-wide' : d.state) || 'Your details appear here'}</p>
               </div>
             </div>
             {(d.industry || d.teamSize) && (
@@ -352,7 +351,7 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
             <p className="text-[12.5px] font-medium text-muted">Brand font</p>
             {site.font ? (
               <>
-                {site.font.data && <style>{`@font-face{font-family:"Scan ${site.font.family}";src:url(${site.font.data}) format("woff2");font-weight:100 900}`}</style>}
+                {site.font.data && <style>{`@font-face{font-family:"Scan ${site.font.family}";src:url(${site.font.data});font-weight:100 900}`}</style>}
                 <p className="mt-1.5 truncate text-[22px] font-semibold" style={{ fontFamily: `"Scan ${site.font.family}", "${site.font.family}", inherit` }}>{site.font.family}</p>
               </>
             ) : <p className="mt-2 text-[13px] text-faint">Not found, we’ll keep the default</p>}

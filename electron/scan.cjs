@@ -24,12 +24,28 @@ const EXTRACT = `(() => {
     if (el.tagName === 'A' || /^H[12]$/.test(el.tagName)) add(cs.color, 1)
   }
   const fam = (el) => el ? getComputedStyle(el).fontFamily : ''
+  // Which fonts the text really uses, weighted by how much text: headings and everything.
+  const fontUse = {}, headUse = {}
+  let fn = 0
+  for (const el of document.querySelectorAll('body *')) {
+    if (++fn > 5000) break
+    let len = 0
+    for (const c of el.childNodes) if (c.nodeType === 3) len += c.textContent.trim().length
+    if (len < 2) continue
+    const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue
+    const f = getComputedStyle(el).fontFamily
+    fontUse[f] = (fontUse[f] || 0) + len
+    if (/^H[1-3]$/.test(el.tagName) || /hero|title|heading|logo|brand/i.test(String(el.className))) headUse[f] = (headUse[f] || 0) + len * (el.tagName === 'H1' ? 3 : 1)
+  }
+  const loadedFonts = [...new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/["']/g, '').trim()))]
+  const fontFiles = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => /\\.(woff2?|ttf|otf)(\\?|#|$)/i.test(u)).slice(0, 40)
   const fontFaces = []
   for (const sheet of document.styleSheets) {
     let rules; try { rules = sheet.cssRules } catch { continue }
     for (const r of rules) if (r.constructor.name === 'CSSFontFaceRule') {
-      const m = r.style.getPropertyValue('src').match(/url\\(["']?([^"')]+)["']?\\)\\s*format\\(["']?woff2/)
-      if (m) fontFaces.push({ family: r.style.getPropertyValue('font-family').replace(/["']/g, '').trim(), weight: r.style.getPropertyValue('font-weight'), url: abs(m[1]) })
+      const src = r.style.getPropertyValue('src')
+      const m = src.match(/url\\(["']?([^"')]+\\.woff2[^"')]*)["']?\\)/) || src.match(/url\\(["']?([^"')]+\\.(?:woff|ttf|otf)[^"')]*)["']?\\)/)
+      if (m) fontFaces.push({ family: r.style.getPropertyValue('font-family').replace(/["']/g, '').trim(), weight: r.style.getPropertyValue('font-weight'), style: r.style.getPropertyValue('font-style'), range: r.style.getPropertyValue('unicode-range'), url: abs(m[1]) })
     }
   }
   const googleFonts = [...document.querySelectorAll('link[href*="fonts.googleapis.com"]')].map((l) => l.href)
@@ -38,7 +54,7 @@ const EXTRACT = `(() => {
   return {
     url: location.href, title: document.title, siteName: meta('meta[property="og:site_name"]'), description: meta('meta[name="description"]') || meta('meta[property="og:description"]'),
     themeColor: meta('meta[name="theme-color"]'), ogImage: abs(meta('meta[property="og:image"]')), icons, logoImgs, colors,
-    fonts: { heading: fam(document.querySelector('h1, h2')), body: fam(document.body) }, fontFaces: fontFaces.slice(0, 40), googleFonts, links, text,
+    fonts: { heading: fam(document.querySelector('h1, h2')), body: fam(document.body), use: fontUse, headUse, loaded: loadedFonts, files: fontFiles }, fontFaces: fontFaces.slice(0, 40), googleFonts, links, text,
   }
 })()`
 
@@ -165,22 +181,54 @@ function pickColors(colors, themeColor) {
   return out.slice(0, 4)
 }
 
-const firstFamily = (f) => String(f || '').split(',')[0].replace(/["']/g, '').trim()
-const GENERIC = /^(serif|sans-serif|system-ui|-apple-system|blinkmacsystemfont|segoe ui|arial|helvetica|times new roman|inherit|ui-sans-serif)$/i
+const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-sans-serif|ui-serif|ui-monospace|-apple-system|blinkmacsystemfont|segoe ui|segoe ui variable.*|roboto|helvetica neue|helvetica|arial|times new roman|times|georgia|inherit|initial|apple color emoji|segoe ui emoji|segoe ui symbol|noto color emoji)$/i
+const families = (stack) => String(stack || '').split(',').map((f) => f.replace(/["']/g, '').trim()).filter(Boolean)
+const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '')
 
-async function getFont(family, fontFaces, googleFonts) {
+// The font a stack really shows: the first one the page actually has (loaded,
+// or declared with @font-face). A name the page lists but never loads is skipped.
+function realFamily(stack, have) {
+  const list = families(stack)
+  return list.find((f) => have.has(norm(f)) && !GENERIC.test(f)) || null
+}
+function pickFamily(use, have, fallbackStack) {
+  const ranked = Object.entries(use || {}).sort((a, b) => b[1] - a[1])
+  for (const [stack] of ranked) { const f = realFamily(stack, have); if (f) return f }
+  return realFamily(fallbackStack, have) || families(fallbackStack).find((f) => !GENERIC.test(f)) || null
+}
+
+const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' }
+const covers = (range) => !range || String(range).split(',').some((r) => { const m = r.trim().match(/^U\+([\da-f?]+)(?:-([\da-f]+))?$/i); if (!m) return false; const a = parseInt(m[1].replace(/\?/g, '0'), 16), b = m[2] ? parseInt(m[2], 16) : parseInt(m[1].replace(/\?/g, 'f'), 16); return a <= 0x61 && b >= 0x7a }) // has basic latin letters
+
+async function googleFont(family) {
+  const q = encodeURIComponent(family).replace(/%20/g, '+')
+  for (const spec of [`${q}:wght@100..900`, `${q}:wght@400;700`, q]) {
+    try {
+      const r = await net.fetch(`https://fonts.googleapis.com/css2?family=${spec}&display=swap`, { headers: UA })
+      if (!r.ok) continue
+      const css = await r.text()
+      // Each face is "/* subset */ @font-face { ... }": take the plain latin one.
+      const faces = [...css.matchAll(/\/\*\s*([\w-]+)\s*\*\/\s*@font-face\s*\{([^}]*)\}/g)].map((m) => ({ subset: m[1], body: m[2] }))
+      const face = faces.find((f) => f.subset === 'latin' && /font-style:\s*normal/.test(f.body)) || faces.find((f) => f.subset === 'latin') || (faces.length ? null : { body: css })
+      const url = face && (face.body.match(/url\((https:[^)]+\.woff2)\)/) || [])[1]
+      if (url) { const d = await fetchDataUrl(url, 900_000); if (d) return d }
+    } catch {}
+  }
+  return null
+}
+
+async function getFont(family, first, weight) {
   if (!family || GENERIC.test(family)) return null
-  // 1) the site's own @font-face (woff2)
-  const face = fontFaces.find((f) => f.family.toLowerCase() === family.toLowerCase() && /^(600|700|bold|normal|400|)$/.test(String(f.weight).trim())) || fontFaces.find((f) => f.family.toLowerCase() === family.toLowerCase())
-  if (face) { const d = await fetchDataUrl(face.url, 400_000); if (d) return { family, data: d } }
-  // 2) Google Fonts
-  try {
-    const cssUrl = googleFonts[0] && googleFonts[0].includes(encodeURIComponent(family).replace(/%20/g, '+')) ? googleFonts[0] : `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, '+')}:wght@600&display=swap`
-    const css = await (await net.fetch(cssUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36' } })).text()
-    const blocks = css.split('@font-face').filter((b) => /latin/.test(b) && !/latin-ext/.test(b))
-    const m = (blocks[0] || css).match(/url\((https:[^)]+\.woff2)\)/)
-    if (m) { const d = await fetchDataUrl(m[1], 400_000); if (d) return { family, data: d } }
-  } catch {}
+  const n = norm(family)
+  // 1) the site's own @font-face, the latin part, nearest weight
+  const faces = first.fontFaces.filter((f) => norm(f.family) === n && !/italic/i.test(f.style || '') && covers(f.range))
+  const w = (f) => { const v = parseInt(String(f.weight)) || (/bold/i.test(f.weight) ? 700 : 400); return Math.abs(v - weight) - (/\.woff2/i.test(f.url) ? 1 : 0) }
+  for (const f of faces.sort((a, b) => w(a) - w(b))) { const d = await fetchDataUrl(f.url, 900_000); if (d) return { family, data: d } }
+  // 2) font files the page downloaded whose name matches
+  for (const u of (first.fonts.files || []).filter((x) => norm(decodeURIComponent(x.split('/').pop() || '')).includes(n))) { const d = await fetchDataUrl(u, 900_000); if (d) return { family, data: d } }
+  // 3) Google Fonts
+  const g = await googleFont(family)
+  if (g) return { family, data: g }
   return { family, data: null }
 }
 
@@ -258,10 +306,12 @@ async function scanSite(rawUrl, progress) {
 
     progress({ step: 'brand' })
     const colors = pickColors(first.colors, first.themeColor).map(([r, g, b]) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''))
-    const headingFamily = firstFamily(first.fonts.heading)
-    const bodyFamily = firstFamily(first.fonts.body)
-    const font = await getFont(headingFamily, first.fontFaces, first.googleFonts) || await getFont(bodyFamily, first.fontFaces, first.googleFonts)
-    const bodyFont = bodyFamily && bodyFamily !== headingFamily ? await getFont(bodyFamily, first.fontFaces, first.googleFonts) : font
+    const have = new Set([...(first.fonts.loaded || []), ...first.fontFaces.map((f) => f.family)].map(norm))
+    for (const g of first.googleFonts) { const m = String(g).match(/family=([^&:]+)/g) || []; m.forEach((x) => have.add(norm(decodeURIComponent(x.slice(7).replace(/\+/g, ' '))))) }
+    const bodyFamily = pickFamily(first.fonts.use, have, first.fonts.body)
+    const headingFamily = pickFamily(first.fonts.headUse, have, first.fonts.heading) || bodyFamily
+    const font = await getFont(headingFamily, first, 700) || await getFont(bodyFamily, first, 400)
+    const bodyFont = bodyFamily && bodyFamily !== headingFamily ? await getFont(bodyFamily, first, 400) : font
     const logo = await pickLogo(first)
     const design = look ? await tidyDesign(look) : null
     if (design) design.bodyFont = bodyFont && bodyFont.family ? bodyFont : null

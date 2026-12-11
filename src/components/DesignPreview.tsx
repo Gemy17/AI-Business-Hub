@@ -52,7 +52,7 @@ export function DesignChoice({ theme, value, onChange, name, logo }: { theme: Th
   ]
   return (
     <div className="grid grid-cols-2 gap-3">
-      {f?.data && <style>{`@font-face{font-family:"Preview Head";src:url(${f.data}) format("woff2");font-weight:100 900}`}</style>}
+      {f?.data && <style>{`@font-face{font-family:"Preview Head";src:url(${f.data});font-weight:100 900}`}</style>}
       {opts.map((o, i) => {
         const on = value === o.v
         return (

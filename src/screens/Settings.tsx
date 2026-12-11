@@ -176,7 +176,7 @@ function BusinessDesign() {
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent"><Sparkles className="h-5 w-5" /></span>
               <div>
                 <p className="text-[15px] font-semibold">Make the Hub look like your business</p>
-                <p className="mt-1 text-[13.5px] text-muted">We read your website and copy its colours, fonts, buttons, cards and banner onto the whole Hub. It’s free and uses no AI credits. You can switch back any time.</p>
+                <p className="mt-1 text-[13.5px] text-muted">Uses your website’s colours, fonts and buttons. Free, and you can switch back any time.</p>
               </div>
             </div>
             <div className="mt-4 flex gap-2">
@@ -218,7 +218,7 @@ function WebsiteSettings() {
           <Button variant="secondary" className="h-11" loading={busy} disabled={!desktop?.scanWebsite || !url.trim()} onClick={scan}><RefreshCw className="h-4 w-4" /> {b.website ? 'Read again' : 'Read website'}</Button>
         </div>
         <p className="text-[13px] text-muted">
-          {b.website ? `Read ${b.website.pages.length} pages on ${new Date(b.website.scannedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'long' })}. Every AI tool uses this to learn your business.` : 'Add your website and every AI tool will learn your business from it.'}
+          {b.website ? `Read ${b.website.pages.length} pages on ${new Date(b.website.scannedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'long' })}.` : 'Your AI tools learn your business from it.'}
         </p>
       </div>
     </Section>
