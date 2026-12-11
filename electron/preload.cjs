@@ -25,6 +25,16 @@ contextBridge.exposeInMainWorld('desktop', {
       return () => ipcRenderer.removeListener('tai:progress', l)
     },
   },
+  access: {
+    probe: (url) => ipcRenderer.invoke('access:probe', url),
+    start: (o) => ipcRenderer.invoke('access:start', o),
+    answer: (o) => ipcRenderer.invoke('access:answer', o),
+    manual: (o) => ipcRenderer.invoke('access:manual', o),
+    cancel: (key) => ipcRenderer.invoke('access:cancel', key),
+    hints: () => ipcRenderer.invoke('access:hints'),
+    forget: (key) => ipcRenderer.invoke('access:forget', key),
+    secure: () => ipcRenderer.invoke('access:secure'),
+  },
   onUpdate: (cb) => {
     const l = (_e, s) => cb(s)
     ipcRenderer.on('update-status', l)
