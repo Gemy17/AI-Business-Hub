@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { AlertTriangle, Check, Copy, MessageCircle, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
-import { Badge, Switch } from '@/components/ui/Controls'
+import { Badge, Segmented, Switch } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import { api, embedCode, useSupport, type Bot } from './api'
@@ -23,6 +23,7 @@ export function InstallPage() {
       <div className="space-y-5">
         <EmbedCard bot={bot} />
         <LearningCard bot={bot} />
+        <HistoryCard bot={bot} />
       </div>
       <LookCard bot={bot} />
     </div>
@@ -93,6 +94,29 @@ function LearningCard({ bot }: { bot: Bot }) {
         <p className="mt-1.5 text-[12.5px] text-muted">Even with the AI on, questions about these go straight to your team.</p>
         <div className="mt-3 flex justify-end"><Button size="sm" loading={busy} disabled={topics === bot.human_topics} onClick={() => update({ human_topics: topics }, 'Saved')}>Save topics</Button></div>
       </div>
+    </section>
+  )
+}
+
+function HistoryCard({ bot }: { bot: Bot }) {
+  const mode = bot.history_mode ?? 'off'
+  const set = async (history_mode: Bot['history_mode']) => {
+    try { const r = await api<{ bot: Bot }>('owner.update', { patch: { history_mode } }); useSupport.getState().set({ bot: r.bot }); toast.success('Saved. Your website chat updates straight away.') } catch (e) { toast.error((e as Error).message) }
+  }
+  const NOTE: Record<Bot['history_mode'], string> = {
+    off: 'Chats aren’t kept for customers. Each chat clears after 30 minutes or when they tap New chat. You still see every chat here.',
+    on: 'Every customer’s chats are saved. A history button in the chat lets them reopen or archive old chats.',
+    choose: 'Customers get a “Save my chats” switch. If they turn it on, they can reopen and archive old chats. If not, chats clear like normal.',
+  }
+  return (
+    <section id="history" className="card scroll-mt-6 p-6">
+      <h3 className="text-[17px] font-semibold tracking-tightish">Chat history for customers</h3>
+      <p className="mt-1 text-[14.5px] text-muted">Choose whether people can see their old chats in the chat bubble. This never uses AI credits.</p>
+      <div className="mt-4">
+        <Segmented id="history-mode" value={mode} onChange={set} options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On for everyone' }, { value: 'choose', label: 'Let customers choose' }]} />
+      </div>
+      <p className="mt-3 text-[13.5px] text-muted">{NOTE[mode]}</p>
+      {mode !== 'off' && <p className="mt-2 text-[12.5px] text-muted">Saved chats stay on the customer’s own device. If your site has logins and you added <code className="rounded bg-subtle px-1 py-0.5">data-user</code>, each signed-in person only ever sees their own chats, even on a shared computer.</p>}
     </section>
   )
 }

@@ -15,7 +15,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { 
 // Haiku: the low-cost model. It only runs when the free answer search below finds nothing.
 const MODEL = 'claude-haiku-5-5'
 // The current chat bubble version (see VERSION in widget/support-ai.js). Older cached copies update themselves.
-const WIDGET_VERSION = 3
+const WIDGET_VERSION = 4
 const MAX_TEXT = 2000
 const MAX_KNOWLEDGE_CHARS = 400_000
 
@@ -29,8 +29,8 @@ class HttpError extends Error { constructor(public status: number, msg: string) 
 const fail = (status: number, msg: string): never => { throw new HttpError(status, msg) }
 const clean = (s: unknown, max = MAX_TEXT) => String(s ?? '').replace(/\u0000/g, '').trim().slice(0, max)
 
-type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; auto_answer: boolean; human_topics: string; created_at: string }
-const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', has_ai_key: !!aiKey(b), created_at: b.created_at })
+type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; auto_answer: boolean; human_topics: string; history_mode: string; created_at: string }
+const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', history_mode: b.history_mode || 'off', has_ai_key: !!aiKey(b), created_at: b.created_at })
 // One platform-wide AI key (a Supabase secret) used for every business, kept hidden from them.
 const aiKey = (b: Bot) => Deno.env.get('ANTHROPIC_API_KEY') || b.ai_key || ''
 const JUNIOR_JOBS_TOPICS = `Payments, charges and refunds
@@ -63,7 +63,7 @@ async function messagesAfter(conversationId: string, afterId = 0) {
 
 // ---------- AI ----------
 
-const HANDOFF_TEXT = 'Good question. I’m not sure about that one, so I’ve passed it to a team member. They’ll reply right here as soon as they can. If you need to go, leave your name and email below and they’ll get back to you.'
+const HANDOFF_TEXT = 'Good question. I’m not sure about that one, so I’ve passed it to a team member. They’ll reply right here as soon as they can.'
 
 async function loadKnowledge(botId: string) {
   const { data } = await db.from('knowledge').select('title, content, kind').eq('bot_id', botId).order('created_at')
@@ -315,7 +315,7 @@ async function handle(body: any) {
   // Chat bubble (public)
   if (a === 'widget.config') {
     const b = await botByKey(body.key)
-    return { bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, business_name: b.business_name, widget_version: WIDGET_VERSION }
+    return { bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, business_name: b.business_name, widget_version: WIDGET_VERSION, history_mode: b.history_mode || 'off' }
   }
   if (a === 'widget.send') {
     const b = await botByKey(body.key)
@@ -341,7 +341,8 @@ async function handle(body: any) {
       if (conv.status !== 'human') await addMessage(conv.id, 'ai', REFUSE_TEXT)
     } else if (conv.status !== 'human') {
     // The AI always tries first. Only while a team member is actively chatting (status "human") does it stay quiet.
-      const { data: hist } = await db.from('messages').select('role, content').eq('conversation_id', conv.id).order('id', { ascending: false }).limit(30)
+      // Only this sitting of the chat (the last 30 minutes) goes to the AI, so reopening an old saved chat costs nothing extra.
+      const { data: hist } = await db.from('messages').select('role, content').eq('conversation_id', conv.id).gt('created_at', new Date(Date.now() - 30 * 60000).toISOString()).order('id', { ascending: false }).limit(20)
       let reply: Reply
       try { reply = await askClaude(b, (hist ?? []).reverse(), conv.page_url) } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
       if (reply.flag) {
@@ -373,11 +374,26 @@ async function handle(body: any) {
     const conv = await conversationFor(b, body.conversation_id, body.visitor_id)
     return { status: conv.status, rating: conv.rating, messages: (await messagesAfter(conv.id, Number(body.after_id ?? 0))).filter((m) => m.role !== 'system') }
   }
+  if (a === 'widget.history') {
+    // Saved chats: the browser keeps the list of its own chat ids; we only return the ones that belong to this person.
+    const b = await botByKey(body.key)
+    if ((b.history_mode || 'off') === 'off') return { chats: [] }
+    const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 100).map((x: unknown) => clean(x, 64)).filter((x: string) => /^[0-9a-f-]{36}$/.test(x))
+    if (!ids.length) return { chats: [] }
+    const { data: convs } = await db.from('conversations').select('id, created_at, last_message_at').eq('bot_id', b.id).eq('visitor_id', clean(body.visitor_id, 100)).in('id', ids)
+    const found = convs ?? []
+    const first: Record<string, string> = {}
+    if (found.length) {
+      const { data: msgs } = await db.from('messages').select('conversation_id, content, id').in('conversation_id', found.map((c) => c.id)).eq('role', 'visitor').order('id').limit(2000)
+      for (const m of msgs ?? []) if (!first[m.conversation_id]) first[m.conversation_id] = m.content
+    }
+    return { chats: found.map((c) => ({ id: c.id, title: (first[c.id] ?? 'New chat').slice(0, 80), created_at: c.created_at, last_message_at: c.last_message_at })).sort((x, y) => y.last_message_at.localeCompare(x.last_message_at)) }
+  }
   if (a === 'widget.human') {
     // The "Talk to a person" button.
     const b = await botByKey(body.key)
     const conv = await conversationFor(b, body.conversation_id, body.visitor_id)
-    if (conv.status !== 'waiting' && conv.status !== 'human') await handOff(conv, 'The visitor asked to talk to a person', 'No problem. I’ve asked a team member to jump in. They’ll reply right here as soon as they can. If you need to go, leave your name and email below and they’ll get back to you.')
+    if (conv.status !== 'waiting' && conv.status !== 'human') await handOff(conv, 'The visitor asked to talk to a person', 'No problem. I’ve asked a team member to jump in. They’ll reply right here as soon as they can.')
     const fresh = await conversationFor(b, conv.id)
     return { status: fresh.status, messages: (await messagesAfter(conv.id, Number(body.after_id ?? 0))).filter((m) => m.role !== 'system') }
   }
@@ -402,7 +418,7 @@ async function handle(body: any) {
     await db.from('conversations').update({ rating: yes ? 'yes' : 'no', rated_at: now, ...(yes ? {} : { not_helpful: true }) }).eq('id', conv.id)
     await addMessage(conv.id, 'system', yes ? 'Visitor said: yes, that answered it' : 'Visitor said: no, that didn’t answer it')
     if (yes) await addMessage(conv.id, 'ai', 'Great, glad that helped! Ask anything else any time.')
-    else if (conv.status !== 'waiting' && conv.status !== 'human') await handOff(conv, 'Visitor said the answer didn’t help', 'Sorry about that. I’ve passed your question to a team member. They’ll reply right here as soon as they can. If you need to go, leave your name and email below and they’ll get back to you.')
+    else if (conv.status !== 'waiting' && conv.status !== 'human') await handOff(conv, 'Visitor said the answer didn’t help', 'Sorry about that. I’ve passed your question to a team member. They’ll reply right here as soon as they can.')
     const fresh = await conversationFor(b, conv.id)
     return { status: fresh.status, rating: fresh.rating, messages: (await messagesAfter(conv.id, Number(body.after_id ?? 0))).filter((m) => m.role !== 'system') }
   }
@@ -436,6 +452,7 @@ async function handle(body: any) {
       const patch: Record<string, string | boolean> = {}
       if (p.auto_answer !== undefined) patch.auto_answer = !!p.auto_answer
       if (p.human_topics !== undefined) patch.human_topics = clean(p.human_topics, 3000)
+      if (p.history_mode !== undefined) patch.history_mode = ['off', 'on', 'choose'].includes(p.history_mode) ? p.history_mode : 'off'
       if (p.bot_name !== undefined) patch.bot_name = clean(p.bot_name, 60) || 'Support'
       if (p.greeting !== undefined) patch.greeting = clean(p.greeting, 300)
       if (p.accent !== undefined && /^#[0-9a-f]{6}$/i.test(p.accent)) patch.accent = p.accent

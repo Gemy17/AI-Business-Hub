@@ -26,6 +26,8 @@ export interface Bot {
   auto_answer: boolean
   /** One per line: topics that always go to a person. */
   human_topics: string
+  /** Chat history in the bubble: off (chats clear), on for everyone, or each person chooses. */
+  history_mode: 'off' | 'on' | 'choose'
   has_ai_key: boolean
   created_at: string
 }
