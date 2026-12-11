@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, CheckCircle2, Flag, ListChecks, MessageSquareText, Pencil, Search, Sparkles, ThumbsDown, ThumbsUp, Trash2, Wand2 } from 'lucide-react'
+import { Check, CheckCircle2, Flag, ListChecks, Pencil, Search, Sparkles, ThumbsDown, ThumbsUp, Trash2, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Badge, Empty, Segmented } from '@/components/ui/Controls'
 import { Input, Textarea } from '@/components/ui/Input'
@@ -20,20 +20,21 @@ type Filter = 'to_check' | 'approved' | 'all'
 export function LearnedPage() {
   const [filter, setFilter] = useState<Filter>('to_check')
   const [search, setSearch] = useState('')
-  const [skipSetup, setSkipSetup] = useState(false)
   const { value, error, reload } = useLive<{ answers: LearnedAnswer[]; counts: QACounts }>('owner.answers', { filter }, 30000)
   const { refresh } = useStats()
   const changed = () => { reload(); refresh() }
-  const counts = value?.counts
+  // Only the Q&As built for the owner (the starter list), not answers from customer chats.
+  const raw = value?.counts
+  const counts = raw && { ...raw, total: raw.starter, approved: raw.starter_approved, to_check: raw.starter - raw.starter_approved }
   const list = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const all = value?.answers ?? []
+    const all = (value?.answers ?? []).filter((a) => a.source === 'starter')
     // Ones the owner flagged come first, so they get fixed.
     const sorted = [...all].sort((a, b) => Number(!!b.feedback) - Number(!!a.feedback))
     return q ? sorted.filter((a) => (a.question + ' ' + a.answer + ' ' + (a.topic ?? '')).toLowerCase().includes(q)) : sorted
   }, [value, search])
 
-  if (value && counts && counts.starter === 0 && !skipSetup) return <BuildList onBuilt={changed} counts={counts} onSkip={() => setSkipSetup(true)} />
+  if (value && counts && counts.starter === 0) return <BuildList onBuilt={changed} />
 
   return (
     <div className="space-y-5">
@@ -53,7 +54,7 @@ export function LearnedPage() {
       {error && <p className="text-[14px] text-muted">{error}</p>}
       {!value && !error && <div className="space-y-3">{[0, 1].map((i) => <div key={i} className="h-32 animate-pulse rounded-2xl bg-subtle" />)}</div>}
       {value && !list.length && (
-        <div className="card p-10"><Empty icon={<Sparkles className="h-5 w-5" />} title={search ? 'Nothing matches that' : filter === 'to_check' ? 'Nothing left to check' : 'Nothing here yet'} body={filter === 'to_check' && !search ? 'New answers the AI works out in customer chats will show up here for you to check.' : ''} /></div>
+        <div className="card p-10"><Empty icon={<Sparkles className="h-5 w-5" />} title={search ? 'Nothing matches that' : filter === 'to_check' ? 'Nothing left to check' : 'Nothing here yet'} body={filter === 'to_check' && !search ? 'Every answer is checked. Add more info in Knowledge, then tap Find more questions.' : ''} /></div>
       )}
       <AnimatePresence initial={false}>
         {list.map((a) => <AnswerCard key={a.id} a={a} onChange={changed} />)}
@@ -78,7 +79,7 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
         <div className="flex-1">
           <h3 className="text-[17px] font-semibold tracking-tightish">{ready ? 'Your Q&A list is all checked. Ready to publish.' : `${counts.approved} of ${counts.total} answers checked`}</h3>
           <p className="mt-1 text-[14px] text-muted">{ready
-            ? 'Every starter answer is approved. Put the chat bubble on your website whenever you like. New answers from customer chats will still show up here to check.'
+            ? 'Every starter answer is approved. Put the chat bubble on your website whenever you like.'
             : 'Read each answer. Tap Good if it’s right, or Needs work and say what’s wrong, then fix it. Checked answers are given straight to customers, at no AI cost.'}</p>
           <div className="mt-4 h-2 overflow-hidden rounded-full bg-subtle"><motion.div className={`h-full rounded-full ${ready ? 'bg-emerald-500' : 'bg-accent'}`} initial={false} animate={{ width: `${pct}%` }} /></div>
         </div>
@@ -92,7 +93,7 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
 }
 
 /** First time: add the website and documents, then build the starter list. */
-function BuildList({ onBuilt, counts, onSkip }: { onBuilt: () => void; counts: QACounts; onSkip: () => void }) {
+function BuildList({ onBuilt }: { onBuilt: () => void }) {
   const { value: kn, reload } = useLive<{ items: KnowledgeItem[] }>('owner.knowledge', {}, 0)
   const [busy, setBusy] = useState(false)
   const items = kn?.items ?? []
@@ -118,7 +119,6 @@ function BuildList({ onBuilt, counts, onSkip }: { onBuilt: () => void; counts: Q
         </ol>
         <div className="mt-6 flex items-center gap-3">
           <Button variant="accent" loading={busy} disabled={!items.length} onClick={build}><Wand2 className="h-4 w-4" /> Build my Q&A list</Button>
-          {counts.total > 0 && <Button variant="ghost" onClick={onSkip}>See {counts.total} answer{counts.total === 1 ? '' : 's'} from customer chats</Button>}
         </div>
       </section>
       <AddKnowledge onAdded={reload} />
@@ -144,7 +144,6 @@ const STATUS: Record<LearnedAnswer['status'], { label: string; tone: 'accent' | 
 }
 
 function AnswerCard({ a, onChange }: { a: LearnedAnswer; onChange: () => void }) {
-  const nav = useNavigate()
   const [mode, setMode] = useState<'view' | 'edit' | 'flag'>('view')
   const [q, setQ] = useState(a.question)
   const [ans, setAns] = useState(a.answer)
@@ -198,7 +197,6 @@ function AnswerCard({ a, onChange }: { a: LearnedAnswer; onChange: () => void })
               <Button size="sm" variant="secondary" onClick={() => setMode('flag')}><Flag className="h-4 w-4" /> Needs work</Button>
               <Button size="sm" variant="secondary" onClick={() => setMode('edit')}><Pencil className="h-4 w-4" /> Edit</Button>
               <Button size="sm" variant="ghost" loading={busy === 'delete'} onClick={() => run('delete', 'Removed')}><Trash2 className="h-4 w-4" /> Remove</Button>
-              {a.conversation_id && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => nav(`/tools/support/team?list=all&chat=${a.conversation_id}`)}><MessageSquareText className="h-4 w-4" /> See the chat</Button>}
             </div>
           )}
         </>
