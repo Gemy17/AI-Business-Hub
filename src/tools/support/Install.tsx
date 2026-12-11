@@ -105,8 +105,8 @@ function HistoryCard({ bot }: { bot: Bot }) {
   }
   const NOTE: Record<Bot['history_mode'], string> = {
     off: 'Chats aren’t kept for customers. Each chat clears after 30 minutes or when they tap New chat. You still see every chat here.',
-    on: 'Every customer’s chats are saved. A history button in the chat lets them reopen or archive old chats.',
-    choose: 'Customers get a “Save my chats” switch. If they turn it on, they can reopen and archive old chats. If not, chats clear like normal.',
+    on: 'Every customer’s chats are saved. A history button at the top left of the chat lets them reopen or archive old chats.',
+    choose: 'Customers get a small “Save” switch at the top of the chat. While it’s on, a history button appears top left to reopen or archive old chats. If it’s off, chats clear like normal.',
   }
   return (
     <section id="history" className="card scroll-mt-6 p-6">

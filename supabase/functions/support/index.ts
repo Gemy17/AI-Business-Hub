@@ -15,7 +15,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { 
 // Haiku: the low-cost model. It only runs when the free answer search below finds nothing.
 const MODEL = 'claude-haiku-5-5'
 // The current chat bubble version (see VERSION in widget/support-ai.js). Older cached copies update themselves.
-const WIDGET_VERSION = 4
+const WIDGET_VERSION = 5
 const MAX_TEXT = 2000
 const MAX_KNOWLEDGE_CHARS = 400_000
 
