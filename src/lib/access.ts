@@ -88,7 +88,7 @@ export function accessReady() {
 export const typeByName = (name: string) => useAccess.getState().types.find((t) => t.name.toLowerCase() === name.toLowerCase())
 
 /** The desktop app's sign-in helper (from version 0.9.0). */
-export interface AccessResult { same?: boolean; state: 'done' | 'need' | 'manual'; need?: SignInStep; boxes?: number; message?: string; error?: string; url?: string; already?: boolean; failed?: boolean }
+export interface AccessResult { same?: boolean; creating?: boolean; state: 'done' | 'need' | 'manual'; need?: SignInStep; boxes?: number; message?: string; error?: string; url?: string; already?: boolean; failed?: boolean }
 type Res<T> = Promise<{ ok: true; result: T } | { ok: false; error: string }>
 export interface AccessBridge {
   probe: (url: string) => Res<{ found: boolean; loginUrl: string; first: '' | SignInStep; steps?: SignInStep[]; password: boolean; providers: string[] }>
