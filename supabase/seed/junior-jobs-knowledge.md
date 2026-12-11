@@ -10,6 +10,9 @@ Source: the Junior Jobs app (desktop installer v1.0.0, full app content) and the
 - It's free to sign up for everyone and takes less than 5 minutes.
 - It works in a web browser and can be added to a phone's home screen like an app (no App Store needed). There is also a desktop app for Windows.
 
+**Q: What is Junior Jobs?**
+A: Junior Jobs (juniorjobs.au) is an Australian platform that connects teens aged 12 to 18 (called Juniors) with trusted local people (called Posters) who need everyday jobs done, like washing the car, mowing the lawn, walking the dog, pet sitting or helping in the garden. Parents set up their Junior, then share Junior Jobs with family, friends and neighbours, who post jobs and pay through the app. It is free to sign up and works in your browser or on your phone.
+
 ## How it works (4 steps)
 1. **Post a Job**: a Poster (friend, family member, neighbour) chooses a task, date, time and pay. Juniors are notified.
 2. **Juniors Apply**: interested Juniors apply. The Poster reviews applicants by ratings, badges and experience, then assigns the best fit.
