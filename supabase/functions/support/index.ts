@@ -15,7 +15,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { 
 // Haiku: the low-cost model. It only runs when the free answer search below finds nothing.
 const MODEL = 'claude-haiku-5-5'
 // The current chat bubble version (see VERSION in widget/support-ai.js). Older cached copies update themselves.
-const WIDGET_VERSION = 6
+const WIDGET_VERSION = 7
 const MAX_TEXT = 2000
 const MAX_KNOWLEDGE_CHARS = 400_000
 
@@ -213,26 +213,44 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
 }
 
 // ---------- starter Q&A list (free: no AI) ----------
-// Makes an answer fit the owner's chosen tone without AI: "simple" keeps the first 1 to 2 sentences (or 3 steps),
-// "friendly" keeps a few sentences, "detailed" keeps it all.
-const firstSentences = (t: string, n: number) => t.split(/(?<=[.!?])\s+/).slice(0, n).join(' ').trim()
+// Makes an answer fit the owner's chosen tone without AI. Each tone has a hard limit, so no answer is ever long:
+// "simple" is 1 to 2 short sentences (at most 170 characters), "friendly" a few sentences (360), "detailed" 900.
+const CAP: Record<string, { sent: number; chars: number; steps: number }> = { simple: { sent: 2, chars: 170, steps: 2 }, friendly: { sent: 4, chars: 360, steps: 4 }, detailed: { sent: 12, chars: 900, steps: 10 } }
+// Splits into sentences, but not after a list number like "1." or "2)".
+const SENT = /(?<!(?:^|\s)\d{1,2}[.)])(?<=[.!?])\s+/
+const STEP = /^(\d+[.)]|-|\u2022)\s+/
+const firstSentences = (t: string, n: number) => { const m = t.match(STEP); const body = m ? t.slice(m[0].length) : t; return ((m ? m[0] : '') + body.split(SENT).slice(0, n).join(' ')).trim() }
 function shorten(answer: string, tone: string) {
-  if (tone === 'detailed') return answer
-  const maxSent = tone === 'simple' ? 2 : 4, maxChars = tone === 'simple' ? 220 : 480
-  const lines = answer.split('\n').map((l) => l.trim()).filter(Boolean)
-  const steps = lines.filter((l) => /^(\d+[.)]|-|\u2022)\s/.test(l))
-  if (steps.length >= 2) {
-    const lead = lines[0] && !/^(\d+[.)]|-|\u2022)\s/.test(lines[0]) ? [lines[0]] : []
-    // Simple: each step is cut to its first sentence, without the bits in brackets.
-    const step = (l: string) => { if (tone !== 'simple') return l; const m = l.match(/^(\d+[.)]|-|\u2022)\s+(.*)$/)!; return `${m[1]} ${firstSentences(m[2].replace(/\s*\([^)]*\)/g, ''), 1)}` }
-    return [...lead, ...steps.slice(0, tone === 'simple' ? 3 : 6).map(step)].join('\n')
+  const cap = CAP[tone] ?? CAP.simple
+  // No emoji, no bits in brackets for short tones, no markdown.
+  const tidy = (l: string) => l.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}️]/gu, '').replace(/\*\*/g, '').replace(/\s*\([^)]*\)/g, (m) => (tone === 'detailed' ? m : '')).replace(/\s+/g, ' ').trim()
+  const lines = answer.split('\n').map(tidy).filter(Boolean)
+  const out: string[] = []
+  const add = (t: string) => { const next = [...out, t].join(' ').length; if (out.length && next > cap.chars) return false; out.push(t); return true }
+  let sentences = 0, steps = 0
+  for (const line of lines) {
+    if (STEP.test(line)) {
+      // A numbered or bulleted step: keep its first sentence.
+      if (steps >= cap.steps) break
+      if (!add(firstSentences(line, 1))) break
+      steps++
+      continue
+    }
+    let stop = false
+    for (const x of line.split(SENT)) {
+      if (sentences >= cap.sent || !add(x)) { stop = true; break }
+      // A lead-in like "To do this:" doesn't count as one of the sentences.
+      if (!/:$/.test(x)) sentences++
+    }
+    if (stop || (steps && sentences >= cap.sent)) break
   }
-  const text = lines.join(' ')
-  const sentences = text.split(/(?<=[.!?])\s+/)
-  let out = ''
-  for (const x of sentences.slice(0, maxSent)) { if (out && (out + ' ' + x).length > maxChars) break; out += (out ? ' ' : '') + x }
-  out = out.trim() || text.slice(0, maxChars)
-  return out.length > maxChars ? out.slice(0, out.lastIndexOf(' ', maxChars)) + '\u2026' : out
+  // Don't end on a lead-in like "To do this:" with nothing after it.
+  while (out.length > 1 && /:$/.test(out[out.length - 1])) out.pop()
+  let text = out.join(tone === 'detailed' ? '\n' : ' ').replace(/:$/, '.').trim() || lines.join(' ')
+  // A list written inline ("...for everyone: 1. Stay safe...") that doesn't fit is left out, keeping the lead-in.
+  if (text.length > cap.chars) { const li = text.search(/:\s*1[.)]\s/); if (li > 30) text = text.slice(0, li) + '.' }
+  if (text.length > cap.chars) { const cut = text.slice(0, cap.chars); const end = Math.max(...[...cut.matchAll(/[^\d\s][.!?](?=\s)/g)].map((m) => (m.index ?? 0) + 1), -1); const comma = cut.lastIndexOf(','); text = end > cap.chars * 0.5 ? cut.slice(0, end + 1) : comma > cap.chars * 0.5 ? cut.slice(0, comma) + '.' : cut.slice(0, cut.lastIndexOf(' ')) + '…' }
+  return text
 }
 // The owner's "always send to a person" topics, as a test for questions. Each topic line is split into short phrases
 // ("Payments, charges and refunds" -> payments / charges / refunds); a question matches when it has all of a phrase's words.
@@ -279,6 +297,36 @@ function extractQA(sources: { title: string; content: string }[], keepCase = new
     }
   }
   return out
+}
+
+// What the Q&A list is built from: the business's website and documents. Replies the team typed in the inbox
+// ("Answered by the team") are left out: they're one-off answers, not part of the generated list.
+async function qaSources(botId: string) {
+  const { data } = await db.from('knowledge').select('title, content, source').eq('bot_id', botId).order('created_at')
+  return (data ?? []).filter((k) => k.source !== 'Team reply' && k.title !== 'Answered by the team') as { title: string; content: string }[]
+}
+const SILLY = /^what should i know about\b/i
+// Tidies the starter list the owner already has: removes "What should I know about…" questions, team replies and
+// topics that always go to a person, and makes every answer fit the current tone (unless the owner wrote it).
+async function cleanStarter(b: Bot, kn?: { title: string; content: string }[]) {
+  kn = kn ?? await qaSources(b.id)
+  const tone = toneOf(b)
+  const orig = new Map(extractQA(kn, new Set(words(b.business_name ?? ''))).map((x) => [x.question.toLowerCase(), x.answer]))
+  const personOnly = personTopics(b)
+  const { data } = await db.from('answers').select('id, question, answer, status, topic').eq('bot_id', b.id).eq('source', 'starter').limit(2000)
+  const drop: string[] = [], fix: { id: string; answer: string }[] = []
+  for (const a of data ?? []) {
+    if (SILLY.test(a.question) || a.topic === 'Answered by the team' || personOnly(a.question)) { drop.push(a.id); continue }
+    const o = orig.get(String(a.question).toLowerCase())
+    // An answer the owner typed themselves matches no tone of the original, so it's left as they wrote it.
+    const untouched = !o || ['simple', 'friendly', 'detailed'].some((t) => shorten(o, t) === a.answer) || o === a.answer || a.answer.length > CAP.detailed.chars
+    if (!untouched) continue
+    const next = shorten(o ?? a.answer, tone)
+    if (next !== a.answer) fix.push({ id: a.id, answer: next })
+  }
+  for (let i = 0; i < drop.length; i += 100) await db.from('answers').delete().eq('bot_id', b.id).in('id', drop.slice(i, i + 100))
+  for (const f of fix) await db.from('answers').update({ answer: f.answer }).eq('bot_id', b.id).eq('id', f.id)
+  return { removed: drop.length, shortened: fix.length }
 }
 
 // With no AI key yet, answer only when a saved question clearly matches. Otherwise hand to the team.
@@ -585,13 +633,15 @@ async function handle(body: any) {
       if (p.instructions !== undefined) patch.instructions = clean(p.instructions, 4000)
       if (p.business_name !== undefined) patch.business_name = clean(p.business_name, 120)
       const { data } = await db.from('bots').update(patch).eq('id', b.id).select().single()
+      // A new tone re-fits every answer in the Q&A list straight away.
+      if (patch.tone && patch.tone !== b.tone) await cleanStarter(data as Bot)
       return { bot: publicBot(data) }
     }
     case 'owner.stats': {
       const { data } = await db.from('conversations').select('status, needed_human, ai_answers, created_at, handoff_at, seen_by_owner, rating, not_helpful, flagged, flag_seen').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(5000)
       const convs = data ?? []
       const { count: questions } = await db.from('messages').select('id, conversations!inner(bot_id)', { count: 'exact', head: true }).eq('role', 'visitor').eq('conversations.bot_id', b.id)
-      const { count: learnedCount } = await db.from('answers').select('id', { count: 'exact', head: true }).eq('bot_id', b.id).in('status', ['learned', 'trusted', 'draft'])
+      const { count: learnedCount } = await db.from('answers').select('id', { count: 'exact', head: true }).eq('bot_id', b.id).eq('source', 'starter').neq('status', 'approved').neq('status', 'rejected')
       const since = Date.now() - 7 * 86400000
       const days: { date: string; chats: number }[] = []
       for (let i = 13; i >= 0; i--) {
@@ -687,7 +737,7 @@ async function handle(body: any) {
     }
     case 'owner.answers': {
       // Answers the AI worked out itself, for the owner to check.
-      let q = db.from('answers').select('*').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(1000)
+      let q = db.from('answers').select('*').eq('bot_id', b.id).eq('source', 'starter').order('created_at', { ascending: true }).limit(1000)
       if (body.filter === 'to_check') q = q.in('status', ['learned', 'trusted', 'draft'])
       else if (body.filter === 'approved') q = q.eq('status', 'approved')
       else q = q.neq('status', 'rejected')
@@ -720,20 +770,26 @@ async function handle(body: any) {
     }
     case 'owner.qa_generate': {
       // Builds the starter Q&A list from the business's website and documents. Free: no AI.
-      const { data: kn } = await db.from('knowledge').select('title, content').eq('bot_id', b.id).order('created_at')
-      if (!(kn ?? []).some((k) => String(k.content).trim().length > 200)) fail(400, 'Add your website or a document first, so there is something to build questions from.')
-      // Rebuild: start the list again (e.g. after changing the tone). Answers the owner already ticked are kept.
-      if (body.rebuild) await db.from('answers').delete().eq('bot_id', b.id).eq('source', 'starter').neq('status', 'approved')
-      const { data: have } = await db.from('answers').select('question').eq('bot_id', b.id).limit(2000)
+      const kn = await qaSources(b.id)
+      if (!kn.some((k) => String(k.content).trim().length > 200)) fail(400, 'Add your website or a document first, so there is something to build questions from.')
+      const limit = Math.min(300, Math.max(10, Number(body.count) || 100))
+      // Rebuild: start the list again (e.g. after changing the tone). Answers the owner already ticked are kept,
+      // made to fit the tone, and count towards the number asked for.
+      if (body.rebuild) {
+        await db.from('answers').delete().eq('bot_id', b.id).eq('source', 'starter').neq('status', 'approved')
+        await cleanStarter(b, kn)
+      }
+      const { data: have } = await db.from('answers').select('question, source').eq('bot_id', b.id).limit(2000)
       const existing = (have ?? []).map((x) => ({ q: x.question, a: '' }))
+      const starterNow = (have ?? []).filter((x) => x.source === 'starter').length
+      const room = body.rebuild ? Math.max(0, limit - starterNow) : limit
       const ignore = new Set(words(b.business_name ?? ''))
       const rows: Record<string, string>[] = []
-      const limit = Math.min(300, Math.max(10, Number(body.count) || 300))
       const personOnly = personTopics(b)
-      for (const it of extractQA(kn ?? [], ignore)) {
-        if (rows.length >= limit) break
+      for (const it of extractQA(kn, ignore)) {
+        if (rows.length >= room) break
         const question = clean(it.question, 300), answer = clean(shorten(it.answer, toneOf(b)), 4000)
-        if (!question || !answer) continue
+        if (!question || !answer || SILLY.test(question)) continue
         // Topics that always go to a person (like refunds) aren't answered by the assistant, so they don't go in the list.
         if (personOnly(question)) continue
         if (bestMatch(question, existing, ignore).score >= 0.75) continue

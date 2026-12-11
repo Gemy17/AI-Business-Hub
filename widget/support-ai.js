@@ -10,7 +10,7 @@
   window.__supportAI = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one straight away. Bump this together with WIDGET_VERSION in the server.
-  var VERSION = 6
+  var VERSION = 7
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
   var script = document.currentScript || document.querySelector('script[data-bot]')
   if (!script) return
@@ -30,6 +30,9 @@
   var userName = script.getAttribute('data-user-name') || ''
   // Which kind of user they're signed in as (e.g. Junior), so answers are just for them.
   var userType = script.getAttribute('data-user-type') || ''
+  // The Hub's "Try it first" preview is a small window that stands for a full page (e.g. 1280x800), so the spot
+  // the owner dragged the bubble to is scaled down to fit it.
+  var PREVIEW = /^(\d+)x(\d+)$/.exec(script.getAttribute('data-preview') || '')
   var visitor = userId ? 'u_' + String(userId).slice(0, 90) : anon
   var EXPIRE_MS = 30 * 60 * 1000 // a chat disappears after 30 minutes with no messages
   function touch() { store.set('seen:' + visitor, String(Date.now())) }
@@ -232,14 +235,24 @@
     }).catch(function () {})
   }
   // The owner picks where the bubble sits (Install & settings). It stays in that spot as people scroll.
+  var placed = null
   function applyPlacement(p) {
+    if (p) placed = p
+    p = placed
     if (!p || (p.side !== 'left' && p.side !== 'right')) return
     var side = p.side, other = side === 'left' ? 'right' : 'left'
-    var phone = window.innerWidth <= 480 // on phones it keeps the same side, in the corner
-    host.style[side] = (phone ? 16 : Number(p.x) || 20) + 'px'; host.style[other] = 'auto'; host.style.bottom = (phone ? 16 : Number(p.y) || 20) + 'px'
+    var w = window.innerWidth, h = window.innerHeight
+    var phone = !PREVIEW && w <= 480 // on phones it keeps the same side, in the corner
+    var x = Number(p.x) || 20, y = Number(p.y) || 20
+    if (PREVIEW) { x = x * w / Number(PREVIEW[1]); y = y * h / Number(PREVIEW[2]) }
+    if (phone) { x = 16; y = 16 }
+    // Never off the screen, whatever its size.
+    x = Math.max(8, Math.min(x, w - 76)); y = Math.max(8, Math.min(y, h - 76))
+    host.style[side] = Math.round(x) + 'px'; host.style[other] = 'auto'; host.style.bottom = Math.round(y) + 'px'
     panel.style[side] = '0'; panel.style[other] = 'auto'
     dot.style[side] = '2px'; dot.style[other] = 'auto'
   }
+  window.addEventListener('resize', function () { applyPlacement(); if (panel.classList.contains('open')) fitPanel() })
   // Open the panel upwards, or downwards when the bubble sits high up the page.
   function fitPanel() {
     var r = host.getBoundingClientRect(), above = r.top - 16, below = window.innerHeight - r.bottom - 16
