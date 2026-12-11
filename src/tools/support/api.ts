@@ -28,6 +28,12 @@ export interface Bot {
   human_topics: string
   /** Chat history in the bubble: off (chats clear), on for everyone, or each person chooses. */
   history_mode: 'off' | 'on' | 'choose'
+  /** how it writes: simple (short), friendly or detailed */
+  tone: 'simple' | 'friendly' | 'detailed'
+  /** where the bubble sits on the page */
+  placement: { side: 'left' | 'right'; x: number; y: number }
+  /** kinds of users, e.g. "Junior, Parent, Poster" */
+  user_types: string
   has_ai_key: boolean
   created_at: string
 }

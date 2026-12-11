@@ -10,7 +10,7 @@
   window.__supportAI = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one straight away. Bump this together with WIDGET_VERSION in the server.
-  var VERSION = 5
+  var VERSION = 6
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
   var script = document.currentScript || document.querySelector('script[data-bot]')
   if (!script) return
@@ -28,6 +28,8 @@
   if (!anon) { anon = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('visitor', anon) }
   var userId = script.getAttribute('data-user') || ''
   var userName = script.getAttribute('data-user-name') || ''
+  // Which kind of user they're signed in as (e.g. Junior), so answers are just for them.
+  var userType = script.getAttribute('data-user-type') || ''
   var visitor = userId ? 'u_' + String(userId).slice(0, 90) : anon
   var EXPIRE_MS = 30 * 60 * 1000 // a chat disappears after 30 minutes with no messages
   function touch() { store.set('seen:' + visitor, String(Date.now())) }
@@ -52,7 +54,7 @@
   }
 
   function call(action, data) {
-    var body = Object.assign({ action: action, key: KEY, visitor_id: visitor, visitor_name: userName || undefined }, data || {})
+    var body = Object.assign({ action: action, key: KEY, visitor_id: visitor, visitor_name: userName || undefined, visitor_type: userType || undefined }, data || {})
     return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
       return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Error'); return j })
     })
@@ -104,7 +106,9 @@
     '.list{flex:1;overflow-y:auto;padding:8px}.it{display:flex;align-items:center;gap:8px;padding:10px;border-radius:12px;cursor:pointer}.it:hover{background:#f4f4f2}.it .tt{flex:1;min-width:0}.it .t1{font-size:13.5px;color:#111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.it .t2{font-size:11.5px;color:#888;margin-top:2px}' +
     '.it .ib{border:0;background:none;color:#888;font-size:12px;cursor:pointer;padding:4px 6px;border-radius:8px}.it .ib:hover{background:#e9e9e7;color:#111}.empty{text-align:center;color:#888;font-size:13px;padding:30px 16px}' +
     '.brand{text-align:center;font-size:11px;color:#a3a3a0;padding:0 0 8px;background:#fff}' +
-    '@media (max-width:480px){.panel{position:fixed;inset:0;width:auto;max-width:none;height:auto;max-height:none;border-radius:0;bottom:0}}' +
+    // Phones: a sheet above the button (not the whole screen), and 16px text so iPhones don't zoom in while typing.
+    '@media (max-width:480px){.panel{position:fixed!important;left:8px!important;right:8px!important;top:auto!important;bottom:84px!important;width:auto;max-width:none;height:min(72vh,560px);max-height:calc(100dvh - 104px)!important;border-radius:16px}}' +
+    '@media (max-width:480px),(pointer:coarse){.foot textarea{font-size:16px}}' +
     '</style>' +
     '<div class="panel" part="panel"><div class="head"><button class="hbtn" title="Your past chats" aria-label="Your past chats"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Here to help</div></div><label class="hsave" title="Save my chats on this device"><span>Save</span><button class="sw" aria-label="Save my chats"></button></label><button class="new" title="Start a new chat"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New</button><button class="x" aria-label="Close">\u00d7</button></div>' +
     '<div class="hist"><div class="hh"><span>Your chats</span><button class="hclose">Back to chat</button></div><div class="tabs"><button data-t="hist" class="on">Chats</button><button data-t="arch">Archived</button></div><div class="list"></div></div>' +
@@ -132,8 +136,10 @@
   }
   function note(text) { var n = document.createElement('div'); n.className = 'note'; n.textContent = text; body.appendChild(n); scroll() }
   var typingEl = null
-  function typing(on) {
-    if (on && !typingEl) { typingEl = document.createElement('div'); typingEl.className = 'typing'; typingEl.innerHTML = '<span class="t">One sec, working on that</span><i></i><i></i><i></i>'; body.appendChild(typingEl); scroll() }
+  // Dots while it looks for a saved answer; "One moment" while the AI works one out.
+  function typing(on, label) {
+    if (on && !typingEl) { typingEl = document.createElement('div'); typingEl.className = 'typing'; typingEl.innerHTML = '<span class="t"></span><i></i><i></i><i></i>'; body.appendChild(typingEl) }
+    if (on) { var t = typingEl.querySelector('.t'); t.textContent = label || ''; t.style.display = label ? '' : 'none'; body.appendChild(typingEl); scroll() }
     if (!on && typingEl) { typingEl.remove(); typingEl = null }
   }
   function show(list) {
@@ -191,10 +197,17 @@
     var tmp = document.createElement('div'); tmp.className = 'm v'; tmp.textContent = text; body.appendChild(tmp); scroll()
     if (status !== 'human') typing(true)
     touch()
-    call('widget.send', { conversation_id: convId, text: text, page_url: location.href, after_id: lastId }).then(function (r) {
-      typing(false); tmp.remove()
+    call('widget.send', { conversation_id: convId, text: text, page_url: location.href, after_id: lastId, two_step: true }).then(function (r) {
+      tmp.remove()
       if (!convId) { body.innerHTML = '' }
       convId = r.conversation_id; store.set('conv:' + visitor, convId); touch(); remember(convId)
+      show(r.messages)
+      if (!r.needs_ai) return r
+      // No saved answer fits: the AI works one out.
+      typing(true, 'One moment\u2026')
+      return call('widget.ai', { conversation_id: convId, after_id: lastId })
+    }).then(function (r) {
+      typing(false)
       show(r.messages); setStatus(r.status)
       var last = r.messages[r.messages.length - 1]
       if (wantPerson === true && r.status === 'ai') { sending = false; talkToPerson(); return }
@@ -215,11 +228,26 @@
   function refreshCfg() {
     call('widget.config').then(function (c) {
       if (c.widget_version > VERSION && !panel.classList.contains('open') && upgrade(c.widget_version)) return
-      cfg = c; applyCfg(); histMode = c.history_mode || 'off'; applyHistMode()
+      cfg = c; applyCfg(); applyPlacement(c.placement); histMode = c.history_mode || 'off'; applyHistMode()
     }).catch(function () {})
   }
+  // The owner picks where the bubble sits (Install & settings). It stays in that spot as people scroll.
+  function applyPlacement(p) {
+    if (!p || (p.side !== 'left' && p.side !== 'right')) return
+    var side = p.side, other = side === 'left' ? 'right' : 'left'
+    var phone = window.innerWidth <= 480 // on phones it keeps the same side, in the corner
+    host.style[side] = (phone ? 16 : Number(p.x) || 20) + 'px'; host.style[other] = 'auto'; host.style.bottom = (phone ? 16 : Number(p.y) || 20) + 'px'
+    panel.style[side] = '0'; panel.style[other] = 'auto'
+    dot.style[side] = '2px'; dot.style[other] = 'auto'
+  }
+  // Open the panel upwards, or downwards when the bubble sits high up the page.
+  function fitPanel() {
+    var r = host.getBoundingClientRect(), above = r.top - 16, below = window.innerHeight - r.bottom - 16
+    if (above >= 360 || above >= below) { panel.style.top = 'auto'; panel.style.bottom = '76px'; panel.style.maxHeight = Math.max(260, above - 16) + 'px' }
+    else { panel.style.bottom = 'auto'; panel.style.top = '76px'; panel.style.maxHeight = Math.max(260, below - 16) + 'px' }
+  }
   function open() {
-    refreshCfg()
+    refreshCfg(); fitPanel()
     if (!sending && convId && expired()) newChat()
     panel.classList.add('open'); dot.style.display = 'none'
     setTimeout(function () { input.focus() }, 150)
@@ -311,9 +339,10 @@
   setInterval(function () { if (convId && !sending && expired()) newChat() }, 60000)
   window.SupportAI = {
     // Call after your user signs in (or with no id after they sign out) so each user sees only their own chat.
-    identify: function (id, name) {
+    identify: function (id, name, type) {
       var next = id ? 'u_' + String(id).slice(0, 90) : anon
       userName = name || ''
+      userType = type ? String(type).slice(0, 40) : ''
       if (next === visitor) return
       visitor = next; closeHist(); applyHistMode(); restore()
     },
@@ -330,7 +359,7 @@
   }
   call('widget.config').then(function (c) {
     if (c.widget_version > VERSION && upgrade(c.widget_version)) return
-    cfg = c; applyCfg()
+    cfg = c; applyCfg(); applyPlacement(c.placement)
     histMode = c.history_mode || 'off'; applyHistMode()
     store.set('conv', null); store.set('contact', null)
     restore()
