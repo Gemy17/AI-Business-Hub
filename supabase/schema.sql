@@ -17,6 +17,7 @@ create table if not exists bots (
   instructions text not null default '',
   auto_answer boolean not null default true,  -- "AI answers new questions"
   human_topics text not null default '',      -- one per line: always go to a person
+  history_mode text not null default 'off',   -- chat history: off | on | choose
   created_at timestamptz not null default now()
 );
 

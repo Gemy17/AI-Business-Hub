@@ -10,7 +10,7 @@
   window.__supportAI = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one straight away. Bump this together with WIDGET_VERSION in the server.
-  var VERSION = 3
+  var VERSION = 4
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
   var script = document.currentScript || document.querySelector('script[data-bot]')
   if (!script) return
@@ -40,7 +40,16 @@
   var shown = {}
   var pollTimer = null
   var sending = false
-  var contactDone = false
+  // Chat history (the business owner picks: off, on for everyone, or each person chooses).
+  // The list of saved chats lives in this browser, per person, so nobody else can look them up.
+  var histMode = 'off'
+  function readList(k) { try { return JSON.parse(store.get(k + ':' + visitor) || '[]') } catch (e) { return [] } }
+  function writeList(k, list) { store.set(k + ':' + visitor, list.length ? JSON.stringify(list.slice(0, 50)) : null) }
+  function saving() { return histMode === 'on' || (histMode === 'choose' && store.get('save:' + visitor) === '1') }
+  function remember(id) {
+    if (!id || !saving()) return
+    var list = readList('hist').filter(function (x) { return x !== id }); list.unshift(id); writeList('hist', list)
+  }
 
   function call(action, data) {
     var body = Object.assign({ action: action, key: KEY, visitor_id: visitor, visitor_name: userName || undefined }, data || {})
@@ -85,10 +94,19 @@
     '.foot textarea{flex:1;resize:none;border:1px solid #e0e0de;border-radius:12px;padding:10px 12px;font-size:14px;max-height:110px;outline:none;line-height:1.35}' +
     '.foot textarea:focus{border-color:var(--a)}' +
     '.send{width:42px;border:0;border-radius:12px;background:var(--a);color:#fff;cursor:pointer;display:grid;place-items:center}.send:disabled{opacity:.4;cursor:default}' +
+    '.hbtn{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:999px;width:30px;height:30px;display:none;place-items:center;cursor:pointer;flex:none}.hbtn:hover{background:rgba(255,255,255,.3)}.hbtn.on{display:grid}' +
+    '.hist{position:absolute;left:0;right:0;top:62px;bottom:0;background:#fff;display:none;flex-direction:column;z-index:2}.hist.open{display:flex}' +
+    '.hh{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #ececea;font-size:14px;font-weight:650;color:#111}.hh span{flex:1}.hh button{border:0;background:none;color:#555;font-size:13px;cursor:pointer}' +
+    '.save{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #ececea;font-size:13px;color:#333}.save span{flex:1}' +
+    '.sw{width:38px;height:22px;border-radius:999px;background:#d4d4d2;border:0;position:relative;cursor:pointer;flex:none}.sw:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}.sw.on{background:var(--a)}.sw.on:after{left:19px}' +
+    '.tabs{display:flex;gap:6px;padding:10px 14px 0}.tabs button{border:1px solid #e0e0de;background:#fff;border-radius:999px;padding:5px 11px;font-size:12.5px;cursor:pointer;color:#333}.tabs button.on{background:#111;color:#fff;border-color:#111}' +
+    '.list{flex:1;overflow-y:auto;padding:8px}.it{display:flex;align-items:center;gap:8px;padding:10px;border-radius:12px;cursor:pointer}.it:hover{background:#f4f4f2}.it .tt{flex:1;min-width:0}.it .t1{font-size:13.5px;color:#111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.it .t2{font-size:11.5px;color:#888;margin-top:2px}' +
+    '.it .ib{border:0;background:none;color:#888;font-size:12px;cursor:pointer;padding:4px 6px;border-radius:8px}.it .ib:hover{background:#e9e9e7;color:#111}.empty{text-align:center;color:#888;font-size:13px;padding:30px 16px}' +
     '.brand{text-align:center;font-size:11px;color:#a3a3a0;padding:0 0 8px;background:#fff}' +
     '@media (max-width:480px){.panel{position:fixed;inset:0;width:auto;max-width:none;height:auto;max-height:none;border-radius:0;bottom:0}}' +
     '</style>' +
-    '<div class="panel" part="panel"><div class="head"><button class="new" title="Start a new chat"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New chat</button><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Usually replies straight away</div></div><button class="x" aria-label="Close">\u00d7</button></div>' +
+    '<div class="panel" part="panel"><div class="head"><button class="new" title="Start a new chat"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New chat</button><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Here to help</div></div><button class="hbtn" title="Your chats" aria-label="Your chats"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button><button class="x" aria-label="Close">\u00d7</button></div>' +
+    '<div class="hist"><div class="hh"><span>Your chats</span><button class="hclose">Back to chat</button></div><div class="save"><span>Save my chats on this device</span><button class="sw" aria-label="Save my chats"></button></div><div class="tabs"><button data-t="hist" class="on">Chats</button><button data-t="arch">Archived</button></div><div class="list"></div></div>' +
     '<div class="body"></div>' +
     '<button class="human">Talk to a person</button>' +
     '<div class="foot"><textarea rows="1" placeholder="Type your question\u2026"></textarea><button class="send" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>' +
@@ -127,25 +145,11 @@
     })
   }
   function setStatus(s) {
-    var was = status
     status = s
     humanBtn.hidden = s === 'waiting' || s === 'human'
     if (s !== 'ai') hideRate()
-    $('.hs').textContent = s === 'waiting' ? 'A team member will reply here' : s === 'human' ? 'Chatting with the team' : 'Usually replies straight away'
-    if ((s === 'waiting' || s === 'human') && was === 'ai' && !contactDone) contactForm()
+    $('.hs').textContent = s === 'waiting' ? 'A team member will reply here' : s === 'human' ? 'Chatting with the team' : 'Here to help'
     if (s === 'waiting' || s === 'human') startPoll(); else stopPoll()
-  }
-  function contactForm() {
-    var f = document.createElement('div'); f.className = 'contact'
-    f.innerHTML = '<div>Leave your details in case you have to go:</div><input placeholder="Your name"><input placeholder="Email or phone"><button>Send details</button>'
-    var ins = f.querySelectorAll('input')
-    f.querySelector('button').onclick = function () {
-      if (!ins[1].value.trim()) { ins[1].focus(); return }
-      call('widget.contact', { conversation_id: convId, name: ins[0].value, contact: ins[1].value }).then(function () {
-        contactDone = true; f.remove(); note('Thanks! The team will get back to you.')
-      }).catch(function () {})
-    }
-    body.appendChild(f); scroll()
   }
   function hideRate() { if (rateEl) { rateEl.remove(); rateEl = null } }
   function askRating() {
@@ -189,7 +193,7 @@
     call('widget.send', { conversation_id: convId, text: text, page_url: location.href, after_id: lastId }).then(function (r) {
       typing(false); tmp.remove()
       if (!convId) { body.innerHTML = '' }
-      convId = r.conversation_id; store.set('conv:' + visitor, convId); touch()
+      convId = r.conversation_id; store.set('conv:' + visitor, convId); touch(); remember(convId)
       show(r.messages); setStatus(r.status)
       var last = r.messages[r.messages.length - 1]
       if (wantPerson === true && r.status === 'ai') { sending = false; talkToPerson(); return }
@@ -201,7 +205,7 @@
   }
   function newChat() {
     stopPoll(); hideRate(); typing(false)
-    convId = null; lastId = 0; shown = {}; contactDone = false
+    convId = null; lastId = 0; shown = {}
     store.set('conv:' + visitor, null); store.set('seen:' + visitor, null)
     body.innerHTML = ''
     setStatus('ai')
@@ -233,7 +237,67 @@
       if (r.status === 'ai' && !r.rating && r.messages.length > 1 && last && last.role === 'ai') askRating()
     }).catch(function () { newChat() })
   }
-  $('.new').onclick = function () { if (!sending) { newChat(); input.focus() } }
+  $('.new').onclick = function () { if (!sending) { closeHist(); newChat(); input.focus() } }
+
+  // ---------- chat history ----------
+  var histEl = $('.hist'), listEl = $('.list'), swEl = $('.sw'), tab = 'hist'
+  function applyHistMode() {
+    $('.hbtn').classList.toggle('on', histMode !== 'off')
+    $('.save').style.display = histMode === 'choose' ? 'flex' : 'none'
+    swEl.classList.toggle('on', saving())
+    if (histMode === 'off') closeHist()
+  }
+  function closeHist() { histEl.classList.remove('open') }
+  function when(iso) { try { var d = new Date(iso); return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) } catch (e) { return '' } }
+  function renderHist() {
+    Array.prototype.forEach.call(root.querySelectorAll('.tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-t') === tab) })
+    var ids = readList(tab)
+    if (!saving() && tab === 'hist' && !ids.length) { listEl.innerHTML = '<div class="empty">' + (histMode === 'choose' ? 'Turn on \u201cSave my chats\u201d to keep your chats here.' : 'No saved chats yet.') + '</div>'; return }
+    if (!ids.length) { listEl.innerHTML = '<div class="empty">' + (tab === 'arch' ? 'No archived chats.' : 'No saved chats yet.') + '</div>'; return }
+    listEl.innerHTML = '<div class="empty">Loading\u2026</div>'
+    call('widget.history', { ids: ids }).then(function (r) {
+      listEl.innerHTML = ''
+      if (!r.chats.length) { listEl.innerHTML = '<div class="empty">No saved chats yet.</div>'; return }
+      r.chats.forEach(function (c) {
+        var it = document.createElement('div'); it.className = 'it'
+        it.innerHTML = '<div class="tt"><div class="t1"></div><div class="t2"></div></div><button class="ib a"></button><button class="ib d" title="Delete from this list">\u00d7</button>'
+        it.querySelector('.t1').textContent = c.title
+        it.querySelector('.t2').textContent = when(c.last_message_at)
+        it.querySelector('.a').textContent = tab === 'arch' ? 'Unarchive' : 'Archive'
+        it.onclick = function () { openChat(c.id) }
+        it.querySelector('.a').onclick = function (e) {
+          e.stopPropagation()
+          var from = tab, to = tab === 'arch' ? 'hist' : 'arch'
+          writeList(from, readList(from).filter(function (x) { return x !== c.id }))
+          var l = readList(to).filter(function (x) { return x !== c.id }); l.unshift(c.id); writeList(to, l)
+          renderHist()
+        }
+        it.querySelector('.d').onclick = function (e) {
+          e.stopPropagation()
+          writeList(tab, readList(tab).filter(function (x) { return x !== c.id }))
+          if (c.id === convId) newChat()
+          renderHist()
+        }
+        listEl.appendChild(it)
+      })
+    }).catch(function () { listEl.innerHTML = '<div class="empty">Couldn\u2019t load your chats. Try again.</div>' })
+  }
+  function openChat(id) {
+    closeHist(); stopPoll(); hideRate(); typing(false)
+    convId = id; lastId = 0; shown = {}; body.innerHTML = ''
+    store.set('conv:' + visitor, id); touch()
+    call('widget.poll', { conversation_id: id, after_id: 0 }).then(function (r) { show(r.messages); setStatus(r.status) }).catch(function () { newChat() })
+  }
+  $('.hbtn').onclick = function () { if (histEl.classList.contains('open')) closeHist(); else { tab = 'hist'; histEl.style.top = $('.head').offsetHeight + 'px'; histEl.classList.add('open'); renderHist() } }
+  $('.hclose').onclick = closeHist
+  Array.prototype.forEach.call(root.querySelectorAll('.tabs button'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); renderHist() } })
+  swEl.onclick = function () {
+    var on = !saving()
+    store.set('save:' + visitor, on ? '1' : null)
+    if (on) remember(convId)
+    else { writeList('hist', []); writeList('arch', []) } // turning it off forgets saved chats on this device
+    applyHistMode(); renderHist()
+  }
   setInterval(function () { if (convId && !sending && expired()) newChat() }, 60000)
   window.SupportAI = {
     // Call after your user signs in (or with no id after they sign out) so each user sees only their own chat.
@@ -241,7 +305,7 @@
       var next = id ? 'u_' + String(id).slice(0, 90) : anon
       userName = name || ''
       if (next === visitor) return
-      visitor = next; restore()
+      visitor = next; closeHist(); applyHistMode(); restore()
     },
     open: function () { open() },
   }
@@ -257,6 +321,7 @@
   call('widget.config').then(function (c) {
     if (c.widget_version > VERSION && upgrade(c.widget_version)) return
     cfg = c; applyCfg()
+    histMode = c.history_mode || 'off'; applyHistMode()
     store.set('conv', null); store.set('contact', null)
     restore()
   }).catch(function () { host.remove() })
