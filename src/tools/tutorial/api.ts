@@ -77,9 +77,11 @@ export interface Draft {
   perType: boolean
   /** Paths ticked per tutorial (key = type name, or 'Everyone'). */
   chosen: Record<string, string[]>
-  /** Pages the AI suggested (from what it knows), per type. */
+  /** Pages suggested from what we know, per type. */
   suggested: Record<string, { path: string; title: string }[]>
   startWhen: StartWhen
+  /** What we know about the site as text (owner's note, Support AI, business profile). */
+  info?: string
 }
 
 interface TaState {
@@ -90,11 +92,13 @@ interface TaState {
   editing?: string
   /** Saved logins and page reads per user type, reused for previews and editing. */
   types: UserType[]
-  set: (p: Partial<Pick<TaState, 'secret' | 'site' | 'draft' | 'editing' | 'types'>>) => void
+  /** The owner's own wording from earlier edits, reused in new tutorials. */
+  learned: Record<string, { title: string; text: string }>
+  set: (p: Partial<Pick<TaState, 'secret' | 'site' | 'draft' | 'editing' | 'types' | 'learned'>>) => void
 }
 
 export const useTa = create<TaState>()(
-  persist((set) => ({ types: [], set: (p) => set(p) }), { name: 'abh-tutorial-ai', version: 1 }),
+  persist((set) => ({ types: [], learned: {}, set: (p) => set(p) }), { name: 'abh-tutorial-ai', version: 1 }),
 )
 
 export class ApiError extends Error {}

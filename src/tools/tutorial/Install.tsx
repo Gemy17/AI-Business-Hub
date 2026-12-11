@@ -47,7 +47,7 @@ export function InstallPage() {
         <Input className="mt-3" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="mywebsite.com.au" />
         <Button full className="mt-3" disabled={url.trim() === site.site_url || !url.trim()} onClick={saveUrl}>Save</Button>
         {site.site_url && <p className="mt-3 text-[12.5px] text-muted">Tutorials only show on {hostOf(site.site_url)} once the line is pasted in and the site is published.</p>}
-        <p className="mt-4 border-t border-line pt-4 text-[12.5px] text-muted">Showing tutorials never uses AI credits. The AI only runs once, when you build a tutorial.</p>
+        <p className="mt-4 border-t border-line pt-4 text-[12.5px] text-muted">Tutorial AI never uses AI credits: building and showing tutorials is all done by its own built-in writer.</p>
       </section>
     </div>
   )

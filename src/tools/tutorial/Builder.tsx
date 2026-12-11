@@ -9,16 +9,17 @@ import { businessKnowledge, useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 import type { ScannedPage } from '@/lib/system'
 import { useSupport } from '@/tools/support/api'
-import { api, bridge, hostOf, newId, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Step, type Tutorial, type UserType } from './api'
+import { findTypes, writeSteps, type WritePage } from './autowrite'
+import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
 
 /*
  * Building a tutorial, in a few simple steps:
- *  1. pick the website (and, if they like, its files and a note for the AI)
- *  2. we read it (free) and the AI spots the types of users (one small AI call)
+ *  1. pick the website (and, if they like, its files and a note)
+ *  2. we read it and spot the types of users (built in, no AI credits)
  *  3. one tutorial each, or one for everyone?
  *  4. sign in as each type, so we can see their pages (free)
  *  5. tick the pages and when it starts
- *  6. the AI writes the steps (one small AI call per tutorial), then the owner edits them
+ *  6. our own writer builds the steps (no AI credits), then the owner edits them
  */
 
 const EVERYONE = 'Everyone'
@@ -114,7 +115,10 @@ function SiteStep({ draft, set }: StepProps) {
             ) : <Badge>Desktop app only</Badge>}
           </div>
         </div>
-        <Textarea label="Anything I should know? (optional)" rows={3} placeholder="e.g. Keep it short and fun. Show Juniors how to find and apply for their first job." value={draft.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+        <div>
+          <Textarea label="What are your main pages for? (optional)" rows={3} placeholder={'One per line, e.g.\nJobs: find jobs near you and apply in two taps\nMoney: see what you’ve earned'} value={draft.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+          <p className="mt-1.5 text-[12.5px] text-muted">I’ll use your words in the tutorial. I already know what’s in your business profile{supportKnows ? ' and Support AI' : ''}.</p>
+        </div>
       </div>
       <div className="mt-7 flex justify-end">
         <Button variant="accent" size="lg" disabled={!siteUrl} onClick={next}>Next</Button>
@@ -123,23 +127,21 @@ function SiteStep({ draft, set }: StepProps) {
   )
 }
 
-/** Summary of what we read, sent to the AI so it can spot user types and pages. */
-function pageDigest(p: ScannedPage, userType = '') {
-  return { path: p.path, title: p.title, user_type: userType, text: p.text.slice(0, 1200), labels: p.elements.filter((e) => e.tag !== 'heading').map((e) => e.text).filter(Boolean).slice(0, 60) }
-}
-function context(draft: Draft) {
-  const supportSecret = useSupport.getState().secret
+/** Everything we already know about the site, as text: the owner's note, Support AI's knowledge, the Hub's business profile. */
+async function loadInfo(draft: Draft) {
+  const parts: string[] = []
+  if (draft.prompt.trim()) parts.push(draft.prompt.split('\n').map((l) => (l.includes(':') && !/^[-*]/.test(l.trim()) ? '- ' + l.trim() : l)).join('\n'))
   const business = useStore.getState().business
-  return {
-    site_url: draft.siteUrl,
-    prompt: draft.prompt,
-    files: draft.files?.summary ?? '',
-    support_secret: draft.known ? supportSecret : undefined,
-    hub_info: draft.known && !supportSecret && business ? businessKnowledge(business).slice(0, 40000) : undefined,
+  const supportSecret = useSupport.getState().secret
+  if (draft.known && supportSecret) {
+    try { const r = await api<{ text: string }>('owner.known', { support_secret: supportSecret }); if (r.text) parts.push(r.text) } catch { /* fine without it */ }
   }
+  if (draft.known && business) parts.push(businessKnowledge(business))
+  return parts.join('\n\n')
 }
+const siteNameOf = (draft: Draft) => (draft.known ? useStore.getState().business?.name : '') || hostOf(draft.siteUrl).split('.')[0].replace(/^./, (c) => c.toUpperCase())
 
-/** 2. Reading the site, then one small AI call to spot the user types. */
+/** 2. Reading the site, then spotting the user types (built in, no AI credits). */
 function ReadingStep({ draft, set }: StepProps) {
   const [status, setStatus] = useState('Opening your website…')
   const [error, setError] = useState<string>()
@@ -158,14 +160,17 @@ function ReadingStep({ draft, set }: StepProps) {
       }
       setStatus('Working out who uses your site…')
       const saved = useTa.getState().types
-      const out = await api<{ summary: string; has_login: boolean; user_types: { name: string; description: string; start_path: string }[]; pages: { path: string; title: string; user_type: string }[] }>('owner.analyze', { ...context(draft), pages: pages.map((p) => pageDigest(p)) })
+      const info = await loadInfo(draft)
+      const business = useStore.getState().business
+      const found = findTypes({ routes: draft.files?.routes ?? [], pages, info, siteName: siteNameOf(draft), about: draft.known ? business?.website?.description || business?.about || '' : '' })
+      const out = { summary: found.summary, has_login: found.hasLogin, user_types: found.types, pages: found.pages }
       const types = (out.user_types.length ? out.user_types : [{ name: EVERYONE, description: '', start_path: '' }]).map((t) => {
         const old = saved.find((s) => s.name.toLowerCase() === t.name.toLowerCase())
         return old ? { ...old, description: t.description || old.description, start_path: t.start_path || old.start_path } : blankType(t.name, t.description, t.start_path)
       })
       const suggested: Draft['suggested'] = {}
       for (const p of out.pages) (suggested[p.user_type] ||= []).push({ path: p.path, title: p.title })
-      set({ summary: out.summary, hasLogin: out.has_login, types, suggested, perType: types.length > 1, stage: 'types' })
+      set({ summary: out.summary, hasLogin: out.has_login, types, suggested, info, perType: types.length > 1, stage: 'types' })
     } catch (e) { setError((e as Error).message) }
   }
   useEffect(() => { run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -244,7 +249,7 @@ function LoginsStep({ draft, set }: StepProps) {
       <div className="space-y-3">
         {types.map((t) => <LoginRow key={t.name} t={t} draft={draft} update={(p) => update(t.name, p)} />)}
       </div>
-      <p className="mt-4 flex items-center gap-2 text-[12.5px] text-muted"><KeyRound className="h-3.5 w-3.5" /> Test passwords stay on this computer. They’re never sent to the AI or our servers.</p>
+      <p className="mt-4 flex items-center gap-2 text-[12.5px] text-muted"><KeyRound className="h-3.5 w-3.5" /> Test passwords stay on this computer. They’re never sent anywhere.</p>
       <div className="mt-7 flex justify-between">
         <Button variant="ghost" onClick={() => set({ stage: 'types' })}>Back</Button>
         <Button variant="accent" size="lg" onClick={() => set({ stage: 'pages' })}>{types.some((t) => t.signedIn) ? 'Next' : 'Skip for now'}</Button>
@@ -369,7 +374,7 @@ function PagesStep({ draft, set }: StepProps) {
       <div className="mt-7 flex items-center justify-between">
         <Button variant="ghost" onClick={() => set({ stage: draft.hasLogin ? 'logins' : 'types' })}>Back</Button>
         <div className="flex items-center gap-3">
-          <p className="text-[12.5px] text-muted">Uses a tiny bit of AI, once</p>
+          <p className="text-[12.5px] text-muted">Uses no AI credits</p>
           <Button variant="accent" size="lg" disabled={!ready} onClick={() => set({ stage: 'writing' })}><Sparkles className="h-4 w-4" />Write my tutorial{tuts.length > 1 ? 's' : ''}</Button>
         </div>
       </div>
@@ -377,7 +382,7 @@ function PagesStep({ draft, set }: StepProps) {
   )
 }
 
-/** 6. The AI writes the steps; we turn its picks back into things the script can find. */
+/** 6. Our own writer builds the steps from the pages (no AI credits). */
 function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string) => void }) {
   const tuts = useMemo(() => plan(draft), [draft])
   const [done, setDone] = useState<string[]>([])
@@ -389,21 +394,13 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
       for (const { key, type } of tuts) {
         if (done.includes(key)) continue
         const chosen = draft.chosen[key] ?? []
-        const refs = new Map<string, { selector?: string; text?: string; tag?: string }>()
-        let n = 0
         const all = [...type.pages, ...draft.publicPages]
-        const pages = chosen.map((path) => {
+        const pages: WritePage[] = chosen.map((path) => {
           const p = all.find((x) => (x.path.replace(/\/$/, '') || '/') === path)
           const sug = Object.values(draft.suggested).flat().find((x) => x.path === path)
-          if (!p) return { path, title: sug?.title ?? path, scanned: false, elements: [], text: '' }
-          const elements = p.elements.map((e) => { const ref = 'e' + ++n; refs.set(ref, { selector: e.selector || undefined, text: e.text || undefined, tag: e.tag === 'link' ? 'a' : e.tag === 'heading' ? undefined : e.tag }); return { ref, tag: e.tag, text: e.text, where: e.where } })
-          return { path: p.path, title: p.title, scanned: true, elements, text: p.text.slice(0, 1200) }
+          return { path: p?.path ?? path, title: sug?.title ?? p?.title ?? path, page: p }
         })
-        const out = await api<{ steps: { path: string; ref: string; target_text: string; title: string; text: string; action: 'next' | 'click' }[] }>('owner.generate', { ...context(draft), user_type: key, start_when: draft.startWhen, pages })
-        const steps: Step[] = out.steps.map((s) => ({
-          id: newId(), path: s.path, title: s.title, text: s.text, action: s.action,
-          target: (s.ref && refs.get(s.ref)) || (s.target_text ? { text: s.target_text } : null),
-        }))
+        const steps = writeSteps({ type: key, pages, info: draft.info ?? '', siteName: siteNameOf(draft), startWhen: draft.startWhen, learned: useTa.getState().learned, others: draft.types.map((t) => t.name) })
         const tutorial: Tutorial = {
           name: key === EVERYONE ? 'Welcome tour' : `${key} tour`,
           user_type: key === EVERYONE ? '' : key,
@@ -431,7 +428,7 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
       <div className="mx-auto max-w-sm text-center">
         {error ? <p className="text-[17px] font-semibold">That didn’t work</p> : <Loader2 className="mx-auto h-7 w-7 animate-spin text-accent" />}
         {!error && <p className="mt-4 text-[17px] font-semibold">Writing your tutorial{tuts.length > 1 ? 's' : ''}…</p>}
-        <p className="mt-1 text-[14.5px] text-muted">{error ?? 'Usually 10 to 30 seconds each.'}</p>
+        <p className="mt-1 text-[14.5px] text-muted">{error ?? 'Just a moment.'}</p>
       </div>
       <div className="mx-auto mt-6 max-w-sm space-y-2">
         {tuts.map(({ key }) => (

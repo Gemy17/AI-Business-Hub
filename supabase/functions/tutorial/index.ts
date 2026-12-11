@@ -3,11 +3,9 @@
 // Deploy with "Verify JWT" OFF: the script on outside websites calls it with
 // only the site's public key. Owner actions need the site's owner secret.
 //
-// AI is used ONLY while the owner builds a tutorial (owner.analyze and
-// owner.generate, a fraction of a cent each with Haiku). Showing tutorials
-// to users never calls the AI.
+// No AI service is called here, ever: Tutorial AI writes tutorials with its own
+// built-in writer in the Hub, so it uses zero AI credits.
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import Anthropic from 'npm:@anthropic-ai/sdk'
 
 function serverKey() {
   const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
@@ -15,11 +13,8 @@ function serverKey() {
   try { const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}'); return keys.default ?? Object.values(keys)[0] } catch { return '' }
 }
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
-// Haiku: the low-cost model. Only used while building a tutorial.
-const MODEL = 'claude-haiku-5-5'
 // The current script version (see VERSION in widget/tutorial-ai.js). Older cached copies reload themselves.
 const SCRIPT_VERSION = 1
-const MAX_INPUT = 180_000 // characters of website info sent to the AI per call
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -33,7 +28,7 @@ const clean = (s: unknown, max = 2000) => String(s ?? '').replace(/\u0000/g, '')
 
 type Site = { id: string; public_key: string; owner_secret: string; business_name: string; site_url: string; style: Record<string, unknown>; created_at: string }
 type Tutorial = { id: string; site_id: string; name: string; user_type: string; start_when: string; start_path: string; steps: unknown[]; status: string; version: number; created_at: string; updated_at: string }
-const publicSite = (s: Site) => ({ id: s.id, public_key: s.public_key, business_name: s.business_name, site_url: s.site_url, style: s.style ?? {}, created_at: s.created_at, has_ai: !!Deno.env.get('ANTHROPIC_API_KEY') })
+const publicSite = (s: Site) => ({ id: s.id, public_key: s.public_key, business_name: s.business_name, site_url: s.site_url, style: s.style ?? {}, created_at: s.created_at, has_ai: false })
 
 async function siteByKey(key: unknown): Promise<Site> {
   const { data } = await db.from('tutorial_sites').select('*').eq('public_key', clean(key, 100)).maybeSingle()
@@ -63,26 +58,6 @@ function cleanSteps(raw: unknown): Step[] {
 }
 const START = ['first_login', 'first_visit', 'manual']
 
-// ---------- AI (only while building) ----------
-
-function client() {
-  const key = Deno.env.get('ANTHROPIC_API_KEY')
-  if (!key) fail(503, 'The AI isn’t switched on yet.')
-  return new Anthropic({ apiKey: key })
-}
-async function askJson(system: string, user: string, schema: Record<string, unknown>, maxTokens = 8000) {
-  const res: any = await client().messages.create({
-    model: MODEL,
-    max_tokens: maxTokens,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema } },
-    system,
-    messages: [{ role: 'user', content: user.slice(0, MAX_INPUT) }],
-  } as any)
-  if (res.stop_reason === 'refusal') fail(422, 'The AI couldn’t write this one. Try again or change your note.')
-  const text = (res.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('').trim()
-  try { return JSON.parse(text) } catch { return fail(502, 'The AI had a problem. Please try again.') }
-}
-
 // Support AI's knowledge about this business, when the owner also uses Support AI.
 async function supportKnowledge(secret: unknown) {
   const s = clean(secret, 100)
@@ -97,54 +72,6 @@ async function supportKnowledge(secret: unknown) {
     text += part
   }
   return text
-}
-
-const ANALYZE_SCHEMA = {
-  type: 'object',
-  properties: {
-    summary: { type: 'string' },
-    has_login: { type: 'boolean' },
-    user_types: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, start_path: { type: 'string' } }, required: ['name', 'description', 'start_path'], additionalProperties: false } },
-    pages: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, title: { type: 'string' }, user_type: { type: 'string' }, why: { type: 'string' } }, required: ['path', 'title', 'user_type', 'why'], additionalProperties: false } },
-  },
-  required: ['summary', 'has_login', 'user_types', 'pages'],
-  additionalProperties: false,
-}
-
-const GENERATE_SCHEMA = {
-  type: 'object',
-  properties: {
-    steps: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          path: { type: 'string' },
-          ref: { type: 'string' },
-          target_text: { type: 'string' },
-          title: { type: 'string' },
-          text: { type: 'string' },
-          action: { type: 'string', enum: ['next', 'click'] },
-        },
-        required: ['path', 'ref', 'target_text', 'title', 'text', 'action'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['steps'],
-  additionalProperties: false,
-}
-
-function sourceBlock(body: any, knowledge: string) {
-  const parts: string[] = []
-  if (body.site_url) parts.push(`Website: ${clean(body.site_url, 300)}`)
-  if (knowledge) parts.push(`<known_info source="what our other tools already know about this business">${knowledge}</known_info>`)
-  else if (body.hub_info) parts.push(`<known_info source="the business profile and website pages the Hub read">${clean(body.hub_info, 40_000)}</known_info>`)
-  const files = clean(body.files, 70_000)
-  if (files) parts.push(`<site_files note="summary of the site's own source files: routes and the words on screen">\n${files}\n</site_files>`)
-  const prompt = clean(body.prompt, 3000)
-  if (prompt) parts.push(`<owner_note>${prompt}</owner_note>`)
-  return parts.join('\n\n')
 }
 
 // ---------- handler ----------
@@ -255,47 +182,9 @@ async function handle(body: any) {
       return { ok: true }
     }
 
-    case 'owner.analyze': {
-      const knowledge = await supportKnowledge(body.support_secret)
-      const pages = Array.isArray(body.pages) ? body.pages.slice(0, 40) : []
-      const pageText = pages.map((p: any) => `### ${clean(p.path, 300)} (${clean(p.title, 120)})${p.user_type ? ` [seen when signed in as ${clean(p.user_type, 60)}]` : ''}\nButtons and links: ${(Array.isArray(p.labels) ? p.labels : []).slice(0, 60).map((l: unknown) => clean(l, 60)).join(' | ')}\n${clean(p.text, 1500)}`).join('\n\n')
-      const out = await askJson(
-        `You help a business owner set up step-by-step tutorials (a guided tour with a dimmed screen and a highlight on each button) for the people who use their website or web app. Read what we know about the site and answer as JSON.
-- summary: one plain sentence saying what the site is for.
-- has_login: true if people sign in or make an account.
-- user_types: the different kinds of signed-in users that see different pages or menus (for example "Juniors", "Parents", "Posters", or "Customers" and "Staff"). Use the site's own words, plural. Leave out admins and staff-only areas unless the owner's note asks for them. If everyone sees the same thing, return one type named "Everyone". start_path is the page each type lands on after signing in (a path like /junior/home), or "" if unknown.
-- pages: the pages a new user of each type most needs to learn, in a sensible order, up to 8 per type. Use paths that appear in the info. user_type is one of your user_types names. why: a few words.
-Only use what's in the info. Don't invent pages.`,
-        `${sourceBlock(body, knowledge)}\n\n<pages_we_read>\n${pageText || '(none)'}\n</pages_we_read>`,
-        ANALYZE_SCHEMA, 4000,
-      )
-      return { ...out, known: !!knowledge }
-    }
-
-    case 'owner.generate': {
-      const knowledge = await supportKnowledge(body.support_secret)
-      const type = clean(body.user_type, 60)
-      const pages = Array.isArray(body.pages) ? body.pages.slice(0, 20) : []
-      const pageText = pages.map((p: any) => {
-        const els = (Array.isArray(p.elements) ? p.elements : []).slice(0, 90).map((e: any) => `  ${clean(e.ref, 12)}: ${clean(e.tag, 12)} "${clean(e.text, 70)}"${e.where ? ` (${clean(e.where, 30)})` : ''}`).join('\n')
-        return `### Page ${clean(p.path, 300)} (${clean(p.title, 120)})${p.scanned ? '' : ' (not read directly: use target_text)'}\n${els ? `Things on this page you can point at:\n${els}` : ''}\n${clean(p.text, 1200)}`
-      }).join('\n\n')
-      const when = body.start_when === 'first_visit' ? 'the first time someone visits' : body.start_when === 'manual' ? 'when the person asks for it' : 'the first time someone signs in'
-      const out = await askJson(
-        `You write short, friendly step-by-step tutorials for a website or web app. The tutorial shows a dimmed screen with a highlight circle on one thing at a time, and a little character says what to do. It starts ${when}. Write it for: ${type && type !== 'Everyone' ? type : 'every user'}.
-
-Rules:
-- 5 to 14 steps. Go through the chosen pages in order, showing the most useful things on each.
-- Step 1 welcomes them (no target). The last step says they're all set and where to get help (no target).
-- Each step points at ONE thing. Use its ref from the list (e.g. "e12"). If the page wasn't read directly, leave ref empty and put the exact words on that button or menu item in target_text (from the info), e.g. "Jobs". For a step with no target, leave both empty.
-- To move to the next page, the step before must point at the menu item or link that goes there, with action "click" and text like "Tap Jobs to see jobs near you." Otherwise use action "next".
-- path is the page the step shows on, exactly as given (keep :id style parts).
-- title: 2 to 5 words. text: one or two short sentences, max 30 words, plain Australian English, warm and simple, talking to the user as "you". Say what the thing does and why it helps.
-- Only describe what's in the info. Never invent features, prices or rules.`,
-        `${sourceBlock(body, knowledge)}\n\n<chosen_pages>\n${pageText || '(none)'}\n</chosen_pages>`,
-        GENERATE_SCHEMA, 6000,
-      )
-      return out
+    case 'owner.known': {
+      // What Support AI already knows about this business (no AI involved).
+      return { text: await supportKnowledge(body.support_secret) }
     }
   }
   fail(400, 'Unknown action')
