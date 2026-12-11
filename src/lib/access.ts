@@ -32,6 +32,8 @@ export interface AccessType {
   email?: string
   /** The owner chose to leave this type out. */
   skipped?: boolean
+  /** The site sent this account to a setup page (e.g. /complete-setup), so it isn't fully set up yet. */
+  setupPath?: string
 }
 
 export interface SignInMethod {
@@ -97,6 +99,8 @@ export interface AccessBridge {
   hints: () => Res<Record<string, { email: string; password: boolean; pin: boolean }>>
   forget: (key?: string) => Res<boolean>
   secure: () => Res<boolean>
+  read?: (o: { key: string; start: string; url: string; publicPages: { path: string; text: string }[] }) => Res<{ pages: ScannedPage[]; setup: string }>
+  onProgress?: (cb: (p: { pages: number; title: string }) => void) => () => void
 }
 export const accessBridge = (desktop as unknown as { access?: AccessBridge } | undefined)?.access
 
