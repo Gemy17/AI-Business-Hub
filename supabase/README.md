@@ -8,3 +8,9 @@ Live at `https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support` (Supabas
 - AI key: pasted by the owner in the hub (Support AI, Install & settings, AI brain), or set an `ANTHROPIC_API_KEY` secret for all bots.
 
 The chat bubble script is `widget/support-ai.js`, served by jsDelivr from the `main` branch.
+
+## Tutorial AI
+
+- `migrations_007_tutorial.sql`: its tables (`tutorial_sites`, `tutorials`, `tutorial_progress`). Run once in the SQL editor.
+- `functions/tutorial/index.ts`: its edge function, at `/functions/v1/tutorial`. Deployed from the dashboard editor with **Verify JWT OFF**. Uses the same `ANTHROPIC_API_KEY` secret, only while an owner builds a tutorial (Haiku). Showing tutorials never calls the AI.
+- The website script is `widget/tutorial-ai.js` (ASCII only), served by jsDelivr from `main`. On every change bump `VERSION` there, `SCRIPT_VERSION` in the function and `?v=` in `src/tools/tutorial/api.ts` together.

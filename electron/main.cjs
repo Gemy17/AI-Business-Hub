@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require('electron')
 const path = require('node:path')
 const { autoUpdater } = require('electron-updater')
 const { scanSite } = require('./scan.cjs')
+const tutorial = require('./tutorial.cjs')
 
 const isMac = process.platform === 'darwin'
 let win
@@ -60,6 +61,14 @@ ipcMain.handle('site:scan', async (e, url) => {
   try { return { ok: true, result: await scanSite(url, progress) } }
   catch (err) { return { ok: false, error: String(err && err.message || err).slice(0, 200) } }
 })
+// Tutorial AI: sign in as each type of user, read their pages, preview on the real site.
+const safe = (fn) => async (...a) => { try { return { ok: true, result: await fn(...a) } } catch (err) { return { ok: false, error: String(err && err.message || err).slice(0, 200) } } }
+ipcMain.handle('tai:login', safe((_e, o) => tutorial.login(o || {})))
+ipcMain.handle('tai:forget', safe((_e, key) => tutorial.forget(key)))
+ipcMain.handle('tai:scan', safe((e, o) => tutorial.scan(o || {}, (p) => { if (!e.sender.isDestroyed()) e.sender.send('tai:progress', p) })))
+ipcMain.handle('tai:preview', safe((_e, o) => tutorial.preview(o || {})))
+ipcMain.handle('tai:pick', safe((_e, o) => tutorial.pick(o || {})))
+ipcMain.handle('tai:folder', safe(() => tutorial.readFolder(win)))
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }))
 ipcMain.handle('update:check', () => { if (!app.isPackaged) { send('latest'); return } check() })
 ipcMain.handle('update:install', () => autoUpdater.quitAndInstall(false, true))
