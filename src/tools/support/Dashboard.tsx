@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { AlertTriangle, BookOpen, Code2, MessageSquareText, Sparkles } from 'lucide-react'
+import { AlertTriangle, BookOpen, Code2, ListChecks, MessageSquareText, Sparkles } from 'lucide-react'
 import { ToolWidgetCard } from '@/components/ToolWidget'
 import { cn } from '@/lib/cn'
 import { useStats, useSupport } from './api'
@@ -44,6 +44,7 @@ export function SupportDashboard() {
           <h3 className="text-[15px] font-semibold tracking-tightish">Quick actions</h3>
           <div className="mt-4 flex flex-1 flex-col gap-2.5">
             <Action icon={MessageSquareText} title={`Try ${bot?.bot_name ?? 'your assistant'}`} sub="Ask it a question like a customer would" onClick={() => setTrying(true)} />
+            <Action icon={ListChecks} title="Check your Q&A list" sub="Build it from your website and documents, then tick the good answers" onClick={() => nav('/tools/support/learned')} />
             <Action icon={BookOpen} title="Teach it about your business" sub="Add a document, website or notes" onClick={() => nav('/tools/support/knowledge')} />
             <Action icon={Code2} title="Put it on your website" sub="Copy one line of code" onClick={() => nav('/tools/support/install')} />
           </div>

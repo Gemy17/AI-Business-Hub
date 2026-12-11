@@ -73,7 +73,7 @@ export function SatisfactionWidget(_: WidgetProps) {
           )}
           {stats.learned_to_check > 0 && (
             <button onClick={() => nav('/tools/support/learned')} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-subtle">
-              <Sparkles className="h-3.5 w-3.5 text-accent" /><span className="flex-1">{stats.learned_to_check} new learned answer{stats.learned_to_check === 1 ? '' : 's'} to check</span><ChevronRight className="h-4 w-4 text-faint" />
+              <Sparkles className="h-3.5 w-3.5 text-accent" /><span className="flex-1">{stats.learned_to_check} answer{stats.learned_to_check === 1 ? '' : 's'} in your Q&A list to check</span><ChevronRight className="h-4 w-4 text-faint" />
             </button>
           )}
         </div>

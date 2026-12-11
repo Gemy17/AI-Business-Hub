@@ -73,7 +73,10 @@ create table if not exists answers (
   bot_id uuid not null references bots(id) on delete cascade,
   question text not null,
   answer text not null,
-  status text not null default 'learned',     -- learned | trusted | approved | rejected
+  status text not null default 'learned',
+  source text not null default 'chat',          -- chat | starter (starter Q&A list)
+  topic text,
+  feedback text,     -- learned | trusted | approved | rejected
   helpful_yes int not null default 0,
   helpful_no int not null default 0,
   conversation_id uuid references conversations(id) on delete set null,

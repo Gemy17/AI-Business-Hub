@@ -79,12 +79,18 @@ export interface LearnedAnswer {
   question: string
   answer: string
   /** learned = not checked yet, trusted = a visitor said it helped, approved = you checked it */
-  status: 'learned' | 'trusted' | 'approved' | 'rejected'
+  status: 'learned' | 'trusted' | 'approved' | 'rejected' | 'draft'
+  /** chat = worked out in a customer chat, starter = from the starter Q&A list */
+  source: 'chat' | 'starter'
+  topic: string | null
+  /** the owner's note on what needs fixing */
+  feedback: string | null
   helpful_yes: number
   helpful_no: number
   conversation_id: string | null
   created_at: string
 }
+export interface QACounts { total: number; approved: number; to_check: number; starter: number; starter_approved: number }
 export interface KnowledgeItem { id: string; kind: 'text' | 'file' | 'website' | 'template'; title: string; source: string | null; created_at: string; chars: number; preview: string }
 
 interface SupportState {

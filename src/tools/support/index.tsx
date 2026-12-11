@@ -1,4 +1,4 @@
-import { BookOpen, Code2, LayoutDashboard, MessageCircle, Sparkles, UsersRound } from 'lucide-react'
+import { BookOpen, Code2, LayoutDashboard, ListChecks, MessageCircle, UsersRound } from 'lucide-react'
 import type { ToolDef } from '../types'
 import { withBot } from './Setup'
 import { SupportDashboard } from './Dashboard'
@@ -34,7 +34,7 @@ export const supportTool: ToolDef = {
   pages: [
     { slug: '', title: 'Dashboard', icon: LayoutDashboard, component: withBot(SupportDashboard) },
     { slug: 'team', title: 'Team needed', icon: UsersRound, component: withBot(TeamInbox) },
-    { slug: 'learned', title: 'Learned answers', icon: Sparkles, component: withBot(LearnedPage) },
+    { slug: 'learned', title: 'Q&A list', icon: ListChecks, component: withBot(LearnedPage) },
     { slug: 'knowledge', title: 'Knowledge', icon: BookOpen, component: withBot(KnowledgePage) },
     { slug: 'install', title: 'Install & settings', icon: Code2, component: withBot(InstallPage) },
   ],

@@ -1,46 +1,59 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, MessageSquareText, Pencil, Sparkles, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react'
+import { Check, CheckCircle2, Flag, ListChecks, MessageSquareText, Pencil, Search, Sparkles, ThumbsDown, ThumbsUp, Trash2, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Badge, Empty, Segmented } from '@/components/ui/Controls'
 import { Input, Textarea } from '@/components/ui/Input'
 import { toast } from '@/components/ui/Toast'
 import { timeAgo } from '@/lib/cn'
-import { api, useLive, useStats, useSupport, type LearnedAnswer } from './api'
+import { AddKnowledge } from './Knowledge'
+import { api, useLive, useStats, type KnowledgeItem, type LearnedAnswer, type QACounts } from './api'
 
-const STATUS: Record<LearnedAnswer['status'], { label: string; tone: 'accent' | 'good' | 'neutral' | 'bad' }> = {
-  learned: { label: 'Not checked yet', tone: 'accent' },
-  trusted: { label: 'A customer said it helped', tone: 'good' },
-  approved: { label: 'Approved by you', tone: 'neutral' },
-  rejected: { label: 'Turned off', tone: 'bad' },
-}
+type Filter = 'to_check' | 'approved' | 'all'
 
-/** Answers the AI worked out itself from the business's own info, for the owner to approve, fix or remove. */
+/**
+ * The business's Q&A list: a starter list built (free, no AI) from their website and documents, plus answers the
+ * AI worked out in customer chats. The owner ticks the good ones, flags the ones that need work and fixes them.
+ * Approved answers are served free and given to the AI as checked facts.
+ */
 export function LearnedPage() {
-  const nav = useNavigate()
-  const bot = useSupport((s) => s.bot)
-  const [filter, setFilter] = useState<'to_check' | 'all'>('to_check')
-  const { value, error, reload } = useLive<{ answers: LearnedAnswer[] }>('owner.answers', { filter }, 20000)
+  const [filter, setFilter] = useState<Filter>('to_check')
+  const [search, setSearch] = useState('')
+  const [skipSetup, setSkipSetup] = useState(false)
+  const { value, error, reload } = useLive<{ answers: LearnedAnswer[]; counts: QACounts }>('owner.answers', { filter }, 30000)
   const { refresh } = useStats()
-  const list = value?.answers ?? []
   const changed = () => { reload(); refresh() }
+  const counts = value?.counts
+  const list = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const all = value?.answers ?? []
+    // Ones the owner flagged come first, so they get fixed.
+    const sorted = [...all].sort((a, b) => Number(!!b.feedback) - Number(!!a.feedback))
+    return q ? sorted.filter((a) => (a.question + ' ' + a.answer + ' ' + (a.topic ?? '')).toLowerCase().includes(q)) : sorted
+  }, [value, search])
+
+  if (value && counts && counts.starter === 0 && !skipSetup) return <BuildList onBuilt={changed} counts={counts} onSkip={() => setSkipSetup(true)} />
 
   return (
     <div className="space-y-5">
-      <div className="flex items-start gap-4">
-        <div className="flex-1">
-          <p className="text-[14.5px] text-muted">When a question isn’t in your saved answers, the AI can work one out from your own website and documents. Those answers land here. Approve the good ones with one tap, fix any that are off, or remove them. Answers a customer said helped are already being reused.</p>
-          {bot && !bot.auto_answer && (
-            <p className="mt-2 text-[13.5px]"><span className="font-medium">“AI answers new questions” is off,</span> <button className="text-accent underline-offset-2 hover:underline" onClick={() => nav('/tools/support/install#learning')}>turn it on in settings</button>.</p>
-          )}
+      {counts && <Progress counts={counts} onBuilt={changed} />}
+      <div className="flex items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search questions and answers"
+            className="h-11 w-full rounded-xl border border-line bg-surface pl-10 pr-4 text-[14.5px] outline-none focus:border-ink/40 focus:ring-4 focus:ring-ink/[0.06]" />
         </div>
-        <Segmented id="learned-filter" value={filter} onChange={setFilter} options={[{ value: 'to_check', label: 'To check' }, { value: 'all', label: 'All' }]} />
+        <Segmented id="qa-filter" value={filter} onChange={setFilter} options={[
+          { value: 'to_check', label: `To check${counts ? ` (${counts.to_check})` : ''}` },
+          { value: 'approved', label: `Approved${counts ? ` (${counts.approved})` : ''}` },
+          { value: 'all', label: 'All' },
+        ]} />
       </div>
       {error && <p className="text-[14px] text-muted">{error}</p>}
       {!value && !error && <div className="space-y-3">{[0, 1].map((i) => <div key={i} className="h-32 animate-pulse rounded-2xl bg-subtle" />)}</div>}
       {value && !list.length && (
-        <div className="card p-10"><Empty icon={<Sparkles className="h-5 w-5" />} title={filter === 'to_check' ? 'Nothing to check' : 'No learned answers yet'} body="New answers the AI works out will show here." /></div>
+        <div className="card p-10"><Empty icon={<Sparkles className="h-5 w-5" />} title={search ? 'Nothing matches that' : filter === 'to_check' ? 'Nothing left to check' : 'Nothing here yet'} body={filter === 'to_check' && !search ? 'New answers the AI works out in customer chats will show up here for you to check.' : ''} /></div>
       )}
       <AnimatePresence initial={false}>
         {list.map((a) => <AnswerCard key={a.id} a={a} onChange={changed} />)}
@@ -49,44 +62,145 @@ export function LearnedPage() {
   )
 }
 
+function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }) {
+  const nav = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const pct = counts.total ? Math.round((counts.approved / counts.total) * 100) : 0
+  const ready = counts.starter > 0 && counts.starter_approved === counts.starter
+  const rebuild = async () => {
+    setBusy(true)
+    try { const r = await api<{ added: number }>('owner.qa_generate'); toast.success(r.added ? `Added ${r.added} new question${r.added === 1 ? '' : 's'}` : 'No new questions found. Add more info in Knowledge first.'); onBuilt() } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <section className="card p-6">
+      <div className="flex items-start gap-4">
+        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ${ready ? 'bg-emerald-500/10 text-emerald-600' : 'bg-accent/10 text-accent'}`}>{ready ? <CheckCircle2 className="h-5 w-5" /> : <ListChecks className="h-5 w-5" />}</span>
+        <div className="flex-1">
+          <h3 className="text-[17px] font-semibold tracking-tightish">{ready ? 'Your Q&A list is all checked. Ready to publish.' : `${counts.approved} of ${counts.total} answers checked`}</h3>
+          <p className="mt-1 text-[14px] text-muted">{ready
+            ? 'Every starter answer is approved. Put the chat bubble on your website whenever you like. New answers from customer chats will still show up here to check.'
+            : 'Read each answer. Tap Good if it’s right, or Needs work and say what’s wrong, then fix it. Checked answers are given straight to customers, at no AI cost.'}</p>
+          <div className="mt-4 h-2 overflow-hidden rounded-full bg-subtle"><motion.div className={`h-full rounded-full ${ready ? 'bg-emerald-500' : 'bg-accent'}`} initial={false} animate={{ width: `${pct}%` }} /></div>
+        </div>
+        <div className="flex shrink-0 flex-col gap-2">
+          {ready && <Button size="sm" variant="accent" onClick={() => nav('/tools/support/install')}>Put it on my website</Button>}
+          <Button size="sm" variant="secondary" loading={busy} onClick={rebuild}><Wand2 className="h-4 w-4" /> Find more questions</Button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** First time: add the website and documents, then build the starter list. */
+function BuildList({ onBuilt, counts, onSkip }: { onBuilt: () => void; counts: QACounts; onSkip: () => void }) {
+  const { value: kn, reload } = useLive<{ items: KnowledgeItem[] }>('owner.knowledge', {}, 0)
+  const [busy, setBusy] = useState(false)
+  const items = kn?.items ?? []
+  const build = async () => {
+    setBusy(true)
+    try {
+      const r = await api<{ added: number }>('owner.qa_generate')
+      if (r.added) toast.success(`Built your Q&A list: ${r.added} questions to check`)
+      else toast.error('Couldn’t find questions in your info yet. Add an FAQ page, a guide or a document with questions and answers.')
+      onBuilt()
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_400px] items-start gap-5">
+      <section className="card p-7">
+        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-accent/10 text-accent"><ListChecks className="h-5 w-5" /></span>
+        <h2 className="mt-4 text-[22px] font-semibold tracking-tightish">Set up your Q&A list</h2>
+        <p className="mt-1.5 max-w-xl text-[14.5px] text-muted">Your assistant gets a list of the questions customers ask most, with answers taken from your website and documents. You check each one, so it gives the right answer every time. It isn’t limited to this list, but it’s a strong start. This costs nothing.</p>
+        <ol className="mt-6 space-y-4">
+          <Step n={1} done={items.length > 0} title="Add your website and documents" body={items.length ? `Added: ${items.map((i) => i.title).slice(0, 4).join(', ')}${items.length > 4 ? ` and ${items.length - 4} more` : ''}. Add FAQs, guides, price lists or policies on the right.` : 'Use the panel on the right. Your website from setup is added automatically.'} />
+          <Step n={2} done={false} title="Build the list" body="It pulls out every question and answer it can find, and turns each section of your documents into a question." />
+          <Step n={3} done={false} title="Check every answer" body="Tick the good ones. Flag the ones that need work and fix them. When they’re all ticked, it’s ready to publish." />
+        </ol>
+        <div className="mt-6 flex items-center gap-3">
+          <Button variant="accent" loading={busy} disabled={!items.length} onClick={build}><Wand2 className="h-4 w-4" /> Build my Q&A list</Button>
+          {counts.total > 0 && <Button variant="ghost" onClick={onSkip}>See {counts.total} answer{counts.total === 1 ? '' : 's'} from customer chats</Button>}
+        </div>
+      </section>
+      <AddKnowledge onAdded={reload} />
+    </div>
+  )
+}
+
+function Step({ n, done, title, body }: { n: number; done: boolean; title: string; body: string }) {
+  return (
+    <li className="flex gap-3.5">
+      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[13px] font-semibold ${done ? 'bg-emerald-500 text-white' : 'bg-subtle text-muted ring-1 ring-inset ring-line'}`}>{done ? <Check className="h-4 w-4" /> : n}</span>
+      <div><p className="text-[15px] font-semibold">{title}</p><p className="mt-0.5 text-[13.5px] text-muted">{body}</p></div>
+    </li>
+  )
+}
+
+const STATUS: Record<LearnedAnswer['status'], { label: string; tone: 'accent' | 'good' | 'neutral' | 'bad' }> = {
+  draft: { label: 'To check', tone: 'accent' },
+  learned: { label: 'From a customer chat, to check', tone: 'accent' },
+  trusted: { label: 'A customer said it helped', tone: 'good' },
+  approved: { label: 'Checked by you', tone: 'neutral' },
+  rejected: { label: 'Turned off', tone: 'bad' },
+}
+
 function AnswerCard({ a, onChange }: { a: LearnedAnswer; onChange: () => void }) {
   const nav = useNavigate()
-  const [editing, setEditing] = useState(false)
+  const [mode, setMode] = useState<'view' | 'edit' | 'flag'>('view')
   const [q, setQ] = useState(a.question)
   const [ans, setAns] = useState(a.answer)
+  const [note, setNote] = useState(a.feedback ?? '')
   const [busy, setBusy] = useState<string>()
   const run = async (op: 'approve' | 'edit' | 'delete', done: string) => {
     setBusy(op)
-    try { await api('owner.answer_update', { id: a.id, op, question: q, answer: ans }); toast.success(done); setEditing(false); onChange() } catch (e) { toast.error((e as Error).message) } finally { setBusy(undefined) }
+    try { await api('owner.answer_update', { id: a.id, op, question: q, answer: ans }); toast.success(done); setMode('view'); onChange() } catch (e) { toast.error((e as Error).message) } finally { setBusy(undefined) }
   }
-  const s = STATUS[a.status]
+  const flag = async () => {
+    setBusy('flag')
+    try { await api('owner.qa_flag', { id: a.id, note }); toast('Flagged. Fix it now with Edit, or come back to it later.'); setMode('view'); onChange() } catch (e) { toast.error((e as Error).message) } finally { setBusy(undefined) }
+  }
+  const s = STATUS[a.status] ?? STATUS.draft
   return (
     <motion.section layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0, marginTop: 0 }} className="card overflow-hidden p-5">
       <div className="flex items-center gap-2 text-[12.5px] text-muted">
-        <Badge tone={s.tone}>{s.label}</Badge>
+        {a.feedback && a.status !== 'approved' ? <Badge tone="bad">Needs work</Badge> : <Badge tone={s.tone}>{s.label}</Badge>}
+        {a.topic && <span className="rounded-full bg-subtle px-2 py-0.5">{a.topic}</span>}
         {a.helpful_yes > 0 && <span className="inline-flex items-center gap-1 text-emerald-600"><ThumbsUp className="h-3.5 w-3.5" />{a.helpful_yes}</span>}
         {a.helpful_no > 0 && <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400"><ThumbsDown className="h-3.5 w-3.5" />{a.helpful_no}</span>}
         <span className="ml-auto">{timeAgo(a.created_at)}</span>
       </div>
-      {editing ? (
+      {mode === 'edit' ? (
         <div className="mt-3 space-y-3">
+          {a.feedback && <p className="rounded-xl bg-red-500/[0.06] px-3.5 py-2.5 text-[13.5px]"><span className="font-medium">Your note:</span> {a.feedback}</p>}
           <Input label="Question" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Textarea label="Answer" rows={5} value={ans} onChange={(e) => setAns(e.target.value)} />
+          <Textarea label="Answer" rows={6} value={ans} onChange={(e) => setAns(e.target.value)} />
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="secondary" onClick={() => { setEditing(false); setQ(a.question); setAns(a.answer) }}>Cancel</Button>
-            <Button size="sm" loading={busy === 'edit'} disabled={!q.trim() || !ans.trim()} onClick={() => run('edit', 'Saved and approved')}><Check className="h-4 w-4" /> Save and approve</Button>
+            <Button size="sm" variant="secondary" onClick={() => { setMode('view'); setQ(a.question); setAns(a.answer) }}>Cancel</Button>
+            <Button size="sm" loading={busy === 'edit'} disabled={!q.trim() || !ans.trim()} onClick={() => run('edit', 'Fixed and approved')}><Check className="h-4 w-4" /> Save and approve</Button>
           </div>
         </div>
       ) : (
         <>
           <p className="mt-3 text-[15px] font-semibold">{a.question}</p>
           <p className="mt-1.5 whitespace-pre-wrap text-[14.5px] leading-relaxed text-muted">{a.answer}</p>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            {a.status !== 'approved' && <Button size="sm" variant="accent" loading={busy === 'approve'} onClick={() => run('approve', 'Approved. The AI will reuse this answer.')}><Check className="h-4 w-4" /> Approve</Button>}
-            <Button size="sm" variant="secondary" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Edit</Button>
-            <Button size="sm" variant="secondary" loading={busy === 'delete'} onClick={() => run('delete', 'Removed')}><Trash2 className="h-4 w-4" /> Remove</Button>
-            {a.conversation_id && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => nav(`/tools/support/team?list=all&chat=${a.conversation_id}`)}><MessageSquareText className="h-4 w-4" /> See the chat</Button>}
-          </div>
+          {a.feedback && a.status !== 'approved' && mode !== 'flag' && <p className="mt-3 rounded-xl bg-red-500/[0.06] px-3.5 py-2.5 text-[13.5px]"><span className="font-medium">Needs work:</span> {a.feedback}</p>}
+          {mode === 'flag' ? (
+            <div className="mt-4 space-y-3">
+              <Textarea label="What’s wrong with it?" rows={3} placeholder="e.g. The price is $20 now, and mention parents must approve first." value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setMode('view')}>Cancel</Button>
+                <Button size="sm" variant="secondary" loading={busy === 'flag'} onClick={flag}><Flag className="h-4 w-4" /> Flag it for later</Button>
+                <Button size="sm" onClick={() => setMode('edit')}><Pencil className="h-4 w-4" /> Fix it now</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {a.status !== 'approved' && <Button size="sm" variant="accent" loading={busy === 'approve'} onClick={() => run('approve', 'Ticked. Customers get this answer for free now.')}><Check className="h-4 w-4" /> Good</Button>}
+              <Button size="sm" variant="secondary" onClick={() => setMode('flag')}><Flag className="h-4 w-4" /> Needs work</Button>
+              <Button size="sm" variant="secondary" onClick={() => setMode('edit')}><Pencil className="h-4 w-4" /> Edit</Button>
+              <Button size="sm" variant="ghost" loading={busy === 'delete'} onClick={() => run('delete', 'Removed')}><Trash2 className="h-4 w-4" /> Remove</Button>
+              {a.conversation_id && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => nav(`/tools/support/team?list=all&chat=${a.conversation_id}`)}><MessageSquareText className="h-4 w-4" /> See the chat</Button>}
+            </div>
+          )}
         </>
       )}
     </motion.section>
