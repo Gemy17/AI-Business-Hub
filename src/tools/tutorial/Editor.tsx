@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn'
 import scriptCode from '../../../widget/tutorial-ai.js?raw'
 import { api, bridge, newId, refreshTutorials, sessionKey, START_LABEL, styleOf, urlFor, useTa, type StartWhen, type Step, type Tutorial } from './api'
 import { StepBubble } from './Look'
+import { learnFrom } from './autowrite'
 
 /** Edit one tutorial: reword, reorder, remove or add steps, re-point them, preview on the real site, turn it on. */
 export function Editor({ tutorial, onBack }: { tutorial: Tutorial; onBack: () => void }) {
@@ -39,6 +40,8 @@ export function Editor({ tutorial, onBack }: { tutorial: Tutorial; onBack: () =>
       const r = await api<{ tutorial: Tutorial }>('owner.save_tutorial', { tutorial: next })
       const merged = { ...next, ...r.tutorial, stats: t.stats }
       setT(merged); setSaved(JSON.stringify(merged))
+      // Learn the owner's wording for next time.
+      useTa.getState().set({ learned: learnFrom(next.steps, useTa.getState().learned ?? {}) })
       refreshTutorials()
       toast.success(note)
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }

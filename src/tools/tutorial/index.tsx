@@ -13,7 +13,7 @@ export const tutorialTool: ToolDef = {
   name: 'Tutorial AI',
   tagline: 'Step-by-step tours that show people how to use your site',
   icon: GraduationCap,
-  description: 'When someone signs in to your website or web app for the first time, a friendly character walks them through it: the screen dims, a circle highlights each button, and it tells them what to do. The AI reads your site, asks you a few simple questions and writes the steps. You check them, pick your character, and paste one line into your site.',
+  description: 'When someone signs in to your website or web app for the first time, a friendly character walks them through it: the screen dims, a circle highlights each button, and it tells them what to do. It reads your site, asks you a few simple questions and writes the steps itself. You check them, pick your character, and paste one line into your site.',
   about: {
     highlights: [
       'Reads your website and spots your types of users',
@@ -21,7 +21,8 @@ export const tutorialTool: ToolDef = {
       'Dimmed screen, a highlight circle and your own character',
       'Preview it on your real site, and edit any step',
       'One line of code puts it on your website or web app',
-      'See who finished and who skipped. Showing tours uses no AI credits',
+      'Uses no AI credits at all, and learns your wording as you edit',
+      'See who finished and who skipped',
     ],
     preview: TutorialPreview,
   },
