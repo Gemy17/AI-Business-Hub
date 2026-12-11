@@ -201,6 +201,56 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
   return { text: reply, handoff: false }
 }
 
+// ---------- starter Q&A list (free: no AI) ----------
+// Pulls questions and answers out of what the business already added: FAQ-style Q&As, questions followed by
+// their answer (common on websites and in documents), and document sections, which become a question about that section.
+function extractQA(sources: { title: string; content: string }[], keepCase = new Set<string>()) {
+  const out: { question: string; answer: string; topic: string }[] = []
+  const tidy = (t: string) => t.replace(/\*\*/g, '').replace(/^#+\s*/gm, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+  const short = (t: string, n = 900) => { const x = tidy(t); return x.length <= n ? x : x.slice(0, x.lastIndexOf(' ', n)) + '\u2026' }
+  const asQuestion = (h: string) => {
+    const t = tidy(h).replace(/[:.]+$/, '').replace(/\s*\(.*?\)\s*$/, '')
+    if (/\?$/.test(t)) return t
+    if (/^(how|what|when|where|why|who|which|can|do|does|is|are|should|will)\b/i.test(t)) return t + '?'
+    const first = t.split(/\s/)[0]
+    const lower = first === first.toUpperCase() || keepCase.has(first.toLowerCase().replace(/s$/, '')) ? t : t.charAt(0).toLowerCase() + t.slice(1)
+    return `What should I know about ${lower}?`
+  }
+  for (const src of sources) {
+    const text = String(src.content ?? '').replace(/\r/g, '')
+    const topic = clean(src.title, 60)
+    // 1. FAQ style: "**Q: ...**" / "Q: ..." then "A: ..."
+    const faqRe = /(?:^|\n)\**Q:\s*([^\n*]+?)\**\s*\n\s*A:\s*([\s\S]*?)(?=\n\s*\n\s*(?:\**Q:|#)|\n\**Q:|$)/g
+    const headingAt = (i: number) => { const h = [...text.slice(0, i).matchAll(/\n#{2,3}\s+([^\n]+)/g)].pop(); return h ? tidy(h[1]).replace(/\s*\(.*$/, '').slice(0, 60) : topic }
+    for (const m of text.matchAll(faqRe)) out.push({ question: tidy(m[1]), answer: short(m[2]), topic: headingAt(m.index ?? 0) })
+    const rest = text.replace(faqRe, '\n')
+    // 2. A line that is a question, followed by its answer.
+    const lines = rest.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      const q = tidy(lines[i])
+      if (!/\?$/.test(q) || q.length < 12 || q.length > 200 || /^q:/i.test(q)) continue
+      const body: string[] = []
+      for (let j = i + 1; j < lines.length && body.join(' ').length < 900; j++) {
+        const l = lines[j].trim()
+        if (!l) { if (body.length) break; else continue }
+        if (/\?$/.test(tidy(l)) || /^#/.test(l)) break
+        body.push(l)
+      }
+      if (body.join(' ').length >= 20) out.push({ question: q, answer: short(body.join('\n')), topic })
+    }
+    // 3. Document sections (## and ### headings) become a question about that section.
+    const parts = rest.split(/\n(?=#{2,3}\s)/)
+    for (const part of parts) {
+      const m = part.match(/^(#{2,3})\s+(.+)\n([\s\S]+)$/)
+      if (!m) continue
+      const body = m[3].split(/\n#{2,3}\s/)[0]
+      if (tidy(body).length < 60) continue
+      out.push({ question: asQuestion(m[2]), answer: short(body), topic: tidy(m[2]).replace(/\s*\(.*$/, '').slice(0, 60) })
+    }
+  }
+  return out
+}
+
 // With no AI key yet, answer only when a saved question clearly matches. Otherwise hand to the team.
 const STOP = new Set('a an and are as at be can do does for from how i if in is it me my of on or the to what when where which who why will with you your'.split(' '))
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9$ ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, ''))
@@ -262,8 +312,9 @@ async function freeAnswer(bot: Bot, question: string, earlier: string[] = []): P
   const { data: kn } = await db.from('knowledge').select('content').eq('bot_id', bot.id)
   const faq = (kn ?? []).flatMap((k) => [...String(k.content).matchAll(/\*\*Q: ([^*]+)\*\*\s*\nA: ([\s\S]*?)(?=\n\n\*\*Q:|\n\n#|$)/g)].map((m) => ({ q: m[1], a: m[2].trim() })))
   const { data: ans } = await db.from('answers').select('id, question, answer, status').eq('bot_id', bot.id).neq('status', 'rejected').order('updated_at', { ascending: false }).limit(1000)
-  const checked = (ans ?? []).filter((x) => x.status !== 'learned').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
-  const unchecked = (ans ?? []).filter((x) => x.status === 'learned').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
+  // Checked = a customer said it helped or the owner approved it. Starter drafts and learned answers aren't checked yet.
+  const checked = (ans ?? []).filter((x) => x.status === 'trusted' || x.status === 'approved').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
+  const unchecked = (ans ?? []).filter((x) => x.status === 'learned' || x.status === 'draft').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
   const m1 = pick(bestMatch(question, [...faq, ...checked], ignore), 0.5)
   if (m1) return m1
   // Not checked yet: reuse only for a near-identical question.
@@ -422,7 +473,7 @@ async function handle(body: any) {
       const { data: ans } = await db.from('answers').select('*').eq('id', id).eq('bot_id', b.id).maybeSingle()
       if (!ans) continue
       const patch: Record<string, unknown> = yes ? { helpful_yes: ans.helpful_yes + 1 } : { helpful_no: ans.helpful_no + 1 }
-      if (yes && ans.status === 'learned' && ans.helpful_no === 0) patch.status = 'trusted'
+      if (yes && (ans.status === 'learned' || ans.status === 'draft') && ans.helpful_no === 0) patch.status = 'trusted'
       if (!yes && ans.status === 'trusted') patch.status = 'learned'
       await db.from('answers').update({ ...patch, updated_at: now }).eq('id', id)
     }
@@ -476,7 +527,7 @@ async function handle(body: any) {
       const { data } = await db.from('conversations').select('status, needed_human, ai_answers, created_at, handoff_at, seen_by_owner, rating, not_helpful, flagged, flag_seen').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(5000)
       const convs = data ?? []
       const { count: questions } = await db.from('messages').select('id, conversations!inner(bot_id)', { count: 'exact', head: true }).eq('role', 'visitor').eq('conversations.bot_id', b.id)
-      const { count: learnedCount } = await db.from('answers').select('id', { count: 'exact', head: true }).eq('bot_id', b.id).in('status', ['learned', 'trusted'])
+      const { count: learnedCount } = await db.from('answers').select('id', { count: 'exact', head: true }).eq('bot_id', b.id).in('status', ['learned', 'trusted', 'draft'])
       const since = Date.now() - 7 * 86400000
       const days: { date: string; chats: number }[] = []
       for (let i = 13; i >= 0; i--) {
@@ -572,26 +623,60 @@ async function handle(body: any) {
     }
     case 'owner.answers': {
       // Answers the AI worked out itself, for the owner to check.
-      let q = db.from('answers').select('*').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(300)
-      if (body.filter === 'to_check') q = q.in('status', ['learned', 'trusted'])
+      let q = db.from('answers').select('*').eq('bot_id', b.id).order('created_at', { ascending: false }).limit(1000)
+      if (body.filter === 'to_check') q = q.in('status', ['learned', 'trusted', 'draft'])
+      else if (body.filter === 'approved') q = q.eq('status', 'approved')
       else q = q.neq('status', 'rejected')
       const { data } = await q
-      return { answers: data ?? [] }
+      const { data: all } = await db.from('answers').select('status, source').eq('bot_id', b.id).neq('status', 'rejected').limit(5000)
+      const counts = { total: 0, approved: 0, to_check: 0, starter: 0, starter_approved: 0 }
+      for (const x of all ?? []) {
+        counts.total++
+        if (x.status === 'approved') counts.approved++; else counts.to_check++
+        if (x.source === 'starter') { counts.starter++; if (x.status === 'approved') counts.starter_approved++ }
+      }
+      return { answers: data ?? [], counts }
     }
     case 'owner.answer_update': {
       const id = clean(body.id, 64)
       const op = String(body.op ?? '')
       const now = new Date().toISOString()
       if (op === 'delete') { await db.from('answers').delete().eq('bot_id', b.id).eq('id', id); return { ok: true } }
-      const patch: Record<string, string> = { updated_at: now }
-      if (op === 'approve') patch.status = 'approved'
+      const patch: Record<string, string | null> = { updated_at: now }
+      if (op === 'approve') { patch.status = 'approved'; patch.feedback = null }
       else if (op === 'reject') patch.status = 'rejected'
       else if (op === 'edit') {
         patch.question = clean(body.question, 300) || fail(400, 'Add the question')
         patch.answer = clean(body.answer, 4000) || fail(400, 'Add the answer')
         patch.status = 'approved'
+        patch.feedback = null
       } else fail(400, 'Bad change')
       const { data } = await db.from('answers').update(patch).eq('bot_id', b.id).eq('id', id).select().maybeSingle()
+      return { answer: data ?? fail(404, 'Not found') }
+    }
+    case 'owner.qa_generate': {
+      // Builds the starter Q&A list from the business's website and documents. Free: no AI.
+      const { data: kn } = await db.from('knowledge').select('title, content').eq('bot_id', b.id).order('created_at')
+      if (!(kn ?? []).some((k) => String(k.content).trim().length > 200)) fail(400, 'Add your website or a document first, so there is something to build questions from.')
+      const { data: have } = await db.from('answers').select('question').eq('bot_id', b.id).limit(2000)
+      const existing = (have ?? []).map((x) => ({ q: x.question, a: '' }))
+      const ignore = new Set(words(b.business_name ?? ''))
+      const rows: Record<string, string>[] = []
+      for (const it of extractQA(kn ?? [], ignore)) {
+        if (rows.length >= 300) break
+        const question = clean(it.question, 300), answer = clean(it.answer, 4000)
+        if (!question || !answer) continue
+        if (bestMatch(question, existing, ignore).score >= 0.75) continue
+        existing.push({ q: question, a: '' })
+        rows.push({ bot_id: b.id, question, answer, topic: clean(it.topic, 60), status: 'draft', source: 'starter' })
+      }
+      if (rows.length) { const { error } = await db.from('answers').insert(rows); if (error) throw error }
+      return { added: rows.length }
+    }
+    case 'owner.qa_flag': {
+      // The owner says an answer isn't right yet: keep it out of the approved list with their note, to fix later.
+      const note = clean(body.note, 1000)
+      const { data } = await db.from('answers').update({ status: 'draft', feedback: note || 'Needs work', updated_at: new Date().toISOString() }).eq('bot_id', b.id).eq('id', clean(body.id, 64)).select().maybeSingle()
       return { answer: data ?? fail(404, 'Not found') }
     }
     case 'owner.test': {

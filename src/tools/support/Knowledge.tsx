@@ -58,7 +58,7 @@ export function KnowledgePage() {
   )
 }
 
-function AddKnowledge({ onAdded }: { onAdded: () => void }) {
+export function AddKnowledge({ onAdded }: { onAdded: () => void }) {
   const [mode, setMode] = useState<'type' | 'file' | 'web'>('file')
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
