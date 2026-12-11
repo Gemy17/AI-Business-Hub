@@ -7,6 +7,7 @@ import { Badge, Segmented, Switch } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import { api, embedCode, useSupport, type Bot } from './api'
+import { TryChat } from './TryChat'
 
 const COLOURS = ['#FF6B1A', '#00AEEF', '#FFB400', '#16A34A', '#7C3AED', '#E11D48', '#0A0A0A']
 
@@ -32,12 +33,19 @@ export function InstallPage() {
 
 function EmbedCard({ bot }: { bot: Bot }) {
   const [copied, setCopied] = useState(false)
+  const [trying, setTrying] = useState(false)
   const code = embedCode(bot.public_key)
   const copy = async () => { await navigator.clipboard.writeText(code); setCopied(true); toast.success('Code copied'); setTimeout(() => setCopied(false), 2000) }
   return (
     <section className="card p-6">
       <h3 className="text-[17px] font-semibold tracking-tightish">Install on your website or app</h3>
       <p className="mt-1 text-[14.5px] text-muted">Paste this one line into your site, just before <code className="rounded bg-subtle px-1 py-0.5 text-[13px]">&lt;/body&gt;</code>. The chat bubble appears in the bottom-right corner for every visitor, signed in or not. Everything stays connected to this hub.</p>
+      <div className="mt-4 flex items-center gap-3 rounded-xl border border-line p-3.5">
+        <MessageCircle className="h-5 w-5 shrink-0 text-accent" />
+        <p className="flex-1 text-[13.5px] text-muted"><span className="font-medium text-ink">Still testing?</span> Try the real chat bubble here, with your current settings. No need to publish your website.</p>
+        <Button size="sm" variant="accent" onClick={() => setTrying(true)}>Try the chat bubble</Button>
+      </div>
+      <TryChat open={trying} onClose={() => setTrying(false)} />
       <div className="relative mt-4 overflow-hidden rounded-xl bg-ink text-bg">
         <pre className="overflow-x-auto whitespace-pre-wrap break-all p-4 pr-28 font-mono text-[13px] leading-relaxed">{code}</pre>
         <div className="absolute right-3 top-3"><Button size="sm" variant="accent" onClick={copy}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Copied' : 'Copy'}</Button></div>
