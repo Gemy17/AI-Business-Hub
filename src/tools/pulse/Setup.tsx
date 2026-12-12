@@ -8,7 +8,7 @@ import { managerOn } from '@/lib/managers'
 import { buildTheme, shrinkImage, textOn } from '@/lib/theme'
 import type { Business } from '@/lib/types'
 import { useSupport } from '@/tools/support/api'
-import { api, blankConfig, DEFAULT_STYLE, useVp, type PulseConfig, type PulseSite, type PulseStyle } from './api'
+import { api, blankConfig, configOf, DEFAULT_STYLE, saveSite, useVp, type PulseConfig, type PulseSite, type PulseStyle } from './api'
 import { suggestConfig } from './suggest'
 import { refine, type ManagerCtx } from './manager'
 
@@ -17,17 +17,47 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
   const s: PulseStyle = { ...DEFAULT_STYLE }
   const brand = b?.brand
   const theme = brand ? buildTheme(brand) : null
+  // A clean white window, calm dark text, and the brand's main colour for icons, links and the button.
   if (theme) {
     const p = theme.light
-    Object.assign(s, { accent: p.accent, accent_ink: p.accentInk, bg: p.surface, ink: p.sInk, muted: p.sMuted, button: p.btn, button_ink: p.btnInk, radius: Math.min(24, Math.max(6, theme.radius)) })
+    const light = (h: string) => { const m = /^#([\da-f]{6})$/i.exec(h); if (!m) return false; const n = parseInt(m[1]!, 16); return Math.min(n >> 16, (n >> 8) & 255, n & 255) > 235 }
+    s.bg = light(p.surface) ? p.surface : '#FFFFFF'
+    s.ink = p.sInk
+    s.accent = brand?.accent || p.accent
+    s.radius = Math.min(20, Math.max(6, theme.radius))
   } else if (brand?.accent || brand?.colors?.[0]) {
     s.accent = brand.accent || brand.colors[0]!
-    s.accent_ink = textOn(s.accent)
   }
+  s.accent_ink = textOn(s.accent)
   s.font = brand?.design?.bodyFont?.family || brand?.font?.family || ''
   s.head_font = brand?.headFont?.family || s.font
-  if (b?.logo) s.logo = (await shrinkImage(b.logo, 96)) ?? ''
-  return s
+  if (b?.logo) s.logo = (await shrinkImage(b.logo, 480)) ?? ''
+  // The manager's design check then makes it readable and calm (deeper accent, white window, readable heading font).
+  return refine({ ...blankConfig(), choices: [] }, s, { siteUrl: '', names: [] }).style
+}
+
+/** The current pop-up design: a clean centred window with icon cards. */
+const DESIGN = 2
+const OLD_TEXT = new Set(['Hi there, I’m here to help.', 'What are you looking for today?'])
+
+/**
+ * Brings a business set up with the first design up to date once: brand look rebuilt for the new window,
+ * icons and short lines added to its choices, and the new heading. The owner's own choices are kept.
+ */
+async function upgradeDesign() {
+  const st = useVp.getState()
+  if ((st.design ?? 1) >= DESIGN || !st.site) return
+  try {
+    const b = useStore.getState().business
+    const old = configOf(st.site)
+    const fresh = await makeSuggestion(old)
+    const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
+    const choices = old.choices.map((c) => { const f = fresh.choices.find((x) => key(x.label) === key(c.label)); return { ...c, sub: c.sub || f?.sub || '', icon: c.icon || f?.icon || '' } })
+    const config: PulseConfig = { ...old, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
+    const r = refine(config, await brandStyle(b), managerCtx())
+    await saveSite({ config: r.config, style: r.style })
+    useVp.getState().set({ design: DESIGN })
+  } catch { /* tries again next time */ }
 }
 
 /** What the manager needs to know about the business. */
@@ -67,14 +97,14 @@ export function EnsureSite({ children }: { children: React.ReactNode }) {
       let fixed: string[] = []
       if (managerOn('pulse')) ({ config, style, fixed } = refine(config, style, { siteUrl: business?.website?.url ?? '', names: [business?.name ?? '', ...useAccess.getState().types.map((t) => t.name)] }))
       const r = await api<{ owner_secret: string; site: PulseSite }>('site.create', { business_name: business?.name ?? '', site_url: business?.website?.url ?? '', config, style })
-      useVp.getState().set({ secret: r.owner_secret, site: r.site, managerNote: fixed.length ? { at: new Date().toISOString(), fixed } : undefined })
+      useVp.getState().set({ secret: r.owner_secret, site: r.site, design: DESIGN, managerNote: fixed.length ? { at: new Date().toISOString(), fixed } : undefined })
     } catch (e) {
       setError((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
-  useEffect(() => { if (!secret) create() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!secret) create(); else upgradeDesign() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (secret) return <>{children}</>
   return (

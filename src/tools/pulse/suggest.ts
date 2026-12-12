@@ -1,5 +1,27 @@
 import type { Business, WebsitePage } from '@/lib/types'
 import { blankConfig, newId, type Choice, type PulseConfig } from './api'
+import { pickIcon } from './icons'
+
+/** The short line under each choice, and its icon. */
+const SUB: Record<string, [string | ((c: { name: string; worker?: string }) => string), string]> = {
+  work: ['Earn money doing local jobs', 'work'],
+  post: ['Get help with jobs around home', 'post'],
+  parent: [(c) => (c.worker ? `Set up and oversee your ${c.worker}` : 'Set up and oversee your child'), 'parent'],
+  quote: ['Tell us about your job', 'doc'],
+  book: ['Pick a time that suits you', 'calendar'],
+  homes: ['See what we’ve built', 'gallery'],
+  buy: ['Explore homes for sale', 'home'],
+  sell: ['Get a property appraisal', 'chart'],
+  rent: ['Find your next place', 'key'],
+  shop: ['Browse what we sell', 'shop'],
+  menu: ['See what’s on today', 'food'],
+  prices: ['See how our prices work', 'tag'],
+  services: ['See what we can do for you', 'tools'],
+  help: ['Answers to common questions', 'help'],
+  contact: ['Talk to our team', 'mail'],
+  about: ['See how it all works', 'info'],
+  look: [(c) => `See how ${c.name || 'it'} works`, 'look'],
+}
 
 /*
  * Suggests the pop-up's choices from what the Hub already knows about the business: the pages read from its
@@ -38,7 +60,7 @@ const PARENT = /\b(parent|guardian|carer)s?\b/i
 const INTENTS: Intent[] = [
   { id: 'work', label: 'Find work', role: WORKER, page: /\b(find-?work|jobs|earn|become|join-as|junior)\b/i, text: /\b(earn (their own |your own |some )?money|find (local )?(work|jobs)|apply for jobs)\b/gi, say: (c) => `You can sign up for free and start finding jobs${c.name ? ' on ' + c.name : ''}.` },
   { id: 'post', label: 'Post a job', role: POSTER, page: /\b(post-?a-?job|post|hire|hiring|poster)\b/i, text: /\b(post (a )?jobs?|get (it|jobs) done|hire (a|someone))\b/gi, say: (c) => `You can post a job for free${c.name ? ' on ' + c.name : ''}, and people nearby will see it.` },
-  { id: 'parent', label: (c) => (c.worker ? `Parent of a ${c.worker.toLowerCase()}` : 'I’m a parent'), role: PARENT, page: /\b(parents?|families)\b/i, text: /\b(parents?|guardians?)\b/gi, say: (c) => `Parents can set up an account, link to their ${c.worker ? c.worker.toLowerCase() : 'child'} and keep an eye on everything.` },
+  { id: 'parent', label: (c) => (c.worker ? `Parent of a ${c.worker}` : 'I’m a parent'), role: PARENT, page: /\b(parents?|families)\b/i, text: /\b(parents?|guardians?)\b/gi, say: (c) => `Parents can set up an account, link to their ${c.worker ? c.worker.toLowerCase() : 'child'} and keep an eye on everything.` },
   { id: 'quote', label: 'Get a quote', page: /\b(quote|estimate|enquir)/i, text: /\b(free quote|get a quote|request a quote|estimate)\b/gi, industries: /build|trade|service/i, say: 'Tell us about your job and we’ll get back to you with a quote.' },
   { id: 'book', label: 'Book a time', page: /\b(book|booking|appointment|schedule|reserve)/i, text: /\b(book (now|online|a)|make a booking|appointment)\b/gi, say: 'You can book a time that suits you online.' },
   { id: 'homes', label: 'See our work', page: /\b(projects?|portfolio|gallery|our-homes|homes|designs)\b/i, text: /\b(our (projects|homes|designs|work)|portfolio|gallery)\b/gi, industries: /build|trade/i, say: 'Have a look at some of the work we’ve done.' },
@@ -117,12 +139,15 @@ export function suggestConfig(input: SuggestInput, current?: PulseConfig): Pulse
   const choices: Choice[] = picked.map(({ it, role, page }) => {
     const label = typeof it.label === 'function' ? it.label(ctx) : it.label
     const message = typeof it.say === 'function' ? it.say(ctx) : it.say
-    if (page) return { id: newId(), label, action: 'go', url: page.url, message: '' }
+    const [subOf, icon] = SUB[it.id] ?? ['', pickIcon(label)]
+    const sub = typeof subOf === 'function' ? subOf(ctx) : subOf
+    if (page) return { id: newId(), label, sub, icon, action: 'go', url: page.url, message: '' }
     // Types of users start by signing up, so link to the sign-up page when there is one.
-    return { id: newId(), label, action: 'say', url: role ? ctx.signup ?? '' : '', message }
+    return { id: newId(), label, sub, icon, action: 'say', url: role ? ctx.signup ?? '' : '', message }
   })
-  if (choices.length < 4) choices.push({ id: newId(), label: 'Just looking', action: 'say', url: '', message: `No worries, have a look around! If you need anything, we’re here to help.` })
+  if (choices.length < 4) choices.push({ id: newId(), label: 'Just looking', sub: (SUB.look![0] as (c: Ctx) => string)(ctx), icon: 'look', action: 'say', url: '', message: `No worries, have a look around! If you need anything, we’re here to help.` })
 
   const base = current ?? blankConfig()
-  return { ...base, choices }
+  const contact = pages.find((p) => /\b(contact|get-in-touch)\b/i.test(pathOf(p.url)))
+  return { ...base, choices, other_note: contact || name ? 'Not sure? Our team can point you in the right direction.' : base.other_note, other_label: base.other_label || 'Something else' }
 }

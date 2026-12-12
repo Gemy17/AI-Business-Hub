@@ -1,4 +1,5 @@
 import { contrast, textOn } from '@/lib/theme'
+import { ICONS, pickIcon } from './icons'
 import { newId, urlFor, type Choice, type PulseConfig, type PulseStats, type PulseStyle } from './api'
 
 /*
@@ -30,9 +31,11 @@ export interface ManagerCtx {
 export function tidyLabel(label: string, names: string[]) {
   let l = tidy(label).replace(/^(click|tap) (here )?(to |for )?/i, '').replace(/^(please|i want to|i'?d like to|i am looking to)\s+/i, '').replace(/[.!?:;,]+$/, '')
   // Sentence case, but keep names and short all-caps words (FAQ, NDIS).
-  const keep = new Set(names.flatMap((n) => n.split(/\s+/)).map((w) => w.toLowerCase()))
+  const keep = new Map(names.filter((n) => !/\s/.test(n.trim())).map((w) => [w.toLowerCase().replace(/[^a-z]/g, ''), w.replace(/[^A-Za-z]/g, '')] as const))
   l = l.split(' ').map((w, i) => {
-    if (/^[A-Z0-9]{2,5}$/.test(w) || keep.has(w.toLowerCase().replace(/[^a-z]/g, ''))) return w
+    const k = w.toLowerCase().replace(/[^a-z]/g, '')
+    if (keep.has(k) && keep.get(k)) return w.replace(/[A-Za-z]+/, keep.get(k)!)
+    if (/^[A-Z0-9]{2,5}$/.test(w)) return w
     return i === 0 ? cap(w.toLowerCase()) : w.toLowerCase()
   }).join(' ')
   l = l.replace(/^i(’|')m\b/i, 'I’m').replace(/\bi(’|')m\b/g, 'I’m')
@@ -48,18 +51,18 @@ export function checkConfig(c: PulseConfig, ctx: ManagerCtx): Checked<PulseConfi
   const note = (s: string) => { if (!fixed.includes(s)) fixed.push(s) }
   const out: PulseConfig = { ...c, when: { ...c.when }, choices: c.choices.map((x) => ({ ...x })) }
 
-  // Greeting: short and friendly.
+  // The line under the heading: short and friendly.
   let g = tidy(out.greeting)
-  if (!g) { g = 'Hi there, I’m here to help.'; note('Added a friendly greeting') }
-  if (g.length > 60) { g = clip(g, 60); note('Made the greeting shorter') }
+  if (!g) { g = 'Choose what brings you here and we’ll take you to the right place.'; note('Added a friendly line under the heading') }
+  if (g.length > 110) { g = clip(g, 110); note('Made the line under the heading shorter') }
   g = endWith(cap(g), '.')
   if (g !== out.greeting) out.greeting = g
 
-  // Question: one short question.
+  // Heading: one short question that fits on a line or two.
   let q = tidy(out.question)
-  if (!q) { q = 'What are you looking for today?'; note('Added the question') }
+  if (!q) { q = 'How can we help you today?'; note('Added the heading') }
   q = q.replace(/[.!]+$/, '')
-  if (q.length > 80) { q = clip(q, 80).replace(/[.!]+$/, ''); note('Made the question shorter') }
+  if (q.length > 60) { q = clip(q, 60).replace(/[.!]+$/, ''); note('Made the heading shorter so it fits nicely') }
   q = cap(q)
   if (!q.endsWith('?')) { q += '?'; note('Made the question end with a question mark') }
   out.question = q
@@ -75,7 +78,12 @@ export function checkConfig(c: PulseConfig, ctx: ManagerCtx): Checked<PulseConfi
     if (/^(other|something else|others?)$/.test(n)) { out.other = true; note('Used the built-in “Other” instead of a second one'); continue }
     if (seen.some((s) => s === n || (s.length > 5 && n.length > 5 && (s.includes(n) || n.includes(s))))) { note('Removed a choice that repeated another one'); continue }
     seen.push(n)
-    const x: Choice = { ...ch, id: ch.id || newId(), label }
+    const x: Choice = { ...ch, id: ch.id || newId(), label, sub: tidy(ch.sub ?? '').replace(/[.!]+$/, ''), icon: ch.icon ?? '' }
+    // Every choice gets an icon and a short line under it, like a well-designed menu.
+    if (!x.icon || !ICONS[x.icon]) { x.icon = pickIcon(label); note('Gave each choice a matching icon') }
+    if (x.sub.length > 44) { x.sub = x.sub.slice(0, 44).replace(/\s+\S*$/, ''); note('Made the small line under a choice shorter') }
+    if (x.sub && norm(x.sub) === norm(label)) { x.sub = ''; note('Removed a line that just repeated the choice') }
+    x.sub = cap(x.sub)
     // Links: full addresses on the business's site.
     if (x.url) {
       const full = /^https?:/i.test(x.url) ? x.url : urlFor(ctx.siteUrl, x.url)
@@ -94,9 +102,9 @@ export function checkConfig(c: PulseConfig, ctx: ManagerCtx): Checked<PulseConfi
     x.message = m
     choices.push(x)
   }
-  if (choices.length > 5) { choices.length = 5; note('Kept the 5 most important choices (more is too many to read)') }
+  if (choices.length > 6) { choices.length = 6; note('Kept the 6 most important choices (more is too many to read)') }
   if (choices.length < 2) {
-    if (!choices.some((x) => norm(x.label) === 'just looking')) choices.push({ id: newId(), label: 'Just looking', action: 'say', url: '', message: 'No worries, have a look around! If you need anything, we’re here to help.' })
+    if (!choices.some((x) => norm(x.label) === 'just looking')) choices.push({ id: newId(), label: 'Just looking', sub: 'Have a look around', icon: 'look', action: 'say', url: '', message: 'No worries, have a look around! If you need anything, we’re here to help.' })
     note('Added a “Just looking” choice so people always have something to pick')
   }
   out.choices = choices
@@ -105,6 +113,8 @@ export function checkConfig(c: PulseConfig, ctx: ManagerCtx): Checked<PulseConfi
   let op = tidy(out.other_prompt) || 'What are you looking for?'
   op = endWith(cap(clip(op, 80)), '?')
   out.other_prompt = op
+  out.other_note = endWith(cap(clip(tidy(out.other_note ?? '') || 'Not sure? Tell us what you’re looking for.', 110)), '.')
+  out.other_label = tidy(out.other_label ?? '').replace(/[.!]+$/, '').slice(0, 30) || 'Something else'
   let t = tidy(out.thanks)
   if (!t) { t = 'Thanks for letting us know!'; note('Added a thank-you message') }
   if (t.length > 90) { t = clip(t, 90); note('Made the thank-you shorter') }
@@ -125,16 +135,32 @@ const hex = (h: string) => { const m = /^#([\da-f]{6})$/i.exec(h); return m ? [0
 const toHex = (c: number[]) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')
 const mix = (a: string, b: string, t: number) => { const x = hex(a), y = hex(b); return x && y ? toHex(x.map((v, i) => v + (y[i]! - v) * t)) : a }
 
+const sat = (h: string) => { const c = hex(h); if (!c) return 0; const mx = Math.max(...c), mn = Math.min(...c); return mx === 0 ? 0 : (mx - mn) / mx }
+const lightness = (h: string) => { const c = hex(h); return c ? (Math.max(...c) + Math.min(...c)) / 510 : 1 }
+/** Fonts made for logos and posters: lovely in a logo, hard to read as a heading. */
+const LOUD = /\b(luckiest guy|bangers|lobster|pacifico|bungee|creepster|press start|fredericka|monoton|shrikhand|chewy|caveat brush|permanent marker|rubik (mono|glitch|wet)|black ops|special elements|frijole|titan one|bowlby)\b/i
+
 export function checkStyle(s: PulseStyle): Checked<PulseStyle> {
   const fixed: string[] = []
-  const out = { ...s }
-  if (contrast(out.bg, out.ink) < 4.5) { out.ink = textOn(out.bg); fixed.push('Made the text easier to read') }
-  if (contrast(out.accent, out.accent_ink) < 4.5) { out.accent_ink = textOn(out.accent); fixed.push('Made the greeting easier to read on your colour') }
-  if (contrast(out.button, out.button_ink) < 4.5) { out.button_ink = textOn(out.button); fixed.push('Made the choice buttons easier to read') }
-  if (contrast(out.button, out.bg) < 1.06) { out.button = mix(out.bg, out.ink, 0.06); out.button_ink = textOn(out.button); fixed.push('Made the choice buttons stand out from the card') }
-  if (contrast(out.bg, out.muted) < 3) { out.muted = mix(out.ink, out.bg, 0.35); fixed.push('Made the small text easier to read') }
-  if (out.radius > 24) { out.radius = 24; fixed.push('Softened the corners a little') }
-  return { value: out, fixed }
+  const out = { ...s, position: 'center' as const }
+  // A clean window: a white or very light, calm background, never a loud brand colour.
+  if (sat(out.bg) > 0.18 || lightness(out.bg) < 0.9) { out.bg = '#FFFFFF'; fixed.push('Made the window white so it looks clean') }
+  // Text: a calm dark colour (a hint of the brand is fine, a bright colour isn't).
+  if (sat(out.ink) > 0.5 && lightness(out.ink) > 0.25) { out.ink = mix(out.ink, '#000000', 0.75); fixed.push('Made the text a calm dark colour') }
+  if (contrast(out.bg, out.ink) < 7) { out.ink = contrast(out.bg, '#14181F') >= 7 ? '#14181F' : textOn(out.bg); fixed.push('Made the text easier to read') }
+  // The brand colour is used for icons, links and the main button, so it has to stand out on the window.
+  for (let t = 0; contrast(out.accent, out.bg) < 3 && t < 12; t++) out.accent = mix(out.accent, lightness(out.bg) > 0.5 ? '#000000' : '#FFFFFF', 0.1)
+  if (out.accent !== s.accent) fixed.push('Made your brand colour a little deeper so icons and links stand out')
+  // White text on the main button looks cleanest: deepen the colour a touch if that's what it takes.
+  let deeper = out.accent
+  for (let t = 0; contrast(deeper, '#FFFFFF') < 4.5 && t < 4; t++) deeper = mix(deeper, '#000000', 0.08)
+  if (contrast(deeper, '#FFFFFF') >= 4.5) { if (deeper !== out.accent) fixed.push('Made your brand colour a little deeper so icons and links stand out'); out.accent = deeper }
+  const ink = contrast(out.accent, '#FFFFFF') >= 4.5 ? '#FFFFFF' : textOn(out.accent)
+  if (ink !== out.accent_ink && contrast(out.accent, out.accent_ink) < 4.5) { out.accent_ink = ink; fixed.push('Made the button text easier to read') } else if (contrast(out.accent, out.accent_ink) < 4.5) out.accent_ink = ink
+  if (contrast(out.bg, out.muted) < 4.5) { out.muted = mix(out.ink, out.bg, 0.3); fixed.push('Made the small text easier to read') }
+  if (out.head_font && LOUD.test(out.head_font)) { out.head_font = out.font; fixed.push('Used your text font for headings, as your logo font is hard to read in sentences') }
+  if (out.radius > 20) { out.radius = 20; fixed.push('Softened the corners a little') }
+  return { value: out, fixed: [...new Set(fixed)] }
 }
 
 /** Runs both checks until nothing changes (at most 3 rounds). */
@@ -190,7 +216,7 @@ export function insights(stats: PulseStats, config: PulseConfig): Insight[] {
     out.push({
       id: 'other-' + g.word,
       text: `${g.n} people typed something about “${g.word}” in Other (e.g. “${g.examples[0]}”). It could be its own choice.`,
-      apply: config.choices.length < 5 ? { label: `Add “${label}”`, change: (c) => ({ ...c, choices: [...c.choices, { id: newId(), label, action: 'say', url: '', message: '' }] }) } : undefined,
+      apply: config.choices.length < 6 ? { label: `Add “${label}”`, change: (c) => ({ ...c, choices: [...c.choices, { id: newId(), label, sub: '', icon: pickIcon(label), action: 'say', url: '', message: '' }] }) } : undefined,
     })
   }
 

@@ -10,12 +10,16 @@ import { persist } from 'zustand/middleware'
 
 export const API_URL: string = import.meta.env.VITE_PULSE_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
 // ?v= skips copies browsers saved of an older script. Keep it in step with VERSION in widget/visitor-pulse.js.
-export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=1'
+export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=2'
 
 export type ChoiceAction = 'go' | 'say'
 export interface Choice {
   id: string
   label: string
+  /** A short line under the title, e.g. "Explore homes for sale". */
+  sub: string
+  /** Icon name from the pop-up's icon set (see icons.ts). */
+  icon: string
   /** 'go' = take them to a page. 'say' = tell them about it (with an optional link). */
   action: ChoiceAction
   url: string
@@ -34,6 +38,10 @@ export interface PulseConfig {
   choices: Choice[]
   other: boolean
   other_prompt: string
+  /** The line under the choices, e.g. "Not sure? Our team can point you in the right direction." */
+  other_note: string
+  /** The link that opens the "type your own" box. */
+  other_label: string
   thanks: string
   when: When
 }
@@ -50,8 +58,10 @@ export interface PulseStyle {
   head_font: string
   radius: number
   position: 'bottom-left' | 'bottom-right' | 'center'
-  /** Small logo picture (data URL), '' for none. */
+  /** Logo picture (data URL), '' for none (then the business name shows). */
   logo: string
+  /** Business name, shown when there's no logo (preview only; the website gets it from the server). */
+  name?: string
 }
 export interface PulseSite {
   id: string
@@ -80,28 +90,32 @@ export interface PulseStats {
 
 export const DEFAULT_WHEN: When = { delay: 4, pages: 'all', paths: [], how_often: 'once' }
 export const blankConfig = (): PulseConfig => ({
-  greeting: 'Hi there, I’m here to help.',
-  question: 'What are you looking for today?',
+  greeting: 'Hi there! Choose what brings you here and we’ll take you to the right place.',
+  question: 'How can we help you today?',
   choices: [],
   other: true,
   other_prompt: 'What are you looking for?',
+  other_note: 'Not sure? Tell us what you’re looking for.',
+  other_label: 'Something else',
   thanks: 'Thanks for letting us know!',
   when: { ...DEFAULT_WHEN },
 })
 export const configOf = (site?: PulseSite): PulseConfig => {
   const b = blankConfig()
   const c = site?.config ?? {}
-  return { ...b, ...c, choices: c.choices ?? [], when: { ...b.when, ...(c.when ?? {}) } }
+  return { ...b, ...c, choices: (c.choices ?? []).map((x) => ({ ...x, sub: x.sub ?? '', icon: x.icon ?? '' })), other_note: c.other_note || b.other_note, other_label: c.other_label || b.other_label, when: { ...b.when, ...(c.when ?? {}) } }
 }
-export const DEFAULT_STYLE: PulseStyle = { accent: '#FF6B1A', accent_ink: '#FFFFFF', bg: '#FFFFFF', ink: '#111111', muted: '#666666', button: '#F4F4F2', button_ink: '#111111', font: '', head_font: '', radius: 14, position: 'bottom-left', logo: '' }
-export const styleOf = (site?: PulseSite): PulseStyle => ({ ...DEFAULT_STYLE, ...(site?.style ?? {}) })
+export const DEFAULT_STYLE: PulseStyle = { accent: '#1F3A5F', accent_ink: '#FFFFFF', bg: '#FFFFFF', ink: '#14181F', muted: '#5B6270', button: '#F4F4F2', button_ink: '#111111', font: '', head_font: '', radius: 12, position: 'center', logo: '' }
+export const styleOf = (site?: PulseSite): PulseStyle => ({ ...DEFAULT_STYLE, ...(site?.style ?? {}), position: 'center' })
 
 interface VpState {
   secret?: string
   site?: PulseSite
   /** What the manager last did to the setup, in plain words (shown small, never as a score). */
   managerNote?: { at: string; fixed: string[] }
-  set: (p: Partial<Pick<VpState, 'secret' | 'site' | 'managerNote'>>) => void
+  /** Which pop-up design this business's settings were last brought up to. */
+  design?: number
+  set: (p: Partial<Pick<VpState, 'secret' | 'site' | 'managerNote' | 'design'>>) => void
 }
 export const useVp = create<VpState>()(persist((set) => ({ set: (p) => set(p) }), { name: 'abh-visitor-pulse', version: 1 }))
 
