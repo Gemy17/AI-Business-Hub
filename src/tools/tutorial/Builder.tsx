@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, Check, FolderOpen, Globe, KeyRound, Loader2, LogIn, Plus, Sparkles, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -16,7 +16,7 @@ import { reportOf } from './manager'
 import { fixUntilGood } from './tourOps'
 import { findTypes, fitSteps, SECONDS_PER_STEP, type Depth, type WritePage } from './autowrite'
 import { NOT_A_TOUR_PAGE, commonTitles, isJunkView, nameFromPath, pageName, typeOfRoute } from './pages'
-import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
+import { api, bridge, hostOf, refreshTutorials, setTutorialList, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
 
 /*
  * Building a tutorial, in a few simple steps:
@@ -456,7 +456,9 @@ function PagesStep({ draft, set }: StepProps) {
   const ready = tuts.some(({ key }) => (draft.chosen[key] ?? []).length > 0)
   const [showPublic, setShowPublic] = useState(false)
   // What the tour will come out as, updated as the owner changes things.
-  const estimates = useMemo(() => tuts.filter(({ key }) => (draft.chosen[key] ?? []).length).map(({ key, type }) => ({ key, steps: stepsFor(draft, key, type).length })), [draft]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Worked out a moment behind, so the sliders and ticks never lag while it counts.
+  const lazy = useDeferredValue(draft)
+  const estimates = useMemo(() => tuts.filter(({ key }) => (lazy.chosen[key] ?? []).length).map(({ key, type }) => ({ key, steps: stepsFor(lazy, key, type).length })), [lazy]) // eslint-disable-line react-hooks/exhaustive-deps
   const anyPublicHidden = tuts.some(({ key, type }) => { const all = candidates(draft, type, key); return all.length > inApp(all).length && (inApp(all).length > 0 || !!draft.hasLogin || !!draft.shared) })
   return (
     <Q title="Which pages should the tutorial show?" sub={draft.shared ? `I already know your users (${draft.types.map((t) => t.name).join(', ')}). I’ve ticked the pages inside your app that they need most. Untick any you don’t want.` : 'I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.'}>
@@ -542,11 +544,11 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
   const run = async () => {
     setError(undefined)
     try {
-      const made: string[] = []
-      for (const { key, type } of tuts) {
-        if (done.includes(key)) continue
+      // Every tour is written and saved at the same time.
+      const made = (await Promise.all(tuts.map(async ({ key, type }) => {
+        if (done.includes(key)) return undefined
         const chosen = grouped(draft.chosen[key] ?? [], pathOfId)
-        if (!chosen.length) continue // nothing picked for this type yet (e.g. its test account isn't set up)
+        if (!chosen.length) return undefined // nothing picked for this type yet (e.g. its test account isn't set up)
         let steps = stepsFor(draft, key, type)
         // The Refining AI manager checks the tour against the owner's settings and the real pages, and fixes it.
         const settings = { seconds: draft.seconds ?? 120, perPage: draft.perPage ?? 2, paths: chosen.map(pathOfId) }
@@ -562,14 +564,15 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
           status: 'draft',
         }
         const r = await api<{ tutorial: Tutorial }>('owner.save_tutorial', { tutorial })
-        made.push(r.tutorial.id!)
         if (review) useManagers.getState().saveTutorial(r.tutorial.id!, reportOf(review, settings))
+        setTutorialList((l) => [...l.filter((x) => x.id !== r.tutorial.id), { ...tutorial, ...r.tutorial }])
         setDone((d) => [...d, key])
-      }
+        return r.tutorial.id!
+      }))).filter((x): x is string => !!x)
       // Remember the website for next time.
       const site = useTa.getState().site
       if (site && site.site_url !== draft.siteUrl) api('owner.update', { patch: { site_url: draft.siteUrl } }).then((r) => useTa.getState().set({ site: r.site })).catch(() => {})
-      await refreshTutorials()
+      refreshTutorials()
       toast.success(made.length > 1 ? `${made.length} tutorials written. Check them, then turn them on.` : 'Tutorial written. Check it, then turn it on.')
       useTa.getState().set({ draft: undefined })
       onDone(made[0])

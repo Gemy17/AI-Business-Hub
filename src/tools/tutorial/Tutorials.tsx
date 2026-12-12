@@ -7,7 +7,7 @@ import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { timeAgo } from '@/lib/cn'
 import scriptCode from '../../../widget/tutorial-ai.js?raw'
-import { api, bridge, refreshTutorials, sessionKey, START_LABEL, styleOf, urlFor, useTa, useTutorials, type Tutorial } from './api'
+import { api, bridge, refreshTutorials, setTutorialList, sessionKey, START_LABEL, styleOf, urlFor, useTa, useTutorials, type Tutorial } from './api'
 import { Builder, newDraft } from './Builder'
 import { Editor } from './Editor'
 
@@ -58,11 +58,14 @@ function TutorialCard({ t, i, onEdit }: { t: Tutorial; i: number; onEdit: () => 
   const site = useTa((s) => s.site)
   const live = t.status === 'live'
   const toggle = async (v: boolean) => {
-    try { await api('owner.save_tutorial', { tutorial: { ...t, status: v ? 'live' : 'draft' } }); await refreshTutorials(); toast.success(v ? `${t.name} is on` : `${t.name} is off`) } catch (e) { toast.error((e as Error).message) }
+    // Flip it on screen straight away; put it back if the save fails.
+    const status = v ? 'live' : 'draft'
+    setTutorialList((l) => l.map((x) => (x.id === t.id ? { ...x, status } : x)))
+    try { await api('owner.save_tutorial', { tutorial: { ...t, status } }); toast.success(v ? `${t.name} is on` : `${t.name} is off`); refreshTutorials() } catch (e) { setTutorialList((l) => l.map((x) => (x.id === t.id ? { ...x, status: t.status } : x))); toast.error((e as Error).message) }
   }
   const del = async () => {
     if (!confirm(`Delete “${t.name}”? This can’t be undone.`)) return
-    try { await api('owner.delete_tutorial', { id: t.id }); await refreshTutorials(); toast.success('Deleted') } catch (e) { toast.error((e as Error).message) }
+    try { await api('owner.delete_tutorial', { id: t.id }); setTutorialList((l) => l.filter((x) => x.id !== t.id)); toast.success('Deleted'); refreshTutorials() } catch (e) { toast.error((e as Error).message) }
   }
   const preview = async () => {
     if (!bridge) return toast('Previews need the AI Business Hub desktop app.')
