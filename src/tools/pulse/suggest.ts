@@ -36,6 +36,8 @@ export interface SuggestInput {
   /** Extra text the business has (e.g. Support AI's knowledge). */
   knowledge?: string
   siteUrl?: string
+  /** The site's sign-in / sign-up page found during setup (e.g. juniorjobs.au/welcome). */
+  loginUrl?: string
 }
 
 interface Intent {
@@ -50,17 +52,21 @@ interface Intent {
   industries?: RegExp
   /** Said when there's no page to send them to. */
   say: string | ((ctx: Ctx) => string)
+  /** The button that shows them where to go. */
+  button?: string
 }
 interface Ctx { name: string; worker?: string; poster?: string; signup?: string }
 
+/** "Juniors" -> "Junior", so it reads "Parent of a Junior". */
+const one = (n?: string) => n?.replace(/(?<=[a-z])s$/i, '')
 const WORKER = /\b(junior|student|teen|worker|tradie|freelancer|candidate|job ?seeker|tasker|helper|cleaner|tutor|nanny|sitter|driver)s?\b/i
 const POSTER = /\b(poster|employer|client|hirer|customer|buyer|host)s?\b/i
 const PARENT = /\b(parent|guardian|carer)s?\b/i
 
 const INTENTS: Intent[] = [
-  { id: 'work', label: 'Find work', role: WORKER, page: /\b(find-?work|jobs|earn|become|join-as|junior)\b/i, text: /\b(earn (their own |your own |some )?money|find (local )?(work|jobs)|apply for jobs)\b/gi, say: (c) => `You can sign up for free and start finding jobs${c.name ? ' on ' + c.name : ''}.` },
-  { id: 'post', label: 'Post a job', role: POSTER, page: /\b(post-?a-?job|post|hire|hiring|poster)\b/i, text: /\b(post (a )?jobs?|get (it|jobs) done|hire (a|someone))\b/gi, say: (c) => `You can post a job for free${c.name ? ' on ' + c.name : ''}, and people nearby will see it.` },
-  { id: 'parent', label: (c) => (c.worker ? `Parent of a ${c.worker}` : 'I’m a parent'), role: PARENT, page: /\b(parents?|families)\b/i, text: /\b(parents?|guardians?)\b/gi, say: (c) => `Parents can set up an account, link to their ${c.worker ? c.worker.toLowerCase() : 'child'} and keep an eye on everything.` },
+  { id: 'work', label: 'Find work', role: WORKER, page: /\b(find-?work|jobs|earn|become|join-as|junior)\b/i, text: /\b(earn (their own |your own |some )?money|find (local )?(work|jobs)|apply for jobs)\b/gi, button: 'Sign up', say: (c) => `Sign up now as a ${c.worker ?? 'member'} to get your first job. It’s free and only takes a couple of minutes.` },
+  { id: 'post', label: 'Post a job', role: POSTER, page: /\b(post-?a-?job|post|hire|hiring|poster)\b/i, text: /\b(post (a )?jobs?|get (it|jobs) done|hire (a|someone))\b/gi, button: 'Sign up', say: (c) => `Sign up as a ${c.poster ?? 'member'} and post your first job. ${c.worker ? c.worker + 's' : 'People'} nearby will see it straight away.` },
+  { id: 'parent', label: (c) => (c.worker ? `Parent of a ${c.worker}` : 'I’m a parent'), role: PARENT, page: /\b(parents?|families)\b/i, text: /\b(parents?|guardians?)\b/gi, button: 'Sign up', say: (c) => `Sign up as a Parent, then link to your ${c.worker ?? 'child'} so you can keep an eye on their jobs.` },
   { id: 'quote', label: 'Get a quote', page: /\b(quote|estimate|enquir)/i, text: /\b(free quote|get a quote|request a quote|estimate)\b/gi, industries: /build|trade|service/i, say: 'Tell us about your job and we’ll get back to you with a quote.' },
   { id: 'book', label: 'Book a time', page: /\b(book|booking|appointment|schedule|reserve)/i, text: /\b(book (now|online|a)|make a booking|appointment)\b/gi, say: 'You can book a time that suits you online.' },
   { id: 'homes', label: 'See our work', page: /\b(projects?|portfolio|gallery|our-homes|homes|designs)\b/i, text: /\b(our (projects|homes|designs|work)|portfolio|gallery)\b/gi, industries: /build|trade/i, say: 'Have a look at some of the work we’ve done.' },
@@ -102,9 +108,9 @@ export function suggestConfig(input: SuggestInput, current?: PulseConfig): Pulse
   const signupPage = pages.find((p) => SIGNUP.test(pathOf(p.url)) || SIGNUP.test(words(p.title)))
   const ctx: Ctx = {
     name,
-    worker: typeNames.find((n) => WORKER.test(n)),
-    poster: typeNames.find((n) => POSTER.test(n)),
-    signup: signupPage?.url,
+    worker: one(typeNames.find((n) => WORKER.test(n))),
+    poster: one(typeNames.find((n) => POSTER.test(n))),
+    signup: signupPage?.url ?? (input.loginUrl || undefined),
   }
 
   const scored = INTENTS.map((it) => {
@@ -141,11 +147,13 @@ export function suggestConfig(input: SuggestInput, current?: PulseConfig): Pulse
     const message = typeof it.say === 'function' ? it.say(ctx) : it.say
     const [subOf, icon] = SUB[it.id] ?? ['', pickIcon(label)]
     const sub = typeof subOf === 'function' ? subOf(ctx) : subOf
-    if (page) return { id: newId(), label, sub, icon, action: 'go', url: page.url, message: '' }
-    // Types of users start by signing up, so link to the sign-up page when there is one.
-    return { id: newId(), label, sub, icon, action: 'say', url: role ? ctx.signup ?? '' : '', message }
+    // Tell them what to do next, with one button that shows them where (it never moves them around by itself).
+    if (page && !role) return { id: newId(), label, sub, icon, action: 'say', url: page.url, message, button: 'Take a look' }
+    // Types of users start by signing up, so the button goes to the sign-up page when there is one.
+    const url = role ? ctx.signup ?? page?.url ?? '' : ''
+    return { id: newId(), label, sub, icon, action: 'say', url, message, button: url ? it.button ?? 'Take a look' : undefined }
   })
-  if (choices.length < 4) choices.push({ id: newId(), label: 'Just looking', sub: (SUB.look![0] as (c: Ctx) => string)(ctx), icon: 'look', action: 'say', url: '', message: `No worries, have a look around! If you need anything, we’re here to help.` })
+  if (choices.length < 4) choices.push({ id: newId(), label: 'Just looking', sub: (SUB.look![0] as (c: Ctx) => string)(ctx), icon: 'look', action: 'say', url: '', message: `No worries! Scroll down to see how ${name || 'it all'} works. We’re here if you need anything.` })
 
   const base = current ?? blankConfig()
   const contact = pages.find((p) => /\b(contact|get-in-touch)\b/i.test(pathOf(p.url)))

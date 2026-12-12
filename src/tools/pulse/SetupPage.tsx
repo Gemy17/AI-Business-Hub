@@ -115,7 +115,8 @@ export function SetupPage() {
                     <Segmented id={'act-' + ch.id} value={ch.action} onChange={(v) => upChoice(ch.id, { action: v })} options={[{ value: 'go', label: 'Take them to a page' }, { value: 'say', label: 'Tell them about it' }]} />
                     <div className="mt-3 space-y-2.5">
                       <Input list="vp-pages" aria-label="Page" value={ch.url} onChange={(e) => upChoice(ch.id, { url: e.target.value })} placeholder={ch.action === 'go' ? 'Which page? e.g. /contact' : 'Optional: a page to link to'} />
-                      <Textarea aria-label="What it says" rows={2} value={ch.message} onChange={(e) => upChoice(ch.id, { message: e.target.value })} placeholder={ch.action === 'go' ? 'Optional: what it says while taking them there' : 'What it tells them'} />
+                      <Textarea aria-label="What it says" rows={2} value={ch.message} onChange={(e) => upChoice(ch.id, { message: e.target.value })} placeholder={ch.action === 'go' ? 'Optional: what it says while taking them there' : 'What it tells them, e.g. Sign up now to get your first job'} />
+                      {ch.action === 'say' && ch.url && <Input aria-label="Button text" value={ch.button ?? ''} onChange={(e) => upChoice(ch.id, { button: e.target.value })} maxLength={20} placeholder="Button text, e.g. Sign up" />}
                     </div>
                   </div>
                 </motion.div>

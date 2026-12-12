@@ -27,6 +27,18 @@ function logoPng(dataUrl: string, maxW = 600): Promise<{ url: string; light: boo
       c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k))
       const g = c.getContext('2d'); if (!g) return resolve(null)
       g.drawImage(img, 0, 0, c.width, c.height)
+      // Cut off empty or plain margins so the logo fills its band instead of sitting small in the middle.
+      try {
+        const W = c.width, H = c.height, px = g.getImageData(0, 0, W, H).data
+        const bg = [px[0]!, px[1]!, px[2]!, px[3]!]
+        const empty = (i: number) => px[i + 3]! < 24 || (bg[3]! > 200 && Math.abs(px[i]! - bg[0]!) + Math.abs(px[i + 1]! - bg[1]!) + Math.abs(px[i + 2]! - bg[2]!) < 30)
+        let x0 = W, y0 = H, x1 = -1, y1 = -1
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!empty((y * W + x) * 4)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+        if (x1 > x0 && y1 > y0 && (x1 - x0 + 1) * (y1 - y0 + 1) < W * H * 0.95) {
+          const cw = x1 - x0 + 1, ch = y1 - y0 + 1, part = g.getImageData(x0, y0, cw, ch)
+          c.width = cw; c.height = ch; g.putImageData(part, 0, 0)
+        }
+      } catch { /* a logo from another site can't be read; keep it as it is */ }
       // Is the logo mostly white or very light? Then it needs a coloured band behind it, like on the website.
       let sum = 0, n = 0
       try {
@@ -76,8 +88,8 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
 }
 
 /** The current pop-up design: a clean centred window with icon cards. */
-const DESIGN = 3
-const OLD_TEXT = new Set(['Hi there, I’m here to help.', 'What are you looking for today?'])
+const DESIGN = 4
+const OLD_TEXT = new Set(['Hi there, I’m here to help.', 'What are you looking for today?', 'Thanks for letting us know!'])
 
 /**
  * Brings a business set up with the first design up to date once: brand look rebuilt for the new window,
@@ -90,10 +102,11 @@ async function upgradeDesign() {
     const b = useStore.getState().business
     const old = configOf(st.site)
     const fresh = await makeSuggestion(old)
-    const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
-    const choices = old.choices.map((c) => { const f = fresh.choices.find((x) => key(x.label) === key(c.label)); return { ...c, sub: c.sub || f?.sub || '', icon: c.icon || f?.icon || '' } })
+    const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '')
+    // Matching choices take the new wording: a clear next step, a button showing where to go, and fixed names.
+    const choices = old.choices.map((c) => { const f = fresh.choices.find((x) => key(x.label) === key(c.label)); return f ? { ...c, label: f.label, sub: f.sub, icon: c.icon || f.icon, action: f.action, url: f.url || c.url, message: f.message, button: f.button } : c })
     // Gemy: show it on the front page only, once per computer.
-    const config: PulseConfig = { ...old, when: { ...old.when, pages: 'home', how_often: 'once' }, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
+    const config: PulseConfig = { ...old, thanks: OLD_TEXT.has(old.thanks) ? blankConfig().thanks : old.thanks, when: { ...old.when, pages: 'home', how_often: 'once' }, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
     const r = refine(config, await brandStyle(b), managerCtx())
     await saveSite({ config: r.config, style: r.style })
     useVp.getState().set({ design: DESIGN })
@@ -116,7 +129,7 @@ export async function makeSuggestion(current?: PulseConfig) {
   if (supportSecret && useVp.getState().secret) {
     try { knowledge = (await api<{ text: string }>('owner.known', { support_secret: supportSecret })).text } catch { /* fine without it */ }
   }
-  return suggestConfig({ business: b, types: a.types.filter((t) => !t.skipped), knowledge, siteUrl: a.siteUrl || b?.website?.url }, current)
+  return suggestConfig({ business: b, types: a.types.filter((t) => !t.skipped), knowledge, siteUrl: a.siteUrl || b?.website?.url, loginUrl: a.method?.loginUrl }, current)
 }
 
 /**
@@ -132,7 +145,7 @@ export function EnsureSite({ children }: { children: React.ReactNode }) {
   const create = async () => {
     setBusy(true); setError(undefined)
     try {
-      let config = suggestConfig({ business, types: useAccess.getState().types.filter((t) => !t.skipped), siteUrl: business?.website?.url }, blankConfig())
+      let config = suggestConfig({ business, types: useAccess.getState().types.filter((t) => !t.skipped), siteUrl: business?.website?.url, loginUrl: useAccess.getState().method?.loginUrl }, blankConfig())
       let style = await brandStyle(business)
       let fixed: string[] = []
       if (managerOn('pulse')) ({ config, style, fixed } = refine(config, style, { siteUrl: business?.website?.url ?? '', names: [business?.name ?? '', ...useAccess.getState().types.map((t) => t.name)] }))

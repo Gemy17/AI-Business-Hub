@@ -1,6 +1,6 @@
 /*! Visitor Pulse pop-up, by AI Business Hub.
  * Add to any website with one tag:
- *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=3" data-site="YOUR_SITE_KEY" async></script>
+ *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=4" data-site="YOUR_SITE_KEY" async></script>
  * It asks visitors what they're looking for, sends them to the right page or explains what's there,
  * and records the answer for the business's Visitor Pulse dashboard. No AI is used.
  * Show it again on any page by adding ?pulse=show to the address, or call window.VisitorPulse.open().
@@ -10,7 +10,7 @@
   window.__visitorPulse = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one. Bump this together with SCRIPT_VERSION in the server.
-  var VERSION = 3
+  var VERSION = 4
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
   var script = document.currentScript || document.querySelector('script[data-site][src*="visitor-pulse"]')
   if (!script) return
@@ -88,11 +88,11 @@
       '.x:hover{background:' + rgba(st.ink, .06) + ';color:' + st.ink + ';transform:rotate(90deg)}' +
       '.x:focus-visible,.opt:focus-visible,.link:focus-visible,.btn:focus-visible{outline:3px solid ' + rgba(st.accent, .45) + ';outline-offset:2px}' +
       '.brand{display:flex;justify-content:center;margin-bottom:14px}' +
-      '.brand.band{margin:-36px -40px 26px;padding:22px 56px;background:' + (st.logo_bg || 'transparent') + '}' +
+      '.brand.band{margin:-36px -40px 26px;padding:20px 56px;background:' + (st.logo_bg || 'transparent') + '}' +
       '.band .name{color:' + bandInk + '}' +
       '.card.has-band .x{color:' + bandInk + ';opacity:.9}.card.has-band .x:hover{background:rgba(255,255,255,.18);color:' + bandInk + '}' +
       '@media (max-width:560px){.brand.band{margin:-28px -20px 20px;padding:18px 48px}}' +
-      '.logo{display:block;height:56px;max-width:100%;object-fit:contain}' +
+      '.logo{display:block;width:min(72%,460px);height:auto;max-height:120px;object-fit:contain}' +
       '.name{font-family:' + head + ';font-size:20px;font-weight:700;letter-spacing:-.01em;color:' + st.ink + '}' +
       '.view{animation:vin .45s ' + ease + ' both}' +
       '@keyframes vin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}' +
@@ -201,28 +201,28 @@
     return v
   }
 
+  // After a choice: say what to do next (e.g. "Sign up now as a Junior to get your first job") with one button
+  // that shows them where to go. Then a quick thank-you before it closes.
   function pick(c) {
     event('answered', { choice_id: c.id })
     var goTo = c.url && !samePage(c.url) ? c.url : ''
     if (c.action === 'go' && goTo) {
       var v = header(svg(c.icon, 28), c.label, c.message || 'Taking you there now...')
       v.insertAdjacentHTML('beforeend', '<div class="bar"><i></i></div>')
-      if (!PREVIEW) setTimeout(function () { location.href = goTo }, 1150)
-      else setTimeout(thanks, 1500)
+      setTimeout(function () { thanks(PREVIEW ? null : goTo) }, 1000)
       return
     }
     var v2 = header(svg(c.icon, 28), c.label, c.message || '')
     var row = document.createElement('div'); row.className = 'row'
     if (goTo) {
-      var g = document.createElement('button'); g.className = 'btn main'; g.innerHTML = '<span>Take me there</span>' + ARROW
-      g.onclick = function () { if (!PREVIEW) location.href = goTo; else thanks() }
+      var g = document.createElement('button'); g.className = 'btn main'
+      g.innerHTML = '<span></span>' + ARROW
+      g.firstChild.textContent = c.button || 'Take me there'
+      g.onclick = function () { thanks(PREVIEW ? null : goTo) }
       row.appendChild(g)
     }
-    var back = document.createElement('button'); back.className = 'btn alt'; back.textContent = 'Back'
-    back.onclick = function () { ask(false) }
-    var done = document.createElement('button'); done.className = goTo ? 'btn alt' : 'btn main'; done.textContent = goTo ? 'Close' : 'Got it'
-    done.onclick = function () { close(false) }
-    if (!goTo) row.appendChild(back)
+    var done = document.createElement('button'); done.className = goTo ? 'btn alt' : 'btn main'; done.textContent = goTo ? 'Not now' : 'Got it'
+    done.onclick = function () { thanks(null) }
     row.appendChild(done)
     v2.appendChild(row)
   }
@@ -235,12 +235,13 @@
     ta.oninput = function () { send.disabled = !ta.value.trim() }
     setTimeout(function () { try { ta.focus({ preventScroll: true }) } catch (e) {} }, 80)
     v.querySelector('.alt').onclick = function () { ask(false) }
-    send.onclick = function () { event('answered', { choice_id: 'other', other: ta.value.trim() }); thanks() }
+    send.onclick = function () { event('answered', { choice_id: 'other', other: ta.value.trim() }); thanks(null) }
   }
 
-  function thanks() {
-    header(CHECK, cfg.thanks || 'Thanks for letting us know!', '')
-    setTimeout(function () { close(false) }, PREVIEW ? 2400 : 2000)
+  function thanks(goTo) {
+    header(CHECK, cfg.thanks || 'Thanks for your answer!', '')
+    if (goTo) { setTimeout(function () { location.href = goTo }, 900); return }
+    setTimeout(function () { close(false) }, PREVIEW ? 2200 : 1800)
   }
 
   function close(byVisitor) {
