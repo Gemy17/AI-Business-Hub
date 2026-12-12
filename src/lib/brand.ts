@@ -9,7 +9,7 @@ export async function brandFromScan(site: ScanResult, prev?: Brand): Promise<Bra
     colors: site.colors,
     accent: prev?.accent && site.colors.includes(prev.accent) ? prev.accent : undefined,
     font: site.font ?? undefined,
-    design, roundness: prev?.roundness, headFont: prev?.headFont, fonts: prev?.fonts, banner: prev?.banner,
+    design, roundness: prev?.roundness, headFont: prev?.headFont, headFontFrom: prev?.headFontFrom, fonts: prev?.fonts, banner: prev?.banner,
   }
 }
 

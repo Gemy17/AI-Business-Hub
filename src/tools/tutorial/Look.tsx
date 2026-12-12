@@ -7,6 +7,8 @@ import { toast } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import { useStore } from '@/lib/store'
 import { api, styleOf, useTa, type Site, type Step, type TaStyle } from './api'
+import { CHARACTERS, characterUrl } from './characters'
+import { FONTS, SYSTEM_FONTS, loadFonts } from './fonts'
 
 const COLOURS = ['#FF6B1A', '#00ACF0', '#FFB200', '#16A34A', '#7C3AED', '#E11D48', '#0A0A0A']
 
@@ -17,6 +19,17 @@ export function LookPage() {
   const [st, setSt] = useState<TaStyle>(() => styleOf(site))
   const [busy, setBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  useEffect(loadFonts, [])
+  // The website's own fonts (its logo font, like Luckiest Guy, and its text font), first in the list.
+  const siteFonts = [brand?.headFont, brand?.font].filter((f, i, a): f is { family: string; data: string | null } => !!f?.family && a.findIndex((x) => x?.family === f.family) === i)
+  useEffect(() => {
+    const css = siteFonts.filter((f) => f.data).map((f) => `@font-face{font-family:'${f.family.replace(/'/g, '')}';src:url(${f.data})}`).join('')
+    if (!css) return
+    const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st)
+    return () => st.remove()
+  }, [brand?.headFont?.family, brand?.font?.family]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A built-in character takes the button colour.
+  const setAccent = (accent: string) => setSt({ ...st, accent, ...(st.character_id ? { character: characterUrl(st.character_id, accent) } : {}) })
   useEffect(() => { api<{ site: Site }>('owner.site').then((r) => { useTa.getState().set({ site: r.site }); setSt(styleOf(r.site)) }).catch(() => {}) }, [])
   const dirty = JSON.stringify(st) !== JSON.stringify(styleOf(site))
   const colours = [...new Set([...(brand?.accent ? [brand.accent] : []), ...(brand?.colors ?? []).slice(0, 3), ...COLOURS])].slice(0, 9)
@@ -24,7 +37,7 @@ export function LookPage() {
   const upload = async (f?: File) => {
     if (!f) return
     if (!/^image\//.test(f.type)) return toast.error('Choose a picture (PNG, JPG, WebP or GIF)')
-    try { setSt({ ...st, character: await shrink(f) }) } catch { toast.error('Couldn’t read that picture') }
+    try { setSt({ ...st, character: await shrink(f), character_id: undefined }) } catch { toast.error('Couldn’t read that picture') }
   }
   const save = async () => {
     setBusy(true)
@@ -37,15 +50,26 @@ export function LookPage() {
       <div className="space-y-5">
         <section className="card p-6">
           <h3 className="text-[17px] font-semibold tracking-tightish">Character</h3>
-          <p className="mt-1 text-[14.5px] text-muted">Upload a picture of your mascot or character. A PNG with a see-through background looks best.</p>
+          <p className="mt-1 text-[14.5px] text-muted">Pick one, or upload your own mascot (a PNG with a see-through background looks best).</p>
+          <div className="mt-4 grid grid-cols-6 gap-2">
+            {CHARACTERS.map((c) => {
+              const on = st.character_id === c.id || (!st.character && c.id === 'sunny')
+              return (
+                <button key={c.id} onClick={() => setSt({ ...st, character: characterUrl(c.id, st.accent), character_id: c.id })} className={cn('flex flex-col items-center gap-1 rounded-xl border p-2 transition-colors', on ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')}>
+                  <img src={characterUrl(c.id, st.accent)} alt="" className="h-12 w-12" />
+                  <span className="text-[12px] font-medium">{c.name}</span>
+                </button>
+              )
+            })}
+          </div>
           <div className="mt-4 flex items-center gap-4">
             <div className="grid h-24 w-24 place-items-center rounded-2xl bg-subtle ring-1 ring-line">
               {st.character && st.character !== 'none' ? <img src={st.character} alt="" className="max-h-20 max-w-20 object-contain" /> : st.character === 'none' ? <span className="text-[12px] text-muted">None</span> : <Smile className="h-12 w-12" style={{ color: st.accent }} />}
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="accent" onClick={() => file.current?.click()}><ImagePlus className="h-4 w-4" />Upload a picture</Button>
-              {st.character && st.character !== 'none' && <Button variant="ghost" onClick={() => setSt({ ...st, character: '' })}><Trash2 className="h-4 w-4" />Remove</Button>}
-              <Button variant="ghost" onClick={() => setSt({ ...st, character: st.character === 'none' ? '' : 'none' })}>{st.character === 'none' ? 'Use the smiley' : 'No character'}</Button>
+              {st.character && st.character !== 'none' && !st.character_id && <Button variant="ghost" onClick={() => setSt({ ...st, character: '', character_id: undefined })}><Trash2 className="h-4 w-4" />Remove</Button>}
+              <Button variant="ghost" onClick={() => setSt({ ...st, character: st.character === 'none' ? '' : 'none', character_id: undefined })}>{st.character === 'none' ? 'Use the smiley' : 'No character'}</Button>
             </div>
             <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
           </div>
@@ -63,7 +87,7 @@ export function LookPage() {
           <div className="mt-4">
             <span className="label mb-1.5 block">Button colour</span>
             <div className="flex flex-wrap gap-2">
-              {colours.map((c) => <button key={c} onClick={() => setSt({ ...st, accent: c })} className={cn('h-8 w-8 rounded-full ring-offset-2 ring-offset-surface transition-shadow', st.accent.toLowerCase() === c.toLowerCase() ? 'ring-2 ring-ink' : 'ring-1 ring-line')} style={{ background: c }} aria-label={c} />)}
+              {colours.map((c) => <button key={c} onClick={() => setAccent(c)} className={cn('h-8 w-8 rounded-full ring-offset-2 ring-offset-surface transition-shadow', st.accent.toLowerCase() === c.toLowerCase() ? 'ring-2 ring-ink' : 'ring-1 ring-line')} style={{ background: c }} aria-label={c} />)}
             </div>
             {brand?.accent && <p className="mt-2 text-[12.5px] text-muted">The first colours are from your website.</p>}
           </div>
@@ -79,8 +103,13 @@ export function LookPage() {
           </div>
           <div className="mt-5">
             <span className="label mb-1.5 block">Font</span>
-            <Segmented id="ta-font" value={st.font ? 'custom' : 'site'} onChange={(v) => setSt({ ...st, font: v === 'site' ? '' : st.font || brand?.font?.family || 'Arial' })} options={[{ value: 'site', label: 'Same as my website' }, { value: 'custom', label: 'Choose a font' }]} />
-            {st.font && <Input className="mt-2" placeholder="Font name, e.g. Poppins" value={st.font} onChange={(e) => setSt({ ...st, font: e.target.value })} hint="Use a font your website already loads." />}
+            <div className="grid grid-cols-3 gap-2">
+              {['', ...siteFonts.map((f) => f.family), ...FONTS.map((f) => f.name).filter((n) => !siteFonts.some((x) => x.family === n)), ...SYSTEM_FONTS].map((f) => (
+                <button key={f || 'site'} onClick={() => setSt({ ...st, font: f })} className={cn('truncate rounded-xl border px-3 py-2 text-left text-[14px] transition-colors', (st.font || '') === f ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')} style={{ fontFamily: f ? `'${f}', sans-serif` : brand?.font?.family ? `'${brand.font.family}', sans-serif` : undefined }}>
+                  {f || 'Same as my website'}{f && f === brand?.headFont?.family ? ' (your logo)' : f && f === brand?.font?.family ? ' (your website)' : ''}
+                </button>
+              ))}
+            </div>
           </div>
         </section>
       </div>
@@ -101,7 +130,7 @@ export function StepBubble({ style, step, index, total }: { style: TaStyle; step
   const dark = style.theme === 'dark'
   const ink = contrast(style.accent)
   return (
-    <div className={cn('flex items-end gap-2.5', style.side === 'right' && 'flex-row-reverse')} style={{ fontFamily: style.font || undefined }}>
+    <div className={cn('flex items-end gap-2.5', style.side === 'right' && 'flex-row-reverse')} style={{ fontFamily: style.font ? `'${style.font}', sans-serif` : undefined }}>
       {style.character !== 'none' && (
         <div className="grid h-[64px] w-[64px] shrink-0 place-items-end">
           {style.character ? <img src={style.character} alt="" className="max-h-[64px] max-w-[64px] object-contain drop-shadow-lg" /> : <Smiley accent={style.accent} />}
