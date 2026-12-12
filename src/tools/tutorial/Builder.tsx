@@ -9,7 +9,8 @@ import { businessKnowledge, useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 import type { ScannedPage } from '@/lib/system'
 import { useSupport } from '@/tools/support/api'
-import { accessReady, useAccess } from '@/lib/access'
+import { accessBridge, accessReady, useAccess } from '@/lib/access'
+import { readAllAgain } from '@/onboarding/readPages'
 import { findTypes, writeSteps, type WritePage } from './autowrite'
 import { NOT_A_TOUR_PAGE, commonTitles, isJunkView, nameFromPath, pageName, typeOfRoute } from './pages'
 import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
@@ -150,7 +151,14 @@ function ReadingStep({ draft, set }: StepProps) {
   const run = async () => {
     setError(undefined)
     try {
-      const shared = accessReady() ? useAccess.getState() : undefined
+      let shared = accessReady() ? useAccess.getState() : undefined
+      // Pages read by an older version (no page addresses, or empty loading screens): read them again first, by itself.
+      if (shared && accessBridge?.read && staleRead(shared.types)) {
+        setStatus('Reading the pages inside your app…')
+        reReadOnce = true
+        await readAllAgain((m) => setStatus(m))
+        shared = useAccess.getState()
+      }
       let pages: ScannedPage[] = draft.publicPages.length ? draft.publicPages : shared?.publicPages ?? []
       if (bridge && !pages.length) {
         setStatus('Reading your website…')
@@ -175,7 +183,7 @@ function ReadingStep({ draft, set }: StepProps) {
         })
         const suggested: Draft['suggested'] = {}
         for (const p of out.pages) { const t = types.find((x) => x.name.toLowerCase() === p.user_type.toLowerCase()); if (t) (suggested[t.name] ||= []).push({ path: p.path, title: p.title }) }
-        set({ summary: out.summary, hasLogin: types.some((t) => t.signedIn), types, suggested, info, perType: types.length > 1, shared: true, publicPages: pages, stage: 'pages' })
+        set({ summary: out.summary, hasLogin: types.some((t) => t.signedIn), types, suggested, info, perType: types.length > 1, shared: true, publicPages: pages, readAt: lastRead(), chosen: {}, stage: 'pages' })
         return
       }
       const types = (out.user_types.length ? out.user_types : [{ name: EVERYONE, description: '', start_path: '' }]).map((t) => {
@@ -327,6 +335,13 @@ function routesOf(t: object, shared: object): string[] {
   const r = (x: object) => ((x as { routes?: unknown }).routes as string[] | undefined) ?? []
   return [...new Set([...r(t), ...r(shared)].filter((x) => typeof x === 'string' && x.startsWith('/')))]
 }
+/** True when the shared sign-ins were read by an older reader (it kept no page addresses). */
+function staleRead(types: { signedIn: boolean; pages: ScannedPage[]; routes?: string[] }[]) {
+  const signed = types.filter((t) => t.signedIn)
+  return !reReadOnce && signed.length > 0 && signed.every((t) => !t.routes?.length)
+}
+let reReadOnce = false // read again by itself at most once each time the Hub is open
+const lastRead = () => useAccess.getState().types.map((t) => t.scannedAt ?? '').sort().pop() ?? ''
 const normPath = (p: string) => p.replace(/[?#].*$/, '').replace(/\/$/, '') || '/'
 /** Is this page just the public website (same address and same content as when signed out)? */
 function isPublic(draft: Draft, page: { path: string; title?: string; text?: string }) {
@@ -374,6 +389,8 @@ const inApp = (list: Cand[]) => list.filter((c) => !c.public)
 /** 5. Which pages, and when it starts. */
 function PagesStep({ draft, set }: StepProps) {
   const tuts = plan(draft)
+  // The app's pages were read again since this draft was made: start from the new ones.
+  useEffect(() => { if (draft.shared && accessReady() && lastRead() > (draft.readAt ?? '')) set({ stage: 'reading', chosen: {} }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Tick the suggested pages the first time.
   useEffect(() => {
     if (Object.keys(draft.chosen).length) return

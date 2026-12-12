@@ -88,6 +88,8 @@ export interface Draft {
   info?: string
   /** Using the website, user types and sign-ins set up once for all tools. */
   shared?: boolean
+  /** When those pages were read, so a newer read refreshes the draft. */
+  readAt?: string
 }
 
 const noPassword = (t: UserType): UserType => ({ ...t, password: '' })
