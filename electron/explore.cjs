@@ -77,11 +77,14 @@ async function settleDom(wc, max = 6000) {
 }
 // Help pop-ups that walk new users through the app ("Skip all tips", "Skip
 // tour"). They cover the page, so close them once before reading.
-// Never pressed, even as a tab.
-const HARD = /log ?out|sign ?out|close account|\b(delete|remove|cancel|pay|buy|checkout|purchase|subscribe|submit|send|confirm|report|block|leave|reset|forgot|accept|decline|reject|approve|hire|deactivate|unlink|upgrade|install|download|upload|print)\b/i
-// Words on a tab in a row of tabs (e.g. Money: Earnings, Goals, Invest, Donate, History) only switch what's shown,
-// so they're pressed unless they're a real action. Other buttons with risky words are never pressed.
-const skipMenu = (m, tabs = []) => (tabs || []).includes(m) ? HARD.test(m) || (TIPS.test(m) && !/^tips?$/i.test(m.trim())) : RISKY.test(m) || TIPS.test(m)
+// Money words are never pressed, even on what looks like a tab: on a real signed-in account they could start a real payment.
+const MONEY = /\b(withdraw|donate|donation|invest|transfer|top ?up|cash ?out|payout|pay|send money|deposit|tip)\b/i
+// A tab called just "Tips" (e.g. Jobs: Schedule, Find, Tips) only shows tips, so it's read; "Skip all tips" never is.
+const skipMenu = (m, tabs = []) => {
+  const t = String(m).trim()
+  if ((tabs || []).includes(m) && /^tips$/i.test(t)) return false
+  return RISKY.test(t) || TIPS.test(t) || MONEY.test(t)
+}
 const TIPS = /^[^\w]*(skip|skip all|skip all tips|skip tips|skip tour|skip tutorial|got it|next|back|previous|prev|dismiss|done|ok|okay|later|not now|maybe later|continue|close tips|end tour)[^\w]*$|\b(tips?|tour|coach ?marks?|walkthrough)\b/i
 const CLEAR_TIPS = `(() => {
   const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
@@ -149,7 +152,7 @@ const READ = `(() => {
     if (tops.size > 1) return false
     if (!btns.every((b) => { const t = label(b); return t && t.length <= 20 && t.split(' ').length <= 3 })) return false
     // Real tabs show which one is open: marked as selected, or one button styled differently from the rest.
-    // A row of plain action buttons (Save, Withdraw, Donate, Send) has neither, so its risky words are never pressed.
+    // A row of plain action buttons (Save, Withdraw, Donate, Send) has neither.
     const marked = btns.some((b) => b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-pressed') === 'true' || b.hasAttribute('aria-current') || b.getAttribute('data-state') === 'active')
     const looks = btns.map((b) => b.className + '|' + getComputedStyle(b).backgroundColor + '|' + getComputedStyle(b).color)
     const odd = looks.filter((l) => looks.filter((x) => x === l).length === 1).length
