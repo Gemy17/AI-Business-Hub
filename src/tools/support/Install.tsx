@@ -19,17 +19,18 @@ export function InstallPage() {
   }, [])
   useEffect(() => { if (loc.hash.length > 1) document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }) }, [loc.hash, !!bot])
   if (!bot) return <div className="h-64 animate-pulse rounded-2xl bg-subtle" />
+  // Two columns on big screens, one on small ones.
   return (
-    // Laid out so it all fits on one screen: name and look across the top, then history next to the install code,
-    // then where the bubble sits next to how it talks and the AI switch.
-    <div className="space-y-4">
-      <LookCard bot={bot} />
-      <div className="grid grid-cols-12 items-start gap-4">
-        <div className="col-span-4"><HistoryCard bot={bot} /></div>
-        <div className="col-span-8"><EmbedCard bot={bot} /></div>
-        <div className="col-span-5"><PlacementCard bot={bot} /></div>
-        <div className="col-span-4"><ToneCard bot={bot} /></div>
-        <div className="col-span-3"><LearningCard bot={bot} /></div>
+    <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="space-y-5">
+        <LookCard bot={bot} />
+        <HistoryCard bot={bot} />
+        <ToneCard bot={bot} />
+        <LearningCard bot={bot} />
+      </div>
+      <div className="space-y-5">
+        <EmbedCard bot={bot} />
+        <PlacementCard bot={bot} />
       </div>
     </div>
   )
@@ -41,11 +42,11 @@ function EmbedCard({ bot }: { bot: Bot }) {
   const code = embedCode(bot.public_key)
   const copy = async () => { await navigator.clipboard.writeText(code); setCopied(true); toast.success('Code copied'); setTimeout(() => setCopied(false), 2000) }
   return (
-    <section className="card p-5">
+    <section className="card p-6">
       <div className="flex items-start gap-4">
         <div className="flex-1">
-          <h3 className="text-[16px] font-semibold tracking-tightish">Put it on your website</h3>
-          <p className="mt-0.5 text-[13.5px] text-muted">Paste this line into your site, just before <code className="rounded bg-subtle px-1 py-0.5 text-[13px]">&lt;/body&gt;</code>.</p>
+          <h3 className="text-[17px] font-semibold tracking-tightish">Put it on your website</h3>
+          <p className="mt-0.5 text-[14px] text-muted">Paste before <code className="rounded bg-subtle px-1 py-0.5 text-[13px]">&lt;/body&gt;</code>.</p>
         </div>
         <Button size="sm" variant="secondary" onClick={() => setTrying(true)}><MessageCircle className="h-4 w-4" /> Try it first</Button>
       </div>
@@ -94,14 +95,14 @@ function LearningCard({ bot }: { bot: Bot }) {
     try { const r = await api<{ bot: Bot }>('owner.update', { patch }); useSupport.getState().set({ bot: r.bot }); toast.success(done) } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
   }
   return (
-    <section id="learning" className="card scroll-mt-6 p-5">
+    <section id="learning" className="card scroll-mt-6 p-6">
       <div className="flex items-start gap-4">
         <div className="flex-1">
           <div className="flex items-center gap-2.5">
-            <h3 className="text-[16px] font-semibold tracking-tightish">AI answers new questions</h3>
+            <h3 className="text-[17px] font-semibold tracking-tightish">AI answers new questions</h3>
             {bot.auto_answer && !bot.has_ai_key && <Badge tone="accent">Switching on soon</Badge>}
           </div>
-          <p className="mt-0.5 text-[13.5px] text-muted">If it’s not in your Q&A list, the AI answers from your info, or passes it to your team.</p>
+          <p className="mt-0.5 text-[14px] text-muted">For questions not in your Q&A list.</p>
         </div>
         <Switch label="AI answers new questions" checked={bot.auto_answer} onChange={(v) => update({ auto_answer: v }, v ? 'On. New questions get answered from your own info.' : 'Off. New questions go to your team.')} />
       </div>
@@ -129,11 +130,11 @@ function HistoryCard({ bot }: { bot: Bot }) {
     try { const r = await api<{ bot: Bot }>('owner.update', { patch: { history_mode } }); useSupport.getState().set({ bot: r.bot }); toast.success('Saved. Your website chat updates straight away.') } catch (e) { toast.error((e as Error).message) }
   }
   return (
-    <section id="history" className="card scroll-mt-6 p-5">
+    <section id="history" className="card scroll-mt-6 p-6">
       <div className="flex items-start gap-4">
         <div className="flex-1">
-          <h3 className="text-[16px] font-semibold tracking-tightish">Chat history</h3>
-          <p className="mt-0.5 text-[13.5px] text-muted">Customers can reopen old chats. Uses no AI credits.</p>
+          <h3 className="text-[17px] font-semibold tracking-tightish">Chat history</h3>
+          <p className="mt-0.5 text-[14px] text-muted">Customers can reopen old chats.</p>
         </div>
         <Switch label="Chat history for customers" checked={mode !== 'off'} onChange={(v) => set(v ? 'on' : 'off')} />
       </div>
@@ -141,8 +142,7 @@ function HistoryCard({ bot }: { bot: Bot }) {
         <div className="mt-3 flex items-start gap-4 border-t border-line pt-3">
           <div className="flex-1">
             <p className="text-[14px] font-semibold">Let each customer choose</p>
-            <p className="mt-0.5 text-[13px] text-muted">A small Save switch in the chat lets them decide.</p>
-          </div>
+                      </div>
           <Switch label="Let each customer choose" checked={mode === 'choose'} onChange={(v) => set(v ? 'choose' : 'on')} />
         </div>
       )}
@@ -159,41 +159,35 @@ function LookCard({ bot }: { bot: Bot }) {
   const [accent, setAccent] = useState(bot.accent)
   const [instructions, setInstructions] = useState(bot.instructions)
   const [busy, setBusy] = useState(false)
-  const [showExtra, setShowExtra] = useState(false)
   const dirty = name !== bot.bot_name || greeting !== bot.greeting || accent !== bot.accent || instructions !== bot.instructions
   const save = async () => {
     setBusy(true)
-    try { const r = await api<{ bot: Bot }>('owner.update', { patch: { bot_name: name, greeting, accent, instructions } }); useSupport.getState().set({ bot: r.bot }); toast.success('Saved. Your website chat updates straight away.') } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+    try { const r = await api<{ bot: Bot }>('owner.update', { patch: { bot_name: name, greeting, accent, instructions } }); useSupport.getState().set({ bot: r.bot }); toast.success('Saved') } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
   }
   return (
-    <section className="card p-5">
-      <div className="flex items-start gap-5">
-        <div className="w-[260px] shrink-0 overflow-hidden rounded-2xl border border-line">
-          <div className="flex items-center gap-2.5 px-3.5 py-2.5 text-white" style={{ background: accent }}>
-            <span className="grid h-6 w-6 place-items-center rounded-full bg-white/25 text-[12px] font-bold">{(name || 'S').charAt(0).toUpperCase()}</span>
-            <span className="truncate text-[14px] font-semibold">{name || 'Support'}</span>
+    <section className="card p-6">
+      <h3 className="text-[17px] font-semibold tracking-tightish">Name and look</h3>
+      <div className="mt-4 grid gap-5 sm:grid-cols-[minmax(0,1fr)_240px]">
+        <div className="space-y-4">
+          <Input label="Name" placeholder="e.g. JJ Helper" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+          <Textarea label="First message" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
+          <div className="flex gap-2">
+            {COLOURS.map((c) => <button key={c} onClick={() => setAccent(c)} className={cn('h-8 w-8 rounded-full ring-offset-2 ring-offset-surface transition-shadow', accent === c && 'ring-2 ring-ink')} style={{ background: c }} aria-label={c} />)}
           </div>
-          <div className="flex items-end gap-2 bg-subtle p-2.5"><div className="line-clamp-2 flex-1 rounded-2xl rounded-bl-md border border-line bg-surface px-3 py-1.5 text-[12.5px]">{greeting}</div><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white shadow-pop" style={{ background: accent }}><MessageCircle className="h-4 w-4" /></span></div>
+          <More label="Extra instructions">
+            <Textarea label="Extra instructions (optional)" rows={3} placeholder="e.g. Always mention we reply within 24 hours." value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+          </More>
+          <Button loading={busy} disabled={!dirty || !name.trim()} onClick={save}>Save</Button>
         </div>
-        <div className="grid min-w-0 flex-1 grid-cols-[220px_minmax(0,1fr)_auto] items-start gap-4">
-          <div>
-            <h3 className="mb-2 text-[16px] font-semibold tracking-tightish">Name and look</h3>
-            <Input label="Assistant’s name" placeholder="e.g. JJ Helper" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+        <div className="self-start overflow-hidden rounded-2xl border border-line">
+          <div className="flex items-center gap-2.5 px-4 py-3 text-white" style={{ background: accent }}>
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-white/25 text-[13px] font-bold">{(name || 'S').charAt(0).toUpperCase()}</span>
+            <span className="truncate text-[14.5px] font-semibold">{name || 'Support'}</span>
           </div>
-          <div className="pt-[30px]"><Textarea label="First message" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} /></div>
-          <div className="pt-[30px]">
-            <span className="label mb-1.5 block">Colour</span>
-            <div className="flex gap-1.5">
-              {COLOURS.map((c) => <button key={c} onClick={() => setAccent(c)} className={cn('h-7 w-7 rounded-full ring-offset-2 ring-offset-surface transition-shadow', accent === c && 'ring-2 ring-ink')} style={{ background: c }} aria-label={c} />)}
-            </div>
-            <div className="mt-3 flex items-center gap-3">
-              <Button size="sm" loading={busy} disabled={!dirty || !name.trim()} onClick={save}>Save</Button>
-              <button onClick={() => setShowExtra(!showExtra)} className="inline-flex items-center gap-1 text-[13px] font-medium text-muted hover:text-ink">Extra instructions<ChevronDown className={cn('h-4 w-4 transition-transform', showExtra && 'rotate-180')} /></button>
-            </div>
-          </div>
+          <div className="min-h-[120px] bg-subtle p-3"><div className="w-fit max-w-[90%] rounded-2xl rounded-bl-md border border-line bg-surface px-3 py-2 text-[13.5px]">{greeting}</div></div>
+          <div className="flex justify-end bg-subtle px-3 pb-3"><span className="grid h-11 w-11 place-items-center rounded-full text-white shadow-pop" style={{ background: accent }}><MessageCircle className="h-5 w-5" /></span></div>
         </div>
       </div>
-      {showExtra && <div className="mt-4"><Textarea label="Extra instructions (optional)" rows={3} placeholder="e.g. Always mention we reply within 24 hours. Keep answers short." value={instructions} onChange={(e) => setInstructions(e.target.value)} /></div>}
     </section>
   )
 }
@@ -202,25 +196,24 @@ async function saveBot(patch: Partial<Bot>, done = 'Saved. Your website chat upd
   try { const r = await api<{ bot: Bot }>('owner.update', { patch }); useSupport.getState().set({ bot: r.bot }); toast.success(done) } catch (e) { toast.error((e as Error).message) }
 }
 
-const TONES: { value: Bot['tone']; label: string; example: string }[] = [
-  { value: 'simple', label: 'Happy and simple', example: 'Yes! Sign up is free and takes about 2 minutes.' },
-  { value: 'friendly', label: 'Friendly and clear', example: 'Signing up is free and takes about 2 minutes. Click Sign Up at the top of the page, choose your account type and follow the steps.' },
-  { value: 'detailed', label: 'Detailed', example: 'Signing up is free and takes about 2 minutes. 1. Click Sign Up at the top of the page. 2. Choose your account type. 3. Enter your details and confirm your email. After that you can…' },
+const TONES: { value: Bot['tone']; label: string; hint: string }[] = [
+  { value: 'simple', label: 'Happy and simple', hint: '1 to 2 short sentences' },
+  { value: 'friendly', label: 'Friendly and clear', hint: 'A few sentences' },
+  { value: 'detailed', label: 'Detailed', hint: 'Every step' },
 ]
 
-/** How the assistant writes: used for live answers and when building the Q&A list. */
+/** How the assistant writes: used for live answers and for the Q&A list. */
 function ToneCard({ bot }: { bot: Bot }) {
   const tone = bot.tone ?? 'simple'
   return (
-    <section id="tone" className="card scroll-mt-6 p-5">
-      <h3 className="text-[16px] font-semibold tracking-tightish">How it talks</h3>
-      <p className="mt-0.5 text-[13.5px] text-muted">Your Q&A list is cut to fit straight away.</p>
-      <div className="mt-3 grid gap-2">
+    <section id="tone" className="card scroll-mt-6 p-6">
+      <h3 className="text-[17px] font-semibold tracking-tightish">How it talks</h3>
+      <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
         {TONES.map((t) => (
           <button key={t.value} onClick={() => t.value !== tone && saveBot({ tone: t.value }, `Now: ${t.label.toLowerCase()}`)}
-            className={cn('flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors', tone === t.value ? 'border-accent bg-accent/[0.06] ring-1 ring-accent' : 'border-line hover:bg-subtle')}>
-            <p className="text-[13.5px] font-semibold">{t.label}</p>
-            <p className="mt-0.5 line-clamp-1 text-[12px] leading-snug text-muted">“{t.example}”</p>
+            className={cn('rounded-xl border p-3.5 text-left transition-colors', tone === t.value ? 'border-accent bg-accent/[0.06] ring-1 ring-accent' : 'border-line hover:bg-subtle')}>
+            <p className="text-[14.5px] font-semibold">{t.label}</p>
+            <p className="mt-0.5 text-[13px] text-muted">{t.hint}</p>
           </button>
         ))}
       </div>
@@ -231,54 +224,50 @@ function ToneCard({ bot }: { bot: Bot }) {
 /** Drag the bubble to where it should sit on the website. It stays there as people scroll. */
 function PlacementCard({ bot }: { bot: Bot }) {
   const W = 1280, H = 800 // the preview stands for a 1280 x 800 page
+  const B = 52 // the bubble is shown at a size that's easy to grab
   const frame = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState(bot.placement ?? { side: 'right', x: 20, y: 20 })
   const [drag, setDrag] = useState(false)
   useEffect(() => setPos(bot.placement ?? { side: 'right', x: 20, y: 20 }), [bot.placement])
   const move = (e: React.PointerEvent) => {
     if (!drag || !frame.current) return
-    const r = frame.current.getBoundingClientRect(), k = W / r.width, b = 60 / k
-    const cx = Math.min(Math.max(e.clientX - r.left, b / 2), r.width - b / 2), cy = Math.min(Math.max(e.clientY - r.top, b / 2), r.height - b / 2)
+    const r = frame.current.getBoundingClientRect(), kx = W / r.width, ky = H / r.height
+    const cx = Math.min(Math.max(e.clientX - r.left, B / 2), r.width - B / 2), cy = Math.min(Math.max(e.clientY - r.top, B / 2), r.height - B / 2)
     const side = cx < r.width / 2 ? 'left' : 'right'
-    const x = Math.round(((side === 'left' ? cx : r.width - cx) - b / 2) * k), y = Math.round((r.height - cy - b / 2) * (H / r.height))
-    setPos({ side, x, y })
+    setPos({ side, x: Math.round(((side === 'left' ? cx : r.width - cx) - B / 2) * kx), y: Math.round((r.height - cy - B / 2) * ky) })
   }
-  const drop = () => { if (!drag) return; setDrag(false); saveBot({ placement: pos }, 'Saved. The bubble sits there now.') }
+  const drop = () => { if (!drag) return; setDrag(false); saveBot({ placement: pos }, 'Saved') }
   const pct = (n: number, of: number) => `${(n / of) * 100}%`
   return (
-    <section id="placement" className="card scroll-mt-6 p-5">
-      <div className="flex items-start gap-4">
-        <div className="flex-1">
-          <h3 className="text-[16px] font-semibold tracking-tightish">Where the bubble sits</h3>
-          <p className="mt-0.5 text-[13.5px] text-muted">Drag it where you want it. It stays put as people scroll.</p>
-        </div>
-        <div className="flex shrink-0 gap-1">
-          <Button size="sm" variant="ghost" onClick={() => saveBot({ placement: { side: 'left', x: 20, y: 20 } })}>Bottom left</Button>
-          <Button size="sm" variant="ghost" onClick={() => saveBot({ placement: { side: 'right', x: 20, y: 20 } })}>Bottom right</Button>
-        </div>
+    <section id="placement" className="card scroll-mt-6 p-6">
+      <div className="flex items-center gap-3">
+        <h3 className="flex-1 text-[17px] font-semibold tracking-tightish">Where the bubble sits</h3>
+        <Button size="sm" variant="ghost" onClick={() => saveBot({ placement: { side: 'left', x: 20, y: 20 } })}>Bottom left</Button>
+        <Button size="sm" variant="ghost" onClick={() => saveBot({ placement: { side: 'right', x: 20, y: 20 } })}>Bottom right</Button>
       </div>
-      <div className="mt-3 flex items-end gap-5">
-      <div ref={frame} onPointerMove={move} onPointerUp={drop} onPointerLeave={drop}
-        className="relative aspect-[16/10] w-full max-w-[310px] flex-1 touch-none select-none overflow-hidden rounded-xl border border-line bg-subtle">
-        <div className="flex h-[7%] items-center gap-1.5 border-b border-line bg-surface px-3">{[0, 1, 2].map((i) => <span key={i} className="h-2 w-2 rounded-full bg-line" />)}</div>
-        <div className="space-y-2 p-[4%]">{[70, 92, 84, 60].map((w, i) => <div key={i} className="h-2.5 rounded-full bg-line/70" style={{ width: `${w}%` }} />)}</div>
-        <button onPointerDown={(e) => { e.preventDefault(); setDrag(true) }} aria-label="Drag the chat bubble"
-          className={cn('absolute grid aspect-square place-items-center rounded-full text-white shadow-pop', drag ? 'cursor-grabbing scale-110' : 'cursor-grab')}
-          style={{ width: pct(60, W), background: bot.accent, bottom: pct(pos.y, H), [pos.side]: pct(pos.x, W) }}>
-          <MessageCircle className="h-1/2 w-1/2" />
-        </button>
-      </div>
-      {/* The same spot on a phone (390 x 800): same height up the screen, close to the same edge. */}
-      <div className="shrink-0 text-center">
-        <div className="relative aspect-[390/800] w-[78px] overflow-hidden rounded-[14px] border-[3px] border-ink/80 bg-subtle">
-          <div className="space-y-1.5 p-3 pt-5">{[80, 95, 70].map((w, i) => <div key={i} className="h-1.5 rounded-full bg-line/70" style={{ width: `${w}%` }} />)}</div>
-          <span className="absolute grid aspect-square place-items-center rounded-full text-white shadow-pop"
-            style={{ width: pct(60, 390), background: bot.accent, bottom: pct(Math.min(Math.max(pos.y, 8), 800 - 76), 800), [pos.side]: pct(Math.max(8, Math.min(pos.x, 16)), 390) }}>
-            <MessageCircle className="h-1/2 w-1/2" />
-          </span>
+      <p className="mt-0.5 text-[14px] text-muted">Drag the bubble. It stays there as people scroll.</p>
+      <div className="mt-4 flex items-end gap-5">
+        <div ref={frame} onPointerMove={move} onPointerUp={drop} onPointerLeave={drop}
+          className="relative aspect-[16/10] min-w-0 flex-1 touch-none select-none overflow-hidden rounded-xl border border-line bg-subtle">
+          <div className="flex h-8 items-center gap-1.5 border-b border-line bg-surface px-3">{[0, 1, 2].map((i) => <span key={i} className="h-2.5 w-2.5 rounded-full bg-line" />)}</div>
+          <div className="space-y-2.5 p-[5%]">{[60, 85, 75, 50].map((w, i) => <div key={i} className="h-3 rounded-full bg-line/70" style={{ width: `${w}%` }} />)}</div>
+          <button onPointerDown={(e) => { e.preventDefault(); setDrag(true) }} aria-label="Drag the chat bubble"
+            className={cn('absolute grid place-items-center rounded-full text-white shadow-pop transition-transform', drag ? 'cursor-grabbing scale-110' : 'cursor-grab hover:scale-105')}
+            style={{ width: B, height: B, background: bot.accent, bottom: pct(pos.y, H), [pos.side]: pct(pos.x, W) }}>
+            <MessageCircle className="h-6 w-6" />
+          </button>
         </div>
-        <p className="mt-1.5 text-[12px] text-muted">On phones</p>
-      </div>
+        {/* The same spot on a phone: same height up the screen, near the same edge. */}
+        <div className="hidden shrink-0 text-center sm:block">
+          <div className="relative aspect-[390/800] w-[120px] overflow-hidden rounded-[20px] border-[4px] border-ink/80 bg-subtle">
+            <div className="space-y-1.5 p-3 pt-5">{[80, 95, 70].map((w, i) => <div key={i} className="h-1.5 rounded-full bg-line/70" style={{ width: `${w}%` }} />)}</div>
+            <span className="absolute grid h-7 w-7 place-items-center rounded-full text-white shadow-pop"
+              style={{ background: bot.accent, bottom: pct(Math.min(Math.max(pos.y, 8), 800 - 76), 800), [pos.side]: pct(Math.max(8, Math.min(pos.x, 16)), 390) }}>
+              <MessageCircle className="h-3.5 w-3.5" />
+            </span>
+          </div>
+          <p className="mt-2 text-[12.5px] text-muted">Phones</p>
+        </div>
       </div>
     </section>
   )
