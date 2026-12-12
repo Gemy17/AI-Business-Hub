@@ -16,6 +16,7 @@ export async function readType(t: AccessType, landed: string | undefined, onProg
   const start = landed || (t.start_path ? urlFor(a.siteUrl, t.start_path) : a.siteUrl)
   let pages: ScannedPage[] = []
   let setup = ''
+  let routes: string[] | undefined
   if (accessBridge?.read) {
     const off = accessBridge.onProgress?.((p) => onProgress?.(p.pages, p.title))
     const r = await accessBridge.read({ key: t.key, start, url: a.siteUrl, publicPages: a.publicPages.map((p) => ({ path: p.path, text: p.text })) })
@@ -23,6 +24,7 @@ export async function readType(t: AccessType, landed: string | undefined, onProg
     if (!r.ok) throw new Error(r.error)
     pages = r.result.pages
     setup = r.result.setup
+    routes = r.result.routes
   } else if (desktop?.tutorial) {
     // Older desktop app: the simpler reader.
     const off = desktop.tutorial.onProgress((p) => onProgress?.(p.pages, p.title))
@@ -37,6 +39,7 @@ export async function readType(t: AccessType, landed: string | undefined, onProg
     signedIn: inApp.length > 0,
     ...(inApp.length ? { skipped: false } : {}),
     pages,
+    ...(routes ? { routes } : {}),
     scannedAt: new Date().toISOString(),
     setupPath: inApp.length ? undefined : setup || undefined,
     start_path: (t.start_path && pages.some((p) => p.path === t.start_path) ? t.start_path : '') || firstApp || t.start_path || (landed ? pathOf(landed) : ''),
