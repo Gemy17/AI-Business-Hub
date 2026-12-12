@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
+import { autoLogoFont } from '@/lib/logoFont'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -58,6 +59,8 @@ export function AppShell() {
   const business = useStore((s) => s.business)!
   const unread = useUnread()
   const pageKey = location.pathname.split('/').slice(0, 2).join('/')
+  // Find the font in the business's logo once (free, runs quietly in the background).
+  useEffect(() => { autoLogoFont() }, [business.logo, business.brand?.logoChecked, business.brand?.headFont])
 
   return (
     <div className="flex h-full flex-col">

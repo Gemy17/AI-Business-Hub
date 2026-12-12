@@ -53,6 +53,10 @@ export interface Brand {
   roundness?: 'site' | 'square' | 'soft' | 'round'
   /** Heading font the owner picked (e.g. the font in their logo). Wins over the website's. */
   headFont?: { family: string; data: string | null }
+  /** 'logo' when the Hub worked the heading font out from the logo picture. */
+  headFontFrom?: 'logo' | 'picked'
+  /** The logo has been checked for its font (so it isn't checked again). */
+  logoChecked?: boolean
   fonts?: boolean
   banner?: boolean
 }

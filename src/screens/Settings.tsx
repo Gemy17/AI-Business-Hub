@@ -10,6 +10,7 @@ import { DesignChoice } from '@/components/DesignPreview'
 import { DesignBuilder } from '@/components/DesignBuilder'
 import { buildTheme } from '@/lib/theme'
 import { brandFromScan } from '@/lib/brand'
+import { matchLogoFont } from '@/lib/logoFont'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Sheet } from '@/components/ui/Sheet'
@@ -103,13 +104,25 @@ function FontPicker({ brand, tweak }: { brand: Brand; tweak: (p: Partial<Brand>)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState('')
   const current = brand.headFont ?? (brand.fonts !== false ? brand.font : undefined)
+  const logo = useStore((s) => s.business?.logo)
+  const bizName = useStore((s) => s.business?.name ?? '')
+  const [matching, setMatching] = useState(false)
+  const fromLogo = async () => {
+    if (!logo) return
+    setMatching(true)
+    const r = await matchLogoFont(logo, bizName).catch(() => null)
+    setMatching(false)
+    if (!r) { toast.error('We couldn’t match your logo’s font. Pick one below.'); setOpen(true); return }
+    tweak({ headFont: { family: r.family, data: r.data }, headFontFrom: 'logo', logoChecked: true })
+    toast.success(`Headings now use ${r.family}, from your logo`)
+  }
   const pick = async (n: string) => {
     if (!desktop?.getFont || !n.trim()) return
     setBusy(n)
     const r = await desktop.getFont(n.trim())
     setBusy('')
     if (!r.ok) { toast.error(r.error); return }
-    tweak({ headFont: r.result })
+    tweak({ headFont: r.result, headFontFrom: 'picked' })
     setOpen(false); setName('')
     toast.success(`Headings now use ${r.result.family}`)
   }
@@ -119,9 +132,11 @@ function FontPicker({ brand, tweak }: { brand: Brand; tweak: (p: Partial<Brand>)
         <div className="min-w-0">
           <p className="text-[14px] font-medium">Heading font</p>
           <p className="brand-font truncate text-[20px] font-semibold leading-tight">{current?.family ?? 'Standard'}</p>
+          {brand.headFont && brand.headFontFrom === 'logo' && <p className="text-[12px] text-muted">From your logo</p>}
         </div>
         <div className="flex shrink-0 gap-2">
-          {brand.headFont && <Button variant="ghost" size="sm" onClick={() => tweak({ headFont: undefined })}>Use website’s</Button>}
+          {brand.headFont && <Button variant="ghost" size="sm" onClick={() => tweak({ headFont: undefined, headFontFrom: undefined, logoChecked: true })}>Use website’s</Button>}
+          {logo && brand.headFontFrom !== 'logo' && <Button variant="secondary" size="sm" loading={matching} disabled={!desktop?.getFont} onClick={fromLogo}>Match my logo</Button>}
           <Button variant="secondary" size="sm" disabled={!desktop?.getFont} onClick={() => setOpen((v) => !v)}>Change</Button>
         </div>
       </div>
@@ -129,7 +144,7 @@ function FontPicker({ brand, tweak }: { brand: Brand; tweak: (p: Partial<Brand>)
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="mt-3 rounded-xl bg-subtle p-4">
-              <p className="text-[13px] text-muted">If your logo uses a special font, pick it here. Your website’s text uses {brand.font?.family ?? 'a standard font'}.</p>
+              <p className="text-[13px] text-muted">Your website’s text uses {brand.font?.family ?? 'a standard font'}. Pick any font for your headings.</p>
               <div className="mt-3 flex gap-2">
                 <div className="flex-1"><Input placeholder="Font name, like Fredoka" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') pick(name) }} /></div>
                 <Button className="h-11" loading={!!busy && busy === name} disabled={!name.trim()} onClick={() => pick(name)}>Use font</Button>
