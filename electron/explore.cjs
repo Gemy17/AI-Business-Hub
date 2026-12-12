@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const RISKY = /log ?out|sign ?out|\b(delete|remove|cancel|pay|buy|checkout|purchase|subscribe|submit|send|apply|post|publish|confirm|report|block|leave|switch|reset|forgot|invite|share|donate|redeem|claim|withdraw|accept|decline|reject|approve|hire|book|call|install|download|upload|print|save|create|add|new|edit|start|link|close|unlink|deactivate|upgrade)\b|close account/i
 const RISKY_PATH = /log-?out|sign-?out|delete|remove|cancel|pay|checkout|unsubscribe|reset|forgot|admin|\/api\/|callback|oauth|token|webhook|zite-auth|export|download/i
 const LOGIN_PATH = /(log-?in|sign-?in|\/auth\b|welcome|register|sign-?up|session|sso|oauth|\/join\b)/i
-const SETUP_PATH = /(complete-setup|onboarding|accept-terms|\/pin\/(entry|setup)|verify|finish-?setup|getting-started)/i
+const SETUP_PATH = /(complete-setup|onboarding|accept-terms|\/pin\b|verify|otp|2fa|mfa|finish-?setup|getting-started)/i
 
 function run(wc, code, ms = 10000) {
   return Promise.race([wc.executeJavaScript(code), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))])

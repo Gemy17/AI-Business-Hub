@@ -120,7 +120,7 @@ const LOOK = `(() => {
   const blocked = /this browser or app may not be secure|couldn.t sign you in|unusual activity|are you a robot|verify you are human|captcha/i.test(low) || !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"]')
   const chooser = /choose an account|use another account/i.test(low)
   const emailBox = inputs.some((e) => !isPass(e) && !isOtp(e) && isEmail(e) && !e.value)
-  return { url: location.href, host: location.hostname, kind, boxes, emailBox, heading, creating, providers: provs, hasLoginLink: !!loginLink, logout, alert, blocked, chooser, inputs: inputs.length, title: document.title }
+  return { url: location.href, host: location.hostname, textLen: text.length, kind, boxes, emailBox, heading, creating, providers: provs, hasLoginLink: !!loginLink, logout, alert, blocked, chooser, inputs: inputs.length, title: document.title }
 })()`
 
 // Fills the box the screen asks for, then presses its button (or Enter).
@@ -292,6 +292,22 @@ function looksSignedIn(s, origin, loginUrl) {
   return !LOGIN_PATH.test(p) && s.url.split('#')[0] !== String(loginUrl).split('#')[0]
 }
 
+/** Watches a "signed in" page for a few seconds. Returns null if it stays signed in, or the new screen if it moved on (e.g. to a PIN). */
+async function steady(wc, r) {
+  let lastPath = '', same = 0
+  for (let i = 0; i < 6; i++) {
+    await sleep(1500)
+    await waitLoad(wc, 8000)
+    const s = await look(wc)
+    if (!s) continue
+    if (!looksSignedIn(s, r.origin, r.loginUrl)) return s
+    const p = new URL(s.url).pathname
+    if (p === lastPath && s.textLen > 30) { if (++same >= 1) return null } else same = 0
+    lastPath = p
+  }
+  return null
+}
+
 const ASK = {
   email: 'What email does this account sign in with?',
   password: 'The site is asking for this account’s password.',
@@ -318,8 +334,12 @@ async function advance(key) {
     // The main window may have moved on while a pop-up closed itself.
     if (w !== r.win && (!s || r.cur.isDestroyed())) { r.cur = r.win; continue }
     if (looksSignedIn(s, r.origin, r.loginUrl)) {
-      closeRun(key)
-      return { state: 'done', url: s.url }
+      // Apps often show a loading screen first, then ask for one more thing (like a PIN). Make sure it stays signed in.
+      const later = await steady(wc, r)
+      if (later) { s = later } else {
+        closeRun(key)
+        return { state: 'done', url: wc.getURL() }
+      }
     }
     if (!s) { await sleep(1200); continue }
     if (s.blocked) return showManual(r, 'This sign-in wants a person to finish it (for example a robot check). Please finish it in the window that just opened.')

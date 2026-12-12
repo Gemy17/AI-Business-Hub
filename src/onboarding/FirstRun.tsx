@@ -313,6 +313,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   const [err, setErr] = useState<string>()
   const started = useRef(false)
   const lastEmail = useRef('')
+  const extraTries = useRef(0)
   const [setup, setSetup] = useState('')
   const label = t.name === 'Everyone' ? 'your test account' : `a ${one(t.name)}`
 
@@ -352,6 +353,13 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
     try {
       const r = await readType(t, landed, (n, title) => setBusy(`Looking at every page ${t.name} see… ${n} · ${title}`))
       if (r.found) toast.success(`Signed in as ${t.name}, read ${r.found} page${r.found === 1 ? '' : 's'}`)
+      else if (r.setup && /\/pin\b|verify|otp|2fa|mfa|code/i.test(r.setup) && extraTries.current < 2 && accessBridge) {
+        // The site wants one more thing before it lets this user in (like a PIN): go back and ask for it.
+        extraTries.current++
+        setBusy('The site wants one more thing…')
+        handle(await accessBridge.start({ key: t.key, url: siteUrl, loginUrl: method?.loginUrl, checkUrl: urlFor(siteUrl, r.setup) }))
+        return
+      }
       else if (r.setup) { setSetup(r.setup); setBusy(''); return }
       else { setErr(`I signed in, but couldn’t see any ${t.name} pages. It may not have really signed in. Try again, or finish it in the window.`); setRes({ state: 'manual', message: '' }); setBusy(''); useAccess.getState().setType(t.name, { signedIn: false }); return }
     } catch (e) { setErr((e as Error).message); setBusy('') }
