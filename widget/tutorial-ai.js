@@ -9,7 +9,7 @@
  */
 (function () {
   'use strict'
-  var VERSION = 5
+  var VERSION = 6
   // The Hub's preview injects this script with window.__TUTORIAL_AI_PREVIEW set. That copy takes over;
   // a copy already on the page steps aside, and a copy that loads later does nothing.
   var PREVIEW = window.__TUTORIAL_AI_PREVIEW && !window.__TAI_PREVIEW_ON ? window.__TUTORIAL_AI_PREVIEW : null
@@ -122,7 +122,7 @@
     var accent = style.accent || '#FF6B1A'
     var dark = style.theme === 'dark'
     var card = dark ? '#16161A' : '#FFFFFF', ink = dark ? '#F4F4F5' : '#111114', muted = dark ? '#A1A1AA' : '#5B5B66', line = dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.08)'
-    var font = style.font ? '"' + String(style.font).replace(/"/g, '') + '", inherit' : 'inherit'
+    var font = style.font ? '"' + String(style.font).replace(/"/g, '') + '", system-ui, sans-serif' : 'inherit'
     return '' +
       ':host{all:initial}' +
       '*{box-sizing:border-box}' +
@@ -169,7 +169,17 @@
   var FACE = function (accent) {
     return 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 84"><circle cx="42" cy="44" r="36" fill="' + accent + '"/><circle cx="30" cy="40" r="5" fill="#fff"/><circle cx="54" cy="40" r="5" fill="#fff"/><circle cx="31" cy="41" r="2.4" fill="#111"/><circle cx="55" cy="41" r="2.4" fill="#111"/><path d="M30 55q12 10 24 0" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></svg>')
   }
+  // A font picked in the Hub (a free Google Font) that the website doesn't load itself.
+  function loadFont() {
+    var f = style.font
+    if (!f || /^(arial|georgia|verdana|trebuchet ms|tahoma|inherit)$/i.test(f) || document.getElementById('tai-font')) return
+    var l = document.createElement('link')
+    l.id = 'tai-font'; l.rel = 'stylesheet'
+    l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(f).replace(/%20/g, '+') + ':wght@400;600;700&display=swap'
+    document.head.appendChild(l)
+  }
   function mount() {
+    loadFont()
     if (host && host.isConnected) return
     if (PREVIEW) { var old = document.querySelectorAll('[data-tutorial-ai]'); for (var o = 0; o < old.length; o++) old[o].remove() }
     host = document.createElement('div')
