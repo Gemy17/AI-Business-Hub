@@ -20,15 +20,17 @@ export function InstallPage() {
   useEffect(() => { if (loc.hash.length > 1) document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }) }, [loc.hash, !!bot])
   if (!bot) return <div className="h-64 animate-pulse rounded-2xl bg-subtle" />
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
-      <div className="space-y-5">
-        <HistoryCard bot={bot} />
-        <ToneCard bot={bot} />
-        <PlacementCard bot={bot} />
-        <EmbedCard bot={bot} />
-        <LearningCard bot={bot} />
+    <div className="space-y-5">
+      <HistoryCard bot={bot} />
+      <EmbedCard bot={bot} />
+      <PlacementCard bot={bot} />
+      <div className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-5">
+        <div className="space-y-5">
+          <ToneCard bot={bot} />
+          <LearningCard bot={bot} />
+        </div>
+        <LookCard bot={bot} />
       </div>
-      <LookCard bot={bot} />
     </div>
   )
 }
@@ -243,15 +245,16 @@ function PlacementCard({ bot }: { bot: Bot }) {
       <div className="flex items-start gap-4">
         <div className="flex-1">
           <h3 className="text-[17px] font-semibold tracking-tightish">Where the bubble sits</h3>
-          <p className="mt-1 text-[14.5px] text-muted">Drag the bubble to where you want it on your website. It stays in that spot as people scroll. On phones it sits in the same corner.</p>
+          <p className="mt-1 text-[14.5px] text-muted">Drag the bubble to where you want it on your website. It stays in that spot as people scroll, on computers and phones.</p>
         </div>
         <div className="flex gap-2">
           <Button size="sm" variant="secondary" onClick={() => saveBot({ placement: { side: 'left', x: 20, y: 20 } })}>Bottom left</Button>
           <Button size="sm" variant="secondary" onClick={() => saveBot({ placement: { side: 'right', x: 20, y: 20 } })}>Bottom right</Button>
         </div>
       </div>
+      <div className="mt-4 flex items-end gap-6">
       <div ref={frame} onPointerMove={move} onPointerUp={drop} onPointerLeave={drop}
-        className="relative mt-4 aspect-[16/10] w-full touch-none select-none overflow-hidden rounded-xl border border-line bg-subtle">
+        className="relative aspect-[16/10] w-full max-w-[620px] flex-1 touch-none select-none overflow-hidden rounded-xl border border-line bg-subtle">
         <div className="flex h-[7%] items-center gap-1.5 border-b border-line bg-surface px-3">{[0, 1, 2].map((i) => <span key={i} className="h-2 w-2 rounded-full bg-line" />)}</div>
         <div className="space-y-2 p-[4%]">{[70, 92, 84, 60].map((w, i) => <div key={i} className="h-2.5 rounded-full bg-line/70" style={{ width: `${w}%` }} />)}</div>
         <button onPointerDown={(e) => { e.preventDefault(); setDrag(true) }} aria-label="Drag the chat bubble"
@@ -259,6 +262,18 @@ function PlacementCard({ bot }: { bot: Bot }) {
           style={{ width: pct(60, W), background: bot.accent, bottom: pct(pos.y, H), [pos.side]: pct(pos.x, W) }}>
           <MessageCircle className="h-1/2 w-1/2" />
         </button>
+      </div>
+      {/* The same spot on a phone (390 x 800): same height up the screen, close to the same edge. */}
+      <div className="shrink-0 text-center">
+        <div className="relative aspect-[390/800] w-[150px] overflow-hidden rounded-[22px] border-[5px] border-ink/80 bg-subtle">
+          <div className="space-y-1.5 p-3 pt-5">{[80, 95, 70].map((w, i) => <div key={i} className="h-1.5 rounded-full bg-line/70" style={{ width: `${w}%` }} />)}</div>
+          <span className="absolute grid aspect-square place-items-center rounded-full text-white shadow-pop"
+            style={{ width: pct(60, 390), background: bot.accent, bottom: pct(Math.min(Math.max(pos.y, 8), 800 - 76), 800), [pos.side]: pct(Math.max(8, Math.min(pos.x, 16)), 390) }}>
+            <MessageCircle className="h-1/2 w-1/2" />
+          </span>
+        </div>
+        <p className="mt-2 text-[12.5px] text-muted">On phones</p>
+      </div>
       </div>
     </section>
   )
