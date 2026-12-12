@@ -20,6 +20,14 @@ export function LookPage() {
   const [busy, setBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   useEffect(loadFonts, [])
+  // The website's own fonts (its logo font, like Luckiest Guy, and its text font), first in the list.
+  const siteFonts = [brand?.headFont, brand?.font].filter((f, i, a): f is { family: string; data: string | null } => !!f?.family && a.findIndex((x) => x?.family === f.family) === i)
+  useEffect(() => {
+    const css = siteFonts.filter((f) => f.data).map((f) => `@font-face{font-family:'${f.family.replace(/'/g, '')}';src:url(${f.data})}`).join('')
+    if (!css) return
+    const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st)
+    return () => st.remove()
+  }, [brand?.headFont?.family, brand?.font?.family]) // eslint-disable-line react-hooks/exhaustive-deps
   // A built-in character takes the button colour.
   const setAccent = (accent: string) => setSt({ ...st, accent, ...(st.character_id ? { character: characterUrl(st.character_id, accent) } : {}) })
   useEffect(() => { api<{ site: Site }>('owner.site').then((r) => { useTa.getState().set({ site: r.site }); setSt(styleOf(r.site)) }).catch(() => {}) }, [])
@@ -96,9 +104,9 @@ export function LookPage() {
           <div className="mt-5">
             <span className="label mb-1.5 block">Font</span>
             <div className="grid grid-cols-3 gap-2">
-              {['', ...FONTS.map((f) => f.name), ...SYSTEM_FONTS].map((f) => (
+              {['', ...siteFonts.map((f) => f.family), ...FONTS.map((f) => f.name).filter((n) => !siteFonts.some((x) => x.family === n)), ...SYSTEM_FONTS].map((f) => (
                 <button key={f || 'site'} onClick={() => setSt({ ...st, font: f })} className={cn('truncate rounded-xl border px-3 py-2 text-left text-[14px] transition-colors', (st.font || '') === f ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')} style={{ fontFamily: f ? `'${f}', sans-serif` : brand?.font?.family ? `'${brand.font.family}', sans-serif` : undefined }}>
-                  {f || 'Same as my website'}
+                  {f || 'Same as my website'}{f && f === brand?.headFont?.family ? ' (your logo)' : f && f === brand?.font?.family ? ' (your website)' : ''}
                 </button>
               ))}
             </div>
