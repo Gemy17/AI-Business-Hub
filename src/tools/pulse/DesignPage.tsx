@@ -12,6 +12,7 @@ import { ManagerNote, saveWithManager, useKnownPages } from './SetupPage'
 
 const COLOURS: [keyof PulseStyle, string][] = [
   ['accent', 'Brand colour'],
+  ['accent_ink', 'Button text'],
   ['bg', 'Window'],
   ['ink', 'Text'],
 ]
@@ -83,11 +84,11 @@ export function DesignPage() {
           </div>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
             <span className="label">How often</span>
-            <Segmented id="vp-often" value={when.how_often} onChange={(v) => upWhen({ how_often: v })} options={[{ value: 'once', label: 'Once per person' }, { value: 'every_visit', label: 'Every visit' }]} />
+            <Segmented id="vp-often" value={when.how_often} onChange={(v) => upWhen({ how_often: v })} options={[{ value: 'once', label: 'Once per computer' }, { value: 'every_visit', label: 'Every visit' }]} />
           </div>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
             <span className="label">On which pages</span>
-            <Segmented id="vp-pages" value={when.pages} onChange={(v) => upWhen({ pages: v })} options={[{ value: 'all', label: 'Every page' }, { value: 'list', label: 'Only some pages' }]} />
+            <Segmented id="vp-pages" value={when.pages} onChange={(v) => upWhen({ pages: v })} options={[{ value: 'home', label: 'Front page' }, { value: 'all', label: 'Every page' }, { value: 'list', label: 'Some pages' }]} />
           </div>
           {when.pages === 'list' && (
             <div className="mt-3 max-h-56 space-y-1 overflow-y-auto rounded-xl border border-line p-2">

@@ -1,6 +1,6 @@
 /*! Visitor Pulse pop-up, by AI Business Hub.
  * Add to any website with one tag:
- *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=2" data-site="YOUR_SITE_KEY" async></script>
+ *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=3" data-site="YOUR_SITE_KEY" async></script>
  * It asks visitors what they're looking for, sends them to the right page or explains what's there,
  * and records the answer for the business's Visitor Pulse dashboard. No AI is used.
  * Show it again on any page by adding ?pulse=show to the address, or call window.VisitorPulse.open().
@@ -10,7 +10,7 @@
   window.__visitorPulse = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one. Bump this together with SCRIPT_VERSION in the server.
-  var VERSION = 2
+  var VERSION = 3
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
   var script = document.currentScript || document.querySelector('script[data-site][src*="visitor-pulse"]')
   if (!script) return
@@ -75,17 +75,24 @@
     var cr = Math.max(8, Math.min(28, r + 6)), br = Math.max(6, Math.min(18, r))
     var body = fam(st.font, BASE_FONT), head = fam(st.head_font || st.font, BASE_FONT)
     var ease = 'cubic-bezier(.16,1,.3,1)'
+    // Text on the logo band: white on dark or colourful bands, dark on light ones.
+    var bm = /^#?([\da-f]{6})$/i.exec(st.logo_bg || ''), bn = bm ? parseInt(bm[1], 16) : 0
+    var bandInk = bm && (0.299 * (bn >> 16) + 0.587 * ((bn >> 8) & 255) + 0.114 * (bn & 255)) / 255 > 0.72 ? st.ink : '#FFFFFF'
     return ':host{all:initial}*{box-sizing:border-box;margin:0;padding:0;font-family:' + body + ';-webkit-font-smoothing:antialiased}' +
       '.wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px}' +
       '.dim{position:absolute;inset:0;background:rgba(15,18,24,.48);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);opacity:0;transition:opacity .35s ease}' +
       '.wrap.in .dim{opacity:1}' +
       '.card{position:relative;width:680px;max-width:100%;max-height:calc(100vh - 40px);overflow:auto;background:' + st.bg + ';color:' + st.ink + ';border-radius:' + cr + 'px;padding:36px 40px 28px;box-shadow:0 30px 80px rgba(0,0,0,.28),0 4px 14px rgba(0,0,0,.08);opacity:0;transform:translateY(16px) scale(.96);transition:opacity .4s ' + ease + ',transform .5s ' + ease + '}' +
       '.wrap.in .card{opacity:1;transform:none}' +
-      '.x{position:absolute;top:14px;right:14px;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:' + st.muted + ';cursor:pointer;display:grid;place-items:center;transition:background .2s,color .2s,transform .2s}' +
+      '.x{position:absolute;z-index:2;top:14px;right:14px;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:' + st.muted + ';cursor:pointer;display:grid;place-items:center;transition:background .2s,color .2s,transform .2s}' +
       '.x:hover{background:' + rgba(st.ink, .06) + ';color:' + st.ink + ';transform:rotate(90deg)}' +
       '.x:focus-visible,.opt:focus-visible,.link:focus-visible,.btn:focus-visible{outline:3px solid ' + rgba(st.accent, .45) + ';outline-offset:2px}' +
       '.brand{display:flex;justify-content:center;margin-bottom:14px}' +
-      '.logo{max-height:64px;max-width:240px;object-fit:contain}' +
+      '.brand.band{margin:-36px -40px 26px;padding:22px 56px;background:' + (st.logo_bg || 'transparent') + '}' +
+      '.band .name{color:' + bandInk + '}' +
+      '.card.has-band .x{color:' + bandInk + ';opacity:.9}.card.has-band .x:hover{background:rgba(255,255,255,.18);color:' + bandInk + '}' +
+      '@media (max-width:560px){.brand.band{margin:-28px -20px 20px;padding:18px 48px}}' +
+      '.logo{display:block;height:56px;max-width:100%;object-fit:contain}' +
       '.name{font-family:' + head + ';font-size:20px;font-weight:700;letter-spacing:-.01em;color:' + st.ink + '}' +
       '.view{animation:vin .45s ' + ease + ' both}' +
       '@keyframes vin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}' +
@@ -135,9 +142,9 @@
     root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host
     root.innerHTML = '<style>' + css() + '</style>' +
       '<div class="wrap"><div class="dim"></div>' +
-      '<div class="card" role="dialog" aria-modal="true" aria-labelledby="vp-h">' +
+      '<div class="card' + (st.logo_bg ? ' has-band' : '') + '" role="dialog" aria-modal="true" aria-labelledby="vp-h">' +
       '<button class="x" aria-label="Close">' + CLOSE + '</button>' +
-      '<div class="brand">' + (st.logo ? '<img class="logo" alt="" src="' + esc(st.logo) + '">' : (st.name ? '<span class="name"></span>' : '')) + '</div>' +
+      '<div class="brand' + (st.logo_bg ? ' band' : '') + '">' + (st.logo ? '<img class="logo" alt="" src="' + esc(st.logo) + '">' : (st.name ? '<span class="name"></span>' : '')) + '</div>' +
       '<div class="body"></div></div></div>'
     document.body.appendChild(host)
     card = root.querySelector('.card')
@@ -257,8 +264,10 @@
   }
 
   function onThisPage(when) {
-    if (when.pages !== 'list' || !(when.paths || []).length) return true
     var p = location.pathname
+    // Front page only (the default): the site's home address.
+    if ((when.pages || 'home') === 'home') return /^\/?(index\.(html?|php))?$/i.test(p)
+    if (when.pages !== 'list' || !(when.paths || []).length) return true
     return when.paths.some(function (x) {
       try { x = new URL(x, location.href).pathname } catch (e) {}
       x = String(x).replace(/\/$/, '')
@@ -278,7 +287,7 @@
 
   function start(c, s) {
     cfg = c || {}
-    st = Object.assign({ accent: '#1F3A5F', accent_ink: '#FFFFFF', bg: '#FFFFFF', ink: '#14181F', muted: '#5B6270', radius: 12, font: '', head_font: '', logo: '', name: '' }, s || {})
+    st = Object.assign({ accent: '#1F3A5F', accent_ink: '#FFFFFF', bg: '#FFFFFF', ink: '#14181F', muted: '#5B6270', radius: 12, font: '', head_font: '', logo: '', logo_bg: '', name: '' }, s || {})
     loadFont(st.font); loadFont(st.head_font)
     window.VisitorPulse = { open: open, version: VERSION }
     if (PREVIEW) { setTimeout(open, 350); return }

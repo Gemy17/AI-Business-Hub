@@ -148,15 +148,9 @@ export function checkStyle(s: PulseStyle): Checked<PulseStyle> {
   // Text: a calm dark colour (a hint of the brand is fine, a bright colour isn't).
   if (sat(out.ink) > 0.5 && lightness(out.ink) > 0.25) { out.ink = mix(out.ink, '#000000', 0.75); fixed.push('Made the text a calm dark colour') }
   if (contrast(out.bg, out.ink) < 7) { out.ink = contrast(out.bg, '#14181F') >= 7 ? '#14181F' : textOn(out.bg); fixed.push('Made the text easier to read') }
-  // The brand colour is used for icons, links and the main button, so it has to stand out on the window.
-  for (let t = 0; contrast(out.accent, out.bg) < 3 && t < 12; t++) out.accent = mix(out.accent, lightness(out.bg) > 0.5 ? '#000000' : '#FFFFFF', 0.1)
-  if (out.accent !== s.accent) fixed.push('Made your brand colour a little deeper so icons and links stand out')
-  // White text on the main button looks cleanest: deepen the colour a touch if that's what it takes.
-  let deeper = out.accent
-  for (let t = 0; contrast(deeper, '#FFFFFF') < 4.5 && t < 4; t++) deeper = mix(deeper, '#000000', 0.08)
-  if (contrast(deeper, '#FFFFFF') >= 4.5) { if (deeper !== out.accent) fixed.push('Made your brand colour a little deeper so icons and links stand out'); out.accent = deeper }
-  const ink = contrast(out.accent, '#FFFFFF') >= 4.5 ? '#FFFFFF' : textOn(out.accent)
-  if (ink !== out.accent_ink && contrast(out.accent, out.accent_ink) < 4.5) { out.accent_ink = ink; fixed.push('Made the button text easier to read') } else if (contrast(out.accent, out.accent_ink) < 4.5) out.accent_ink = ink
+  // The brand colour stays exactly the website's (never darkened or changed): it's used for icons, links and the button.
+  // Keep the website's own button text colour; only change it if it's truly unreadable.
+  if (contrast(out.accent, out.accent_ink) < 2) { out.accent_ink = textOn(out.accent); fixed.push('Made the button text easier to read') }
   if (contrast(out.bg, out.muted) < 4.5) { out.muted = mix(out.ink, out.bg, 0.3); fixed.push('Made the small text easier to read') }
   if (out.head_font && LOUD.test(out.head_font)) { out.head_font = out.font; fixed.push('Used your text font for headings, as your logo font is hard to read in sentences') }
   if (out.radius > 20) { out.radius = 20; fixed.push('Softened the corners a little') }

@@ -5,39 +5,78 @@ import { Button } from '@/components/ui/Button'
 import { useStore } from '@/lib/store'
 import { useAccess } from '@/lib/access'
 import { managerOn } from '@/lib/managers'
-import { buildTheme, shrinkImage, textOn } from '@/lib/theme'
+import { buildTheme, textOn } from '@/lib/theme'
 import type { Business } from '@/lib/types'
 import { useSupport } from '@/tools/support/api'
 import { api, blankConfig, configOf, DEFAULT_STYLE, saveSite, useVp, type PulseConfig, type PulseSite, type PulseStyle } from './api'
 import { suggestConfig } from './suggest'
 import { refine, type ManagerCtx } from './manager'
 
-/** The pop-up's look, taken from the business's own website design (no AI). */
+const hexOk = (h?: string | null): h is string => !!h && /^#[\da-f]{6}$/i.test(h)
+const rgb = (h: string) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] as const }
+const satOf = (h: string) => { const c = rgb(h); const mx = Math.max(...c), mn = Math.min(...c); return mx ? (mx - mn) / mx : 0 }
+const lumOf = (h: string) => { const [r, g, b] = rgb(h); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 }
+
+/** Shrinks the logo but keeps it a PNG, so its see-through background and real colours stay. */
+function logoPng(dataUrl: string, maxW = 600): Promise<{ url: string; light: boolean } | null> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      const k = Math.min(1, maxW / img.naturalWidth)
+      const c = document.createElement('canvas')
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k))
+      const g = c.getContext('2d'); if (!g) return resolve(null)
+      g.drawImage(img, 0, 0, c.width, c.height)
+      // Is the logo mostly white or very light? Then it needs a coloured band behind it, like on the website.
+      let sum = 0, n = 0
+      try {
+        const d = g.getImageData(0, 0, c.width, c.height).data
+        for (let i = 0; i < d.length; i += 16) if (d[i + 3]! > 160) { sum += (0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!) / 255; n++ }
+      } catch { /* fine */ }
+      resolve({ url: c.toDataURL('image/png'), light: n > 0 && sum / n > 0.72 })
+    }
+    img.onerror = () => resolve(null)
+    img.src = dataUrl
+  })
+}
+
+/**
+ * The pop-up's look, taken from the business's real website (no AI): its own button colour and button text,
+ * its body text colour, its header colour behind the full logo, and its fonts, on a clean white window.
+ */
 export async function brandStyle(b?: Business): Promise<PulseStyle> {
   const s: PulseStyle = { ...DEFAULT_STYLE }
   const brand = b?.brand
+  const d = brand?.design
   const theme = brand ? buildTheme(brand) : null
-  // A clean white window, calm dark text, and the brand's main colour for icons, links and the button.
-  if (theme) {
-    const p = theme.light
-    const light = (h: string) => { const m = /^#([\da-f]{6})$/i.exec(h); if (!m) return false; const n = parseInt(m[1]!, 16); return Math.min(n >> 16, (n >> 8) & 255, n & 255) > 235 }
-    s.bg = light(p.surface) ? p.surface : '#FFFFFF'
-    s.ink = p.sInk
-    s.accent = brand?.accent || p.accent
-    s.radius = Math.min(20, Math.max(6, theme.radius))
-  } else if (brand?.accent || brand?.colors?.[0]) {
-    s.accent = brand.accent || brand.colors[0]!
-  }
-  s.accent_ink = textOn(s.accent)
-  s.font = brand?.design?.bodyFont?.family || brand?.font?.family || ''
+  // Buttons the site really uses, scored like the Hub's theme (near the top and colourful count more).
+  const score: Record<string, number> = {}
+  for (const x of d?.buttons ?? []) if (hexOk(x.bg) && satOf(x.bg) > 0.25) score[x.bg.toLowerCase()] = (score[x.bg.toLowerCase()] ?? 0) + (x.top ? 3 : 1)
+  const buttons = Object.entries(score).sort((x, y) => y[1] - x[1]).map(([c]) => c)
+  const header = hexOk(d?.header?.bg) && satOf(d!.header!.bg) > 0.25 ? d!.header!.bg.toLowerCase() : ''
+  // The brand's main colour: the header colour when the site has a coloured header and buttons in it, else its main button.
+  const main = header && (buttons.includes(header) || !buttons.length) ? header : buttons[0] || header || brand?.accent || brand?.colors?.find((c) => hexOk(c) && satOf(c) > 0.25) || s.accent
+  s.accent = main
+  const btn = d?.buttons.find((x) => x.bg?.toLowerCase() === main && hexOk(x.ink))
+  s.accent_ink = btn?.ink ?? textOn(main)
+  // Body text: the darkest text the site puts on white or near-white.
+  const inks = Object.entries(d?.pairs ?? {}).filter(([k]) => { const [bg, ink] = k.split('|'); return hexOk(bg) && hexOk(ink) && lumOf(bg!) > 0.9 && lumOf(ink!) < 0.35 }).sort((x, y) => y[1] - x[1]).map(([k]) => k.split('|')[1]!)
+  s.ink = inks[0] ?? theme?.light.sInk ?? s.ink
+  s.muted = '#' + rgb(s.ink).map((v) => Math.round(v + (255 - v) * 0.32).toString(16).padStart(2, '0')).join('')
+  s.bg = '#FFFFFF'
+  if (theme) s.radius = Math.min(20, Math.max(6, theme.radius))
+  s.font = d?.bodyFont?.family || brand?.font?.family || ''
   s.head_font = brand?.headFont?.family || s.font
-  if (b?.logo) s.logo = (await shrinkImage(b.logo, 480)) ?? ''
-  // The manager's design check then makes it readable and calm (deeper accent, white window, readable heading font).
+  if (b?.logo) {
+    const l = await logoPng(b.logo)
+    if (l) { s.logo = l.url; s.logo_bg = header || (l.light ? main : '') }
+  } else s.logo_bg = header
+  // The manager's design check keeps it readable and calm (white window, readable heading font).
   return refine({ ...blankConfig(), choices: [] }, s, { siteUrl: '', names: [] }).style
 }
 
 /** The current pop-up design: a clean centred window with icon cards. */
-const DESIGN = 2
+const DESIGN = 3
 const OLD_TEXT = new Set(['Hi there, I’m here to help.', 'What are you looking for today?'])
 
 /**
@@ -53,7 +92,8 @@ async function upgradeDesign() {
     const fresh = await makeSuggestion(old)
     const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
     const choices = old.choices.map((c) => { const f = fresh.choices.find((x) => key(x.label) === key(c.label)); return { ...c, sub: c.sub || f?.sub || '', icon: c.icon || f?.icon || '' } })
-    const config: PulseConfig = { ...old, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
+    // Gemy: show it on the front page only, once per computer.
+    const config: PulseConfig = { ...old, when: { ...old.when, pages: 'home', how_often: 'once' }, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
     const r = refine(config, await brandStyle(b), managerCtx())
     await saveSite({ config: r.config, style: r.style })
     useVp.getState().set({ design: DESIGN })
