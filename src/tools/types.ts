@@ -23,6 +23,8 @@ export interface ToolPage {
   title: string
   icon: LucideIcon
   component: ComponentType
+  /** Use the full width of the window (for pages with lots of settings side by side). */
+  wide?: boolean
 }
 
 export interface WidgetProps {

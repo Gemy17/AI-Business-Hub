@@ -31,7 +31,7 @@ export function ToolSection() {
   const Comp = page?.component
 
   return (
-    <Page>
+    <Page wide={page?.wide}>
       <BackToTools />
       <div className="flex items-center gap-5">
         <ToolIcon id={tool.id} size={60} />
