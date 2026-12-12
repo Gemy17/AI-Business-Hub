@@ -80,6 +80,23 @@ const reviewSchema = {
   additionalProperties: false,
 }
 
+const insightsSchema = {
+  type: 'object',
+  properties: {
+    groups: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { name: { type: 'string' }, question_ids: { type: 'array', items: { type: 'string' } }, top_question: { type: 'string' } },
+        required: ['name', 'question_ids', 'top_question'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['groups'],
+  additionalProperties: false,
+}
+
 function managerPrompt(b: Bot, suggest: number) {
   const tone = TONES[b.tone] ?? TONES.simple
   return `You are the Support AI manager for "${b.business_name}". Support AI is a customer-help chat bubble on this business's website. It keeps a Q&A list: questions customers ask, with answers it gives straight away. Your only job is to make that list excellent before the owner sees it, so the owner doesn't have to fix it.
@@ -178,6 +195,40 @@ async function handle(body: any) {
       }))
       const suggestions = (Array.isArray(out.suggestions) ? out.suggestions : []).slice(0, suggest).map((s: any) => ({ question: clean(s.question, 300), answer: clean(s.answer, 4000) })).filter((s: any) => s.question && s.answer)
       return { results, suggestions, cost: Math.round(cost * 1e6) / 1e6 }
+    }
+    case 'support.insights': {
+      // Groups real customer questions by topic for the Insights page. One small Haiku request; the Hub caches
+      // the result and only asks again when there are new questions.
+      const apiKey = Deno.env.get('ANTHROPIC_API_KEY') ?? ''
+      if (!apiKey) fail(503, 'The AI isn’t switched on yet.')
+      const qs = (Array.isArray(body.questions) ? body.questions : []).slice(0, 300)
+        .map((x: any) => ({ id: clean(x.id, 64), text: clean(x.text, 300), count: Math.max(1, Number(x.count) || 1) }))
+        .filter((x: any) => x.id && x.text)
+      if (!qs.length) return { groups: [], cost: 0 }
+      const client = new Anthropic({ apiKey })
+      const res: any = await client.beta.messages.create({
+        model: MODEL,
+        max_tokens: 8000,
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: insightsSchema } },
+        system: `You are the Support AI manager for "${b.business_name}". You get the real questions customers asked its help chat, each with how many times it was asked. Group them by what the customer wanted, into at most 10 groups. Each group gets a short plain name of 1 to 4 words that the owner will understand (e.g. "Cancelling a job", "Pay and prices", "Safety and trust"). Every question id goes in exactly one group; put stray ones in "Other". For each group, top_question is the most asked question in it, written as one clear customer question.`,
+        messages: [{ role: 'user', content: JSON.stringify(qs) }],
+      } as any)
+      const u = res.usage ?? {}
+      const cost = (u.input_tokens ?? 0) * PRICE_IN + (u.output_tokens ?? 0) * PRICE_OUT
+      if (res.stop_reason === 'refusal') return { groups: [], cost }
+      let out: any = {}
+      try { out = JSON.parse((res.content ?? []).filter((x: any) => x.type === 'text').map((x: any) => x.text).join('')) } catch { /* below */ }
+      const ids = new Set(qs.map((x: any) => x.id))
+      const used = new Set<string>()
+      const groups = (Array.isArray(out.groups) ? out.groups : []).map((g: any) => ({
+        name: clean(g.name, 60) || 'Other',
+        question_ids: (Array.isArray(g.question_ids) ? g.question_ids : []).map((x: unknown) => String(x)).filter((x: string) => ids.has(x) && !used.has(x) && used.add(x)),
+        top_question: clean(g.top_question, 300),
+      })).filter((g: any) => g.question_ids.length)
+      // Anything the AI left out still counts, under Other.
+      const left = qs.filter((x: any) => !used.has(x.id)).map((x: any) => x.id)
+      if (left.length) { const other = groups.find((g: any) => g.name === 'Other'); if (other) other.question_ids.push(...left); else groups.push({ name: 'Other', question_ids: left, top_question: '' }) }
+      return { groups, cost: Math.round(cost * 1e6) / 1e6 }
     }
   }
   fail(400, 'Unknown action')
