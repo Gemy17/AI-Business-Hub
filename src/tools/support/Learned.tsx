@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, CheckCircle2, Flag, ListChecks, Pencil, Search, Sparkles, ThumbsDown, ThumbsUp, Trash2, Wand2 } from 'lucide-react'
+import { Check, CheckCircle2, Flag, ListChecks, Loader2, Pencil, Search, ShieldCheck, Sparkles, ThumbsDown, ThumbsUp, Trash2, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Badge, Empty, Segmented } from '@/components/ui/Controls'
 import { Input, Textarea } from '@/components/ui/Input'
 import { toast } from '@/components/ui/Toast'
 import { timeAgo } from '@/lib/cn'
 import { AddKnowledge } from './Knowledge'
+import { useManagerOn, useManagers, type Review } from '@/lib/managers'
 import { api, useLive, useStats, type KnowledgeItem, type LearnedAnswer, type QACounts } from './api'
+import { approvePassed, reviewOf, runSupportManager, type ManagerSummary } from './managerRun'
 
 type Filter = 'to_check' | 'approved' | 'all'
 type Count = '50' | '100' | '200' | '300'
@@ -28,19 +30,35 @@ export function LearnedPage() {
   // Only the Q&As built for the owner (the starter list), not answers from customer chats.
   const raw = value?.counts
   const counts = raw && { ...raw, total: raw.starter, approved: raw.starter_approved, to_check: raw.starter - raw.starter_approved }
+  // The Refining AI manager checks new Q&As by itself (when it's on), before the owner gets to them.
+  const managerOn = useManagerOn('support')
+  const reviews = useManagers((s) => s.support)
+  const [mgr, setMgr] = useState<{ busy: boolean; last?: ManagerSummary; error?: string }>({ busy: false })
+  const unchecked = (value?.answers ?? []).filter((a) => a.source === 'starter' && a.status !== 'approved' && !reviewOf(a, reviews)).length
+  const runManager = async (all = false) => {
+    setMgr((m) => ({ ...m, busy: true, error: undefined }))
+    try {
+      const last = await runSupportManager({ all, suggest: all || unchecked >= 20 ? 5 : 0 })
+      setMgr({ busy: false, last })
+      if (last.fixed || last.removed || last.added) changed()
+    } catch (e) { setMgr({ busy: false, error: (e as Error).message }) }
+  }
+  useEffect(() => { if (managerOn && unchecked > 0 && !mgr.busy && !mgr.error) runManager() }, [managerOn, unchecked]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => {
     const q = search.trim().toLowerCase()
     const all = (value?.answers ?? []).filter((a) => a.source === 'starter')
-    // Ones the owner flagged come first, so they get fixed.
-    const sorted = [...all].sort((a, b) => Number(!!b.feedback) - Number(!!a.feedback))
+    // Ones the owner flagged come first, so they get fixed, then the ones the manager wasn't sure about.
+    const rank = (a: LearnedAnswer) => (a.feedback ? 2 : 0) + (managerOn && reviewOf(a, reviews)?.verdict === 'unsure' ? 1 : 0)
+    const sorted = [...all].sort((a, b) => rank(b) - rank(a))
     return q ? sorted.filter((a) => (a.question + ' ' + a.answer + ' ' + (a.topic ?? '')).toLowerCase().includes(q)) : sorted
-  }, [value, search])
+  }, [value, search, reviews, managerOn])
 
   if (value && counts && counts.starter === 0) return <BuildList onBuilt={changed} />
 
   return (
     <div className="space-y-5">
       {counts && <Progress counts={counts} onBuilt={changed} />}
+      {managerOn && value && <ManagerBar answers={value.answers.filter((a) => a.source === 'starter')} reviews={reviews} state={mgr} onRun={() => runManager(true)} onApproved={changed} />}
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
@@ -59,7 +77,7 @@ export function LearnedPage() {
         <div className="card p-10"><Empty icon={<Sparkles className="h-5 w-5" />} title={search ? 'Nothing matches that' : filter === 'to_check' ? 'Nothing left to check' : 'Nothing here yet'} body={filter === 'to_check' && !search ? 'Every answer is checked. Add more info in Knowledge, then tap Find more questions.' : ''} /></div>
       )}
       <AnimatePresence initial={false}>
-        {list.map((a) => <AnswerCard key={a.id} a={a} onChange={changed} />)}
+        {list.map((a) => <AnswerCard key={a.id} a={a} review={managerOn ? reviewOf(a, reviews) : undefined} onChange={changed} />)}
       </AnimatePresence>
     </div>
   )
@@ -175,7 +193,7 @@ const STATUS: Record<LearnedAnswer['status'], { label: string; tone: 'accent' | 
   rejected: { label: 'Turned off', tone: 'bad' },
 }
 
-function AnswerCard({ a, onChange }: { a: LearnedAnswer; onChange: () => void }) {
+function AnswerCard({ a, review, onChange }: { a: LearnedAnswer; review?: Review; onChange: () => void }) {
   const [mode, setMode] = useState<'view' | 'edit' | 'flag'>('view')
   const [q, setQ] = useState(a.question)
   const [ans, setAns] = useState(a.answer)
@@ -213,6 +231,7 @@ function AnswerCard({ a, onChange }: { a: LearnedAnswer; onChange: () => void })
         <>
           <p className="mt-3 text-[15px] font-semibold">{a.question}</p>
           <p className="mt-1.5 whitespace-pre-wrap text-[14.5px] leading-relaxed text-muted">{a.answer}</p>
+          {review && a.status !== 'approved' && <ManagerNote r={review} />}
           {a.feedback && a.status !== 'approved' && mode !== 'flag' && <p className="mt-3 rounded-xl bg-red-500/[0.06] px-3.5 py-2.5 text-[13.5px]"><span className="font-medium">Needs work:</span> {a.feedback}</p>}
           {mode === 'flag' ? (
             <div className="mt-4 space-y-3">
@@ -234,5 +253,48 @@ function AnswerCard({ a, onChange }: { a: LearnedAnswer; onChange: () => void })
         </>
       )}
     </motion.section>
+  )
+}
+
+/** What the manager did with one Q&A, in one line. */
+function ManagerNote({ r }: { r: Review }) {
+  const unsure = r.verdict === 'unsure'
+  const head = unsure ? 'Manager isn’t sure:' : r.verdict === 'fixed' ? 'Manager fixed it:' : 'Manager checked it:'
+  return (
+    <p className={`mt-3 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[13px] ${unsure ? 'bg-accent/[0.07]' : 'bg-good/[0.07]'}`}>
+      <ShieldCheck className={`mt-0.5 h-4 w-4 shrink-0 ${unsure ? 'text-accent' : 'text-good'}`} />
+      <span><span className="font-medium">{head}</span> <span className="text-muted">{r.notes.join('. ').replace(/\.\./g, '.')}{unsure ? '. Please look at this one.' : '.'}</span></span>
+    </p>
+  )
+}
+
+/** The manager's summary above the list: what it checked, and one button to approve everything it passed. */
+function ManagerBar({ answers, reviews, state, onRun, onApproved }: { answers: LearnedAnswer[]; reviews: Record<string, Review>; state: { busy: boolean; last?: ManagerSummary; error?: string }; onRun: () => void; onApproved: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const waiting = answers.filter((a) => a.status !== 'approved')
+  const rv = waiting.map((a) => reviewOf(a, reviews)).filter(Boolean) as Review[]
+  const passed = waiting.filter((a) => !a.feedback && ['good', 'fixed'].includes(reviewOf(a, reviews)?.verdict ?? '')).length
+  const unsure = rv.filter((r) => r.verdict === 'unsure').length
+  const fixed = rv.filter((r) => r.verdict === 'fixed').length
+  const approve = async () => {
+    setBusy(true)
+    try { const n = await approvePassed(answers); toast.success(`Approved ${n} answer${n === 1 ? '' : 's'}. Customers get them for free now.`); onApproved() } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  const last = state.last
+  return (
+    <section className="card flex flex-wrap items-center gap-4 p-5">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-accent/10 text-accent">{state.busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}</span>
+      <div className="min-w-[240px] flex-1">
+        <p className="text-[15px] font-semibold">{state.busy ? 'Your manager is checking the list…' : waiting.length ? `Manager passed ${passed} of ${waiting.length} waiting` : 'Manager: everything is checked'}</p>
+        <p className="mt-0.5 text-[13.5px] text-muted">
+          {state.error ? state.error : state.busy ? 'Free checks first, then a closer look at anything it isn’t sure about.'
+            : [fixed && `${fixed} fixed`, last?.removed && `${last.removed} removed`, last?.added && `${last.added} missing question${last.added === 1 ? '' : 's'} added`, unsure && `${unsure} for you to look at (shown first)`].filter(Boolean).join(' · ') || 'Nothing needed fixing.'}
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" variant="ghost" disabled={state.busy} onClick={onRun}>Check again</Button>
+        {passed > 0 && <Button size="sm" variant="accent" loading={busy} disabled={state.busy} onClick={approve}><Check className="h-4 w-4" /> Approve the {passed} it passed</Button>}
+      </div>
+    </section>
   )
 }

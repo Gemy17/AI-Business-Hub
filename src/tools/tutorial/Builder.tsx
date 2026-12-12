@@ -11,6 +11,8 @@ import type { ScannedPage } from '@/lib/system'
 import { useSupport } from '@/tools/support/api'
 import { accessBridge, accessReady, useAccess } from '@/lib/access'
 import { readAllAgain } from '@/onboarding/readPages'
+import { managerOn, useManagers } from '@/lib/managers'
+import { checkTour, reportOf } from './manager'
 import { findTypes, fitSteps, SECONDS_PER_STEP, type Depth, type WritePage } from './autowrite'
 import { NOT_A_TOUR_PAGE, commonTitles, isJunkView, nameFromPath, pageName, typeOfRoute } from './pages'
 import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
@@ -544,7 +546,11 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
         if (done.includes(key)) continue
         const chosen = grouped(draft.chosen[key] ?? [], pathOfId)
         if (!chosen.length) continue // nothing picked for this type yet (e.g. its test account isn't set up)
-        const steps = stepsFor(draft, key, type)
+        let steps = stepsFor(draft, key, type)
+        // The Refining AI manager checks the tour against the owner's settings and the real pages, and fixes it.
+        const settings = { seconds: draft.seconds ?? 120, perPage: draft.perPage ?? 2, paths: chosen.map(pathOfId) }
+        const review = managerOn('tutorial') ? checkTour({ steps, settings, pages: [...type.pages, ...draft.publicPages] }) : undefined
+        if (review) steps = review.steps
         const tutorial: Tutorial = {
           name: key === EVERYONE ? 'Welcome tour' : `${key} tour`,
           user_type: key === EVERYONE ? '' : key,
@@ -555,6 +561,7 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
         }
         const r = await api<{ tutorial: Tutorial }>('owner.save_tutorial', { tutorial })
         made.push(r.tutorial.id!)
+        if (review) useManagers.getState().saveTutorial(r.tutorial.id!, reportOf(review, settings))
         setDone((d) => [...d, key])
       }
       // Remember the website for next time.

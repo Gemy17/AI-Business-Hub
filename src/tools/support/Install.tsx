@@ -1,3 +1,4 @@
+import { ManagerCard } from '@/components/ManagerCard'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { AlertTriangle, Check, ChevronDown, Copy, MessageCircle, Sparkles } from 'lucide-react'
@@ -24,6 +25,11 @@ export function InstallPage() {
     <div className="grid items-start gap-5 xl:grid-cols-2">
       <div className="space-y-5">
         <LookCard bot={bot} />
+        <ManagerCard tool="support" does={[
+          'Reads every new Q&A before you do: is it a question real customers ask, is it about your business, is the answer true to your website and documents, and does it fit your tone.',
+          'Fixes what it can, removes repeats and junk, and adds important questions that were missing.',
+          'Leaves only the hard ones for you, with a note saying why.',
+        ]} cost="Free checks first. Only the few it can’t settle go to a small AI, usually well under 1 cent for the whole list." />
         <HistoryCard bot={bot} />
         <ToneCard bot={bot} />
         <LearningCard bot={bot} />

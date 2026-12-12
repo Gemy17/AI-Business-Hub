@@ -1,0 +1,212 @@
+import { sigOf, type Review } from '@/lib/managers'
+
+/*
+ * The Support AI manager (Refining AI for Support AI). It only knows Support AI's job: a Q&A list of questions
+ * real customers would ask about THIS business, with answers that are true to the business's own website and
+ * documents, written in the tone the owner picked.
+ *
+ * check() is the free part: plain code, no AI, no credits. It fixes what it safely can (a missing "?", leftover
+ * formatting, an answer too long for the tone, a repeated question) and marks the rest "unsure". Only the unsure
+ * ones are sent to the AI (see refine() in ./managerRun.ts), in one small batch.
+ */
+
+export type Tone = 'simple' | 'friendly' | 'detailed'
+export interface QA { id: string; question: string; answer: string; status: string }
+export interface Passage { text: string; words: Set<string>; title: string }
+/** What the manager wants the tool to do with one Q&A. */
+export interface Check {
+  id: string
+  verdict: Review['verdict']
+  question: string
+  answer: string
+  notes: string[]
+  /** Why it's unsure, for the AI (only when verdict is 'unsure'). */
+  concerns: string[]
+}
+
+// Same word rules as Support AI's own matching, so "jobs" and "job", "posting" and "post" count as one word.
+const STOP = new Set('a an and are as at be can do does for from how i if in is it me my of on or the to what when where which who why will with you your this that there their they them our we us get got has have had not no yes all any some just so than then too very also into out up about would could should was were been being its it’s im i’m see find tap page where there'.split(' '))
+export const words = (s: string) => s.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9$ ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, ''))
+const QWORD = /^(how|what|when|where|why|who|which|can|could|do|does|did|is|are|should|will|would|am|may|has|have)\b/i
+const CAP: Record<Tone, { chars: number; sent: number }> = { simple: { chars: 170, sent: 2 }, friendly: { chars: 360, sent: 4 }, detailed: { chars: 900, sent: 12 } }
+const SENT = /(?<!(?:^|\s)\d{1,2}[.)])(?<=[.!?])\s+/
+
+/** Splits the business's knowledge into small passages (paragraphs and list lines) to check answers against. */
+export function passages(docs: { title: string; content: string }[]): Passage[] {
+  const out: Passage[] = []
+  for (const d of docs) {
+    const chunks = String(d.content ?? '').replace(/\r/g, '').split(/\n\s*\n|\n(?=#{1,4}\s|\*\*Q:|Q:)/)
+    for (const c of chunks) {
+      const text = c.replace(/\*\*/g, '').replace(/^#+\s*/gm, '').replace(/[ \t]+/g, ' ').trim()
+      if (text.length < 15) continue
+      // Long sections are cut into pieces of a few lines, so one sentence is matched against what's near it.
+      const lines = text.split('\n')
+      for (let i = 0; i < lines.length; i += 6) {
+        const t = lines.slice(Math.max(0, i - 1), i + 7).join('\n')
+        out.push({ text: t, words: new Set(words(t)), title: d.title })
+      }
+    }
+  }
+  return out
+}
+
+/** How much of `ws` one passage covers, at best (0 to 1), and which passage that is. */
+function support(ws: string[], ps: Passage[]) {
+  const uniq = [...new Set(ws)]
+  if (!uniq.length) return { score: 1, at: -1 }
+  let best = 0, at = -1
+  ps.forEach((p, i) => {
+    let hit = 0
+    for (const w of uniq) if (p.words.has(w)) hit++
+    const s = hit / uniq.length
+    if (s > best) { best = s; at = i }
+  })
+  return { score: best, at }
+}
+
+/** The passages that best match a Q&A, for the AI to check it against. */
+export function bestPassages(q: string, a: string, ps: Passage[], n = 3) {
+  const ws = new Set([...words(q), ...words(q), ...words(a)])
+  return ps
+    .map((p) => { let s = 0; for (const w of ws) if (p.words.has(w)) s++; return { p, s } })
+    .filter((x) => x.s > 0)
+    .sort((x, y) => y.s - x.s)
+    .slice(0, n)
+    .map((x) => x.p.text.slice(0, 900))
+}
+
+const tidyAnswer = (a: string) => a
+  .replace(/\*\*|__|`/g, '')
+  .replace(/^#+\s*/gm, '')
+  .replace(/^\s*(a|answer)\s*[:.-]\s*/i, '')
+  .replace(/\|/g, ' ')
+  .replace(/[ \t]+/g, ' ')
+  .replace(/\s+([.,!?])/g, '$1')
+  .trim()
+const tidyQuestion = (q: string) => q.replace(/\*\*|__|`/g, '').replace(/^\s*(q|question)\s*[:.-]\s*/i, '').replace(/^#+\s*/, '').replace(/\s+/g, ' ').replace(/\s+\?/, '?').trim()
+const capFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** Cuts an answer down to the tone's size at a full sentence (never mid-sentence). '' if it can't be done well. */
+function fitTone(a: string, tone: Tone) {
+  const cap = CAP[tone]
+  const sents = a.replace(/\n+/g, ' ').split(SENT).map((s) => s.trim()).filter(Boolean)
+  const out: string[] = []
+  for (const s of sents) {
+    if (out.length >= cap.sent) break
+    if ([...out, s].join(' ').length > cap.chars) break
+    out.push(s)
+  }
+  const text = out.join(' ').replace(/:$/, '.')
+  return text.length >= 25 ? text : ''
+}
+
+/**
+ * Checks every Q&A that's waiting for the owner. `all` is the whole list (approved ones too), so repeats of
+ * approved questions are caught. Returns what to do with each one.
+ */
+export function check(items: QA[], all: QA[], ps: Passage[], o: { tone: Tone; businessName: string; userTypes?: string[] }): Check[] {
+  // The business's own name is in lots of questions, so it doesn't make two questions the same ("Junior Jobs").
+  // Its user types do ("as a Junior" vs "as a Parent"), so those words are kept.
+  const typeWords = new Set((o.userTypes ?? []).flatMap((t) => words(t)))
+  const ignore = new Set(words(o.businessName).filter((w) => !typeWords.has(w)))
+  const kw = (s: string) => words(s).filter((w) => !ignore.has(w))
+  const single = (t: string) => t.replace(/ies$/i, 'y').replace(/s$/i, '')
+  const knowledgeText = ps.map((p) => p.text).join('\n').toLowerCase()
+  const seen: { id: string; ws: Set<string>; aws: Set<string>; approved: boolean }[] = all
+    .filter((x) => x.status === 'approved')
+    .map((x) => ({ id: x.id, ws: new Set(kw(x.question)), aws: new Set(words(x.answer)), approved: true }))
+  const jac = (x: Set<string>, y: Set<string>) => (x.size && y.size ? [...x].filter((w) => y.has(w)).length / Math.max(x.size, y.size) : 0)
+  const out: Check[] = []
+
+  for (const it of items) {
+    const notes: string[] = [], concerns: string[] = []
+    let remove = ''
+    let q = tidyQuestion(it.question).replace(/\bi\b/g, 'I')
+    let a = tidyAnswer(it.answer)
+    if (q !== it.question.trim()) notes.push('Tidied the question')
+    if (a !== it.answer.trim()) notes.push('Took leftover formatting out of the answer')
+
+    // ---- the question: is it one a real customer would ask? ----
+    if (/^what should i know about\b/i.test(q) || /^(overview|introduction|about|summary|contents?)\??$/i.test(q)) remove = 'Not a question a customer would ask'
+    // "Where can I see Goals? (Juniors)" reads like a label, not a customer: "As a Junior, where can I see Goals?"
+    const label = /^(.*?)\??\s*\(([A-Za-z ]{3,24})\)\s*\??$/.exec(q)
+    const isType = (l: string) => (o.userTypes ?? []).some((t) => single(t).toLowerCase() === single(l.trim()).toLowerCase())
+    if (label && isType(label[2])) {
+      const who = single(label[2].trim())
+      const rest = label[1].trim().replace(/[?.:!]+$/, '')
+      q = `As a ${who}, ${rest.charAt(0).toLowerCase()}${rest.slice(1)}?`.replace(/^As a ([AEIOU])/, 'As an $1')
+      notes.push('Reworded the question the way a customer would ask it')
+    } else if (label) {
+      // "What is Kids Coins? (KC)" -> "What is Kids Coins (KC)?"
+      q = `${label[1].trim().replace(/[?.:!]+$/, '')} (${label[2].trim()})?`
+      notes.push('Tidied the question')
+    }
+    if (q && /^[a-z]/.test(q)) { q = capFirst(q); if (!notes.includes('Tidied the question')) notes.push('Tidied the question') }
+    if (!/\?$/.test(q)) {
+      if (QWORD.test(q) || /^as an? \w+, /i.test(q)) { q = q.replace(/[.:!]+$/, '') + '?'; notes.push('Added the question mark') }
+      else concerns.push('It doesn’t read like a question a customer would type')
+    }
+    const qn = q.split(/\s+/).length
+    if (qn < 3) concerns.push('The question is very short')
+    if (qn > 24) concerns.push('The question is too long for a customer to type')
+
+    // Repeats: the same question twice is removed; a near-copy is left for a closer look.
+    const qws = new Set(kw(q))
+    if (!remove && qws.size) {
+      for (const s of seen) {
+        if (!s.ws.size) continue
+        const sim = jac(qws, s.ws)
+        if (sim < 0.75) continue
+        // Same words but a different answer ("How much is pool cleaning?" vs "window cleaning") are different questions.
+        const asim = jac(new Set(words(a)), s.aws)
+        if (sim === 1 && asim >= 0.5) { remove = s.approved ? 'You already approved the same question' : 'The same question is already in the list'; break }
+        if (asim >= 0.6) { concerns.push('Very like another question in the list'); break }
+      }
+    }
+
+    // About this business: the question's main words must be in the business's info.
+    const qs = support(words(q), ps)
+    if (!remove && qws.size && qs.score < 0.5) concerns.push('This topic isn’t clearly in your website or documents')
+
+    // ---- the answer: true to the business's info, answers the question, fits the tone ----
+    if (a.length < 15) concerns.push('The answer is too short to help')
+    if (a.replace(/[?.!]$/, '').toLowerCase() === q.replace(/[?.!]$/, '').toLowerCase()) concerns.push('The answer just repeats the question')
+    if (/…$|\.\.\.$/.test(a)) {
+      const cut = a.replace(/(…|\.\.\.)$/, '').split(SENT).slice(0, -1).join(' ')
+      if (cut.length >= 25) { a = cut; notes.push('Removed a sentence that was cut off') }
+      else concerns.push('The answer is cut off')
+    }
+    const cap = CAP[o.tone]
+    const sentCount = a.split(SENT).filter(Boolean).length
+    if (a.length > cap.chars || (o.tone === 'simple' && sentCount > cap.sent)) {
+      const fit = fitTone(a, o.tone)
+      if (fit) { a = fit; notes.push(`Shortened it to fit your “${o.tone}” tone`) }
+      else concerns.push(`Too long for your “${o.tone}” tone`)
+    }
+    // Answers the question: shares at least one main word with it, or comes from the same part of the info.
+    const qAll = words(q), aws = words(a)
+    const overlap = qAll.some((w) => aws.includes(w))
+    // No shared word: still fine if the answer comes from the part of the info that talks about the question.
+    const as = support(aws, ps)
+    const near = as.at >= 0 && qAll.some((w) => ps[as.at].words.has(w))
+    if (!overlap && !near && qAll.length && aws.length) concerns.push('The answer may not answer this question')
+    // True to the info: every sentence must be mostly found in one passage, and every number must be there too.
+    for (const s of a.split(SENT)) {
+      const sw = words(s)
+      if (sw.length < 3) continue
+      if (support(sw, ps).score < 0.55) { concerns.push('Part of the answer isn’t in your website or documents'); break }
+    }
+    const nums = a.match(/\$?\d[\d,.]*%?/g) ?? []
+    for (const n of nums) {
+      const bare = n.replace(/[.,]$/, '')
+      if (!knowledgeText.includes(bare.toLowerCase())) { concerns.push(`“${bare}” isn’t in your website or documents`); break }
+    }
+
+    seen.push({ id: it.id, ws: qws, aws: new Set(words(a)), approved: false })
+    const verdict: Check['verdict'] = remove ? 'removed' : concerns.length ? 'unsure' : notes.length ? 'fixed' : 'good'
+    out.push({ id: it.id, verdict, question: q, answer: a, notes: remove ? [remove] : verdict === 'good' ? ['Checked: a real customer question, true to your info, right tone'] : notes, concerns: remove ? [] : concerns })
+  }
+  return out
+}
+
+export const qaSig = (q: string, a: string) => sigOf(q.trim(), a.trim())
