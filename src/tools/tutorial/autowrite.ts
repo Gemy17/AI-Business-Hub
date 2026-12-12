@@ -186,16 +186,30 @@ export const SECONDS_PER_STEP = 6
 export function fitSteps(args: WriteArgs, seconds: number): Step[] {
   const budget = Math.max(3, Math.round(seconds / SECONDS_PER_STEP))
   const want = args.perPage ?? 2
-  const order = args.pages
-  const main = order.filter((p) => !p.tap)
-  const tabs = order.filter((p) => p.tap)
+  // Pages in the order of the app's own menu (Home, Jobs, Money, Rewards, Learn, Profile), each with its tabs.
+  const menu = (args.pages[0]?.page?.elements ?? []).filter((e) => /menu|top bar/.test(e.where) && e.tag !== 'heading').map((e) => single(clean(e.text)))
+  const rank = (p: WritePage) => {
+    const words = [single(p.tap || ''), single(p.base || ''), single(p.title.split(/\s*[›·]\s*/)[0]), single(p.path.split('/').filter(Boolean).pop() ?? '')]
+    const i = menu.findIndex((m) => words.includes(m))
+    return i < 0 ? 999 : i
+  }
+  const groups: WritePage[][] = []
+  for (const p of args.pages) { const g = groups.find((x) => x[0].path === p.path); if (g) g.push(p); else groups.push([p]) }
+  const sorted = [groups[0], ...groups.slice(1).sort((a, b) => rank(a[0]) - rank(b[0]))].filter(Boolean)
+  // The same tab shown on two pages (e.g. Job History on Jobs and on Profile) only goes in once.
+  const seenTab = new Set<string>()
+  const order = sorted.flat().filter((p) => { if (!p.tap) return true; const k = key(p.page?.title || p.title); if (seenTab.has(k)) return false; seenTab.add(k); return true })
+  // A tab that's also in the app's bottom menu (Parents: My Kids, Jobs, Safety on /parent/home) is a main page.
+  const isMain = (p: WritePage) => !p.tap || (p.path === args.pages[0]?.path && menu.includes(single(p.tap)))
+  const main = order.filter(isMain)
+  const tabs = order.filter((p) => !isMain(p))
   // Tabs in the order they're worth adding: round-robin across their pages.
   const byBase = new Map<string, WritePage[]>()
   for (const t of tabs) byBase.set(t.path, [...(byBase.get(t.path) ?? []), t])
   const queue: WritePage[] = []
   for (let round = 0; queue.length < tabs.length; round++) for (const list of byBase.values()) if (list[round]) queue.push(list[round])
   // Keep each tab right after its own page, in the owner's order.
-  const pick = (chosen: Set<WritePage>) => order.filter((p) => !p.tap || chosen.has(p))
+  const pick = (chosen: Set<WritePage>) => order.filter((p) => isMain(p) || chosen.has(p))
   const write = (pages: WritePage[], per: number) => writeSteps({ ...args, pages, perPage: per })
   const base = Math.min(1, want)
   let chosen = new Set<WritePage>()
@@ -299,12 +313,20 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
         steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: next.tap, text: sentence(line) }) })
         return
       }
-      const navEl = (p?.elements ?? []).find((e) => /menu|top bar|header/.test(e.where) && (single(clean(e.text)) === single(nextLabel) || words(e.text).includes(key(nextLabel)))) ??
+      // Another part of the app (e.g. /parent/... to /poster/...): its menu has a button with the same name that goes somewhere else.
+      const area = (x: string) => x.split('/').filter(Boolean)[0] ?? ''
+      const crossArea = area(wp.path) !== area(next.path)
+      const navEl = crossArea ? undefined : (p?.elements ?? []).find((e) => /menu|top bar|header/.test(e.where) && (single(clean(e.text)) === single(nextLabel) || words(e.text).includes(key(nextLabel)))) ??
         (p?.elements ?? []).find((e) => e.tag === 'link' && e.selector.includes(`"${next.path}"`))
-      if (!navEl && !next.page) {
-        // A page we know from the site's code but couldn't open: no button to point at, so the tour takes them there.
-        steps.push({ id: id(), path: wp.path, target: null, action: 'next', ...say('go:' + key(nextLabel), { title: `Next: ${nextLabel}`, text: sentence(`Now let’s look at ${nextLabel}${why ? `, where you ${why}` : ''}`) }) })
-        steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: nextLabel, text: sentence(what || (why ? `This is where you ${why}` : `This is your ${nextLabel} page`)) }) })
+      if (!navEl && (!next.page || crossArea)) {
+        // A page we know from the site's code but couldn't open, or another part of the app: the tour takes them there.
+        // "Home" in the poster part reads as "Poster Home", and isn't "your home page".
+        const homeLike = /^(home|dashboard)$/i.test(nextLabel)
+        const shown = crossArea && !key(nextLabel).includes(key(area(next.path))) ? `${cap(area(next.path))} ${nextLabel}` : nextLabel
+        const why2 = crossArea && homeLike ? '' : why
+        const what2 = crossArea && homeLike ? '' : what
+        steps.push({ id: id(), path: wp.path, target: null, action: 'next', ...say('go:' + key(shown), { title: `Next: ${shown}`, text: sentence(`Now let’s look at ${shown}${why2 ? `, where you ${why2}` : ''}`) }) })
+        steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(shown), { title: shown, text: sentence(what2 || (why2 ? `This is where you ${why2}` : crossArea && homeLike ? `This is the ${cap(area(next.path))} side of the app, with its own menu` : `This is your ${shown} page`)) }) })
         return
       }
       steps.push({
@@ -330,8 +352,10 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
       if (added >= 3 || used.has(key(m)) || RISKY.test(m) || /^home$/i.test(m)) continue
       const why = describeT(m) || (purposeOf(m) ? `Tap ${m} to ${purposeOf(m)}` : '')
       if (!why) continue
-      used.add(key(m)); added++
+      // Only point at it if it's really on this page.
       const el = lastEls.find((e) => single(clean(e.text)) === single(m))
+      if (!el) continue
+      used.add(key(m)); added++
       steps.push({ id: id(), path: last.path, target: target(el, m), action: 'next', ...say(key(m), { title: m, text: sentence(why) }) })
     }
   }

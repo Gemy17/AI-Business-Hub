@@ -9,7 +9,7 @@
  */
 (function () {
   'use strict'
-  var VERSION = 6
+  var VERSION = 7
   // The Hub's preview injects this script with window.__TUTORIAL_AI_PREVIEW set. That copy takes over;
   // a copy already on the page steps aside, and a copy that loads later does nothing.
   var PREVIEW = window.__TUTORIAL_AI_PREVIEW && !window.__TAI_PREVIEW_ON ? window.__TUTORIAL_AI_PREVIEW : null
@@ -279,6 +279,9 @@
       if (run && run.i === at && run.moving !== at) tapped(at)
       return
     }
+    // Next on a "this is that page" step: if the next step is on another page, take them there.
+    var nx = run.t.steps[run.i + 1]
+    if (nx && nx.path && !pathMatches(nx.path, currentPath())) run.take = true
     go(run.i + 1)
   }
   // Open a page of the app ourselves: in-app first (no reload), a full load if the app doesn't react.
@@ -349,20 +352,20 @@
       // A tap is still opening the next page: wait for the address to change (about 2 seconds).
       if (run.from && here === run.from && (run.navWait = (run.navWait || 0) + 1) < 14) { run.findTimer = setTimeout(show, 150); return }
       // They went to another page (by the highlighted button or on their own): carry on with the first step for that page.
-      for (var j = run.i + 1; !run.back && j < run.t.steps.length; j++) {
+      for (var j = run.i + 1; !run.back && !run.take && j < run.t.steps.length; j++) {
         if (run.t.steps[j].path && pathMatches(run.t.steps[j].path, here)) { run.i = j; persist(); return show() }
       }
       var fixed = step.path && step.path.indexOf(':') < 0 && step.path.indexOf('*') < 0
       if (run.from && here !== run.from && step.path && !fixed) {
         // A tap opened one item of a list (e.g. /jobs/123 for /jobs/:id): this page is that step's page.
         run.alias[step.path] = here; writeJson('s', 'tai:alias', run.alias)
-      } else if (fixed && !run.opened && (run.from || run.back)) {
+      } else if (fixed && !run.opened && (run.from || run.back || run.take)) {
         // The step is on another page: take them there.
         run.opened = step.path
         if (openPage(step.path)) { run.findTimer = setTimeout(show, 200); return }
       } else return paused(step)
     }
-    run.from = null; run.opened = null; run.navWait = 0; run.moving = null; run.back = false
+    run.from = null; run.opened = null; run.navWait = 0; run.moving = null; run.back = false; run.take = false
     var tries = 0
     var look = function () {
       if (!run || run.t.steps[run.i] !== step) return
