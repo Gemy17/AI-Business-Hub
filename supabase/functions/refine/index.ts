@@ -91,6 +91,7 @@ A good Q&A:
 - The answer actually answers the question, with the most useful thing first (where to tap, what happens).
 - Tone: ${tone}
 - Plain text. No markdown, no "A:", no emoji.
+- Prices and pay: if the knowledge says prices are suggested, starting prices, or set by someone (like the person posting the job), never give one fixed amount as what they'll pay. Say it depends on the job and who sets it, then give the usual range from the knowledge, or "usually starts from about $X" if the knowledge only gives a starting price. Never invent a range.
 ${b.user_types ? `- Customers are: ${b.user_types}. If the answer differs by type, the question should say which type ("As a Parent, ...").` : ''}
 ${b.human_topics ? `- These always go to a person, so they must not be in the list (verdict "remove"): ${b.human_topics.replace(/\n+/g, '; ')}` : ''}
 
@@ -127,7 +128,9 @@ async function handle(body: any) {
         }
         const question = clean(c.question, 300), answer = clean(c.answer, 4000)
         if (!question || !answer) continue
-        const { error } = await db.from('answers').update({ question, answer, updated_at: now }).eq('bot_id', b.id).eq('id', id).neq('status', 'approved')
+        // reopen: an approved answer the manager had to correct goes back to "to check" for the owner to approve again.
+        const q = db.from('answers').update(c.reopen ? { question, answer, status: 'draft', updated_at: now } : { question, answer, updated_at: now }).eq('bot_id', b.id).eq('id', id)
+        const { error } = await (c.reopen ? q : q.neq('status', 'approved'))
         if (!error) fixed++
       }
       // New questions the manager found missing go in as "to check", like the rest of the starter list.
