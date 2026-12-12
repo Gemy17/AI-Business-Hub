@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { businessKnowledge, useStore } from '@/lib/store'
-import { api, useSupport, type KnowledgeItem } from './api'
+import { useAccess } from '@/lib/access'
+import { api, useSupport, type Bot, type KnowledgeItem } from './api'
 
 /*
  * Keeps one knowledge item, "Your business profile and website", in step with
@@ -16,6 +17,7 @@ export async function syncProfileNow() {
   const { secret, profileKnowledgeId, profileSynced, set } = useSupport.getState()
   const business = useStore.getState().business
   if (!secret || !business || running) return
+  syncUserTypes()
   const text = businessKnowledge(business)
   if (text.trim().length < 40) return
   const stamp = text.length + ':' + hash(text)
@@ -34,6 +36,17 @@ export async function syncProfileNow() {
     }
     set({ profileSynced: stamp })
   } catch { /* try again next time */ } finally { running = false }
+}
+
+// The kinds of users found in setup (e.g. Junior, Parent, Poster) let the assistant tell who it's talking to,
+// from the page they're on, with no code for the business to add.
+let typesSent = ''
+function syncUserTypes() {
+  const types = useAccess.getState().types.map((t) => t.name).filter(Boolean).join(', ')
+  const bot = useSupport.getState().bot
+  if (!types || !bot || bot.user_types || typesSent === types) return
+  typesSent = types
+  api<{ bot: Bot }>('owner.update', { patch: { user_types: types } }).then((r) => useSupport.getState().set({ bot: r.bot })).catch(() => { typesSent = '' })
 }
 
 export function useSyncBusinessProfile() {

@@ -10,7 +10,7 @@
   window.__supportAI = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one straight away. Bump this together with WIDGET_VERSION in the server.
-  var VERSION = 8
+  var VERSION = 9
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
   var script = document.currentScript || document.querySelector('script[data-bot]')
   if (!script) return
@@ -56,8 +56,14 @@
     var list = readList('hist').filter(function (x) { return x !== id }); list.unshift(id); writeList('hist', list)
   }
 
+  // What page the visitor is on (its title and main heading), so the assistant knows which part of the site or app
+  // they're in, e.g. the Junior or the Poster side.
+  function pageHint() {
+    var h = document.querySelector('h1') || document.querySelector('h2')
+    return ((document.title || '') + (h ? ' | ' + h.textContent : '')).replace(/\s+/g, ' ').trim().slice(0, 200)
+  }
   function call(action, data) {
-    var body = Object.assign({ action: action, key: KEY, visitor_id: visitor, visitor_name: userName || undefined, visitor_type: userType || undefined }, data || {})
+    var body = Object.assign({ action: action, key: KEY, visitor_id: visitor, visitor_name: userName || undefined, visitor_type: userType || undefined, page_url: location.href, page_hint: pageHint() }, data || {})
     return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
       return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Error'); return j })
     })

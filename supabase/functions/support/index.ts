@@ -15,7 +15,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { 
 // Haiku: the low-cost model. It only runs when the free answer search below finds nothing.
 const MODEL = 'claude-haiku-5-5'
 // The current chat bubble version (see VERSION in widget/support-ai.js). Older cached copies update themselves.
-const WIDGET_VERSION = 8
+const WIDGET_VERSION = 9
 const MAX_TEXT = 2000
 const MAX_KNOWLEDGE_CHARS = 400_000
 
@@ -92,7 +92,24 @@ async function loadKnowledge(botId: string) {
 }
 const topicList = (bot: Bot) => (bot.human_topics ?? '').split('\n').map((t) => t.trim()).filter(Boolean)
 
-function systemPrompt(bot: Bot, sites: string[] = [], visitorType = '') {
+// Works out which kind of user is chatting (e.g. Junior, Parent or Poster) without the business adding any code:
+// from the page they're on (/junior/jobs, a "Poster dashboard" title...), or from what they said ("I'm a parent").
+// Only a clear single match counts.
+function detectType(bot: Bot, pageUrl = '', pageHint = '', said = '') {
+  const types = String(bot.user_types ?? '').split(/[,\n/]/).map((t) => t.trim()).filter(Boolean)
+  if (!types.length) return ''
+  const esc = (t: string) => t.toLowerCase().replace(/s$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const find = (text: string, re: (t: string) => RegExp) => { const hits = types.filter((t) => re(esc(t)).test(text)); return hits.length === 1 ? hits[0] : '' }
+  let path = ''
+  try { path = new URL(pageUrl).pathname + ' ' + new URL(pageUrl).hash } catch { path = pageUrl }
+  path = path.toLowerCase().replace(/[/_\-#?=&.]+/g, ' ')
+  return find(path, (t) => new RegExp(`(^|\\s)${t}s?(\\s|$)`))
+    || find(pageHint.toLowerCase(), (t) => new RegExp(`\\b${t}s?\\b`))
+    || find(said.toLowerCase(), (t) => new RegExp(`\\b(i am|i'm|im|i’m|as|signed in as|logged in as|my)\\s+(a |an |the )?${t}( account| app)?\\b`))
+}
+const PAGE = new WeakMap<object, { url: string; hint: string }>()
+
+function systemPrompt(bot: Bot, sites: string[] = [], visitorType = '', page?: { url: string; hint: string }) {
   const topics = topicList(bot)
   const name = bot.business_name || 'this business'
   return `You are ${bot.bot_name}, the support assistant in the chat bubble on ${name}'s website and app. You answer visitors' questions about ${name} using ONLY the knowledge provided below (the business's own website, documents and saved answers).
@@ -101,6 +118,8 @@ How to answer:
 - Tone (the owner chose this, follow it closely): ${TONES[toneOf(bot)]}
 - Use plain Australian English.
 ${visitorType ? `- This visitor is signed in as a ${visitorType}. Answer only for a ${visitorType}: don't explain how it works for other kinds of users${bot.user_types ? ` (${bot.user_types})` : ''}, unless they ask.` : bot.user_types ? `- This business has these kinds of users: ${bot.user_types}. If the answer is different for each and you can't tell which one the visitor is, give the most likely one briefly or ask which they are.` : ''}
+${page?.url ? `- The visitor is on this page now: ${page.url}${page.hint ? ` ("${page.hint}")` : ''}. Use it to work out what they mean.
+` : ''}- When it fits naturally, end with one short, friendly tip that helps them get more out of ${name} or grow it (e.g. a feature that helps, a way to get more results, inviting someone who'd benefit). At most one line, only from the knowledge, and never on complaints, safety, refunds or when handing off.
 - For "how do I..." questions, give numbered steps naming the exact buttons and pages, as written in the knowledge.
 - Never invent anything: no made-up prices, dates, policies, rules, contact details, or anything about a person's own account, payment or job. Every fact in your reply must come from the knowledge.
 - Plain text only: no markdown headings or tables. Simple numbered lists are fine.
@@ -151,7 +170,7 @@ async function businessSites(bot: Bot, pageUrl?: string | null) {
   return [...hosts].slice(0, 5)
 }
 
-async function askClaude(bot: Bot, history: { role: string; content: string }[], pageUrl?: string | null, visitorType = ''): Promise<Reply> {
+async function askClaude(bot: Bot, history: { role: string; content: string }[], pageUrl?: string | null, visitorType = '', page?: { url: string; hint: string }): Promise<Reply> {
   const apiKey = aiKey(bot)
   if (!apiKey) return answerWithoutAI(bot, history)
   // Try the free answers first; the AI only runs when nothing saved fits.
@@ -185,7 +204,7 @@ async function askClaude(bot: Bot, history: { role: string; content: string }[],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: replySchema } },
       system: [
         { type: 'text', text: `<knowledge>${knowledge || '\n(No knowledge has been added yet.)\n'}</knowledge>`, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: systemPrompt(bot, sites, visitorType) },
+        { type: 'text', text: systemPrompt(bot, sites, visitorType, page) },
       ],
       ...(sites.length ? { tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', allowed_domains: sites, max_uses: 4 }] } : {}),
       ...(container ? { container } : {}),
@@ -449,12 +468,27 @@ async function recentHistory(convId: string) {
 }
 
 // Works out and saves the reply to the visitor's latest message: a saved answer if one fits, otherwise the AI.
+// Remembers the page the visitor is on and which kind of user they are. A type the website passes (data-user-type
+// or identify) always wins; otherwise it's worked out from the page.
+async function noteVisitor(b: Bot, conv: any, body: any) {
+  const url = clean(body.page_url, 500), hint = clean(body.page_hint, 200)
+  if (url) PAGE.set(conv, { url, hint })
+  const t = clean(body.visitor_type, 40) || detectType(b, url, hint)
+  if (t && t !== conv.visitor_type) { conv.visitor_type = t; await db.from('conversations').update({ visitor_type: t }).eq('id', conv.id) }
+}
+
 async function replyTo(b: Bot, conv: any, text: string) {
   const now = new Date().toISOString()
     // The AI always tries first. Only while a team member is actively chatting (status "human") does it stay quiet.
       // Only this sitting of the chat (the last 30 minutes) goes to the AI, so reopening an old saved chat costs nothing extra.
       let reply: Reply
-      try { reply = await askClaude(b, await recentHistory(conv.id), conv.page_url, conv.visitor_type ?? '') } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
+      const hist = await recentHistory(conv.id)
+      // Not known yet? Maybe they said it ("I'm a Junior").
+      if (!conv.visitor_type) {
+        const t = detectType(b, '', '', hist.filter((m) => m.role === 'visitor').map((m) => m.content).join(' \n '))
+        if (t) { conv.visitor_type = t; await db.from('conversations').update({ visitor_type: t }).eq('id', conv.id) }
+      }
+      try { reply = await askClaude(b, hist, PAGE.get(conv)?.url || conv.page_url, conv.visitor_type ?? '', PAGE.get(conv)) } catch (e) { console.error('AI error', e); reply = { text: HANDOFF_TEXT, handoff: true, reason: 'The AI had a problem answering.' } }
       if (reply.flag) {
         await flagChat(conv, reply.flag, text)
         await addMessage(conv.id, 'ai', reply.text)
@@ -513,8 +547,7 @@ async function handle(body: any) {
       await flagChat(conv, bad, text)
       if (conv.status !== 'human') await addMessage(conv.id, 'ai', REFUSE_TEXT)
     } else if (conv.status !== 'human') {
-      const visitorType = clean(body.visitor_type, 40)
-      if (visitorType && visitorType !== conv.visitor_type) { conv.visitor_type = visitorType; await db.from('conversations').update({ visitor_type: visitorType }).eq('id', conv.id) }
+      await noteVisitor(b, conv, body)
       // Two steps (newer chat bubbles): answer free right away if a saved answer fits; otherwise tell the bubble to
       // show "One moment" and ask for the AI answer with widget.ai.
       if (body.two_step && aiKey(b)) {
@@ -536,7 +569,7 @@ async function handle(body: any) {
     const conv = await conversationFor(b, body.conversation_id, body.visitor_id)
     const after = Number(body.after_id ?? 0)
     const { data: last } = await db.from('messages').select('role, content').eq('conversation_id', conv.id).neq('role', 'system').order('id', { ascending: false }).limit(1).maybeSingle()
-    if (last?.role === 'visitor' && conv.status !== 'human') await replyTo(b, conv, last.content)
+    if (last?.role === 'visitor' && conv.status !== 'human') { await noteVisitor(b, conv, body); await replyTo(b, conv, last.content) }
     const fresh = await conversationFor(b, conv.id)
     return { conversation_id: conv.id, status: fresh.status, rating: fresh.rating, messages: (await messagesAfter(conv.id, after)).filter((m) => m.role !== 'system') }
   }

@@ -6,7 +6,7 @@ Source: the Junior Jobs app (desktop installer v1.0.0, full app content) and the
 - Junior Jobs (juniorjobs.au) is an Australian platform that connects teenagers (called **Juniors**, aged 12 to 18) who want to earn money with local people (called **Posters**) who need everyday jobs done: washing cars, mowing and gardening, pet care, house help, babysitting and party help, tutoring, music lessons and sports coaching, errands.
 - Tagline: "Give teens a way to earn their own money." It describes itself as Australia's #1 teen task platform.
 - It starts with the teen's **trusted circle**: parents set up their Junior, then share Junior Jobs with grandparents, aunties and uncles, family friends and trusted neighbours, who post the jobs they'd happily pay the teen to do. As confidence grows, families decide which other opportunities are right for them.
-- Three kinds of account: **Junior** (the teen doing jobs), **Parent** (a parent or guardian who links to their Junior and approves and oversees), **Poster** (anyone 18+ who posts jobs and pays for them).
+- Three kinds of account: **Junior** (the teen doing jobs), **Parent** (a parent or guardian who links to their Junior and approves and oversees), **Poster** (anyone 18+ who posts jobs and pays for them). Parents can post jobs too: in the Parent app, tap the switch icon (two arrows, "Switch View") at the top and choose **Poster App**, then post a job as normal. Tap it again and choose **Parent App** to switch back.
 - It's free to sign up for everyone and takes less than 5 minutes.
 - It works in a web browser and can be added to a phone's home screen like an app (no App Store needed). There is also a desktop app for Windows.
 
@@ -63,7 +63,7 @@ A: Junior Jobs (juniorjobs.au) is an Australian platform that connects teens age
 - Lawn mowing: $15 for 45 mins. Gardening: $15 for 45 mins.
 - Car washing: $15 for 30 mins (exterior); add interior cleaning for +$15.
 - Dog walking: $10 for 30 mins. Pet care / pet sitting: $10 for 30 mins.
-- Babysitting: $18 per hour (Posters need a Working With Children check for child-related jobs).
+- Babysitting: the pay depends on the job and is set by the Poster, usually $15 to $30 an hour (the suggested starting price is $18 an hour). Posters need a Working With Children check for child-related jobs.
 - Tutoring / homework help: $20 for 45 mins. Sports coaching: $20 for 45 mins. Music lessons: $20 for 45 mins.
 - House cleaning: $15 for 45 mins. Window cleaning: $15 for 45 mins. Pool cleaning: $15 for 45 mins. Gutter cleaning: $15 for 45 mins.
 - Tech help: $15 for 45 mins. Party and event help: $15 per hour.
@@ -416,6 +416,26 @@ To add an Approved Poster:
 
 We recommend adding Approved Posters as soon as possible after turning this setting on. If you get stuck, check the Help Centre FAQs or contact our support team for assistance.
 
+
+### More help for Juniors, Parents and Posters
+
+**Q: Can my parents post jobs?**
+A: Yes! Parents can post jobs. In the Parent app, tap the switch icon (two arrows, "Switch View") at the top and choose Poster App, then post a job as normal. Tap it again and choose Parent App to switch back. It's a great way to get your first job.
+
+**Q: How much will I get paid for babysitting?**
+A: It depends on the job and is set by the Poster, but babysitting usually pays $15 to $30 an hour.
+
+**Q: Why can't I see any jobs?**
+A: There may not be any jobs posted near you yet, or your parent may have turned on "Limit to Approved Posters" in Parental Controls, so you only see jobs from Posters they've approved. To get more jobs, open Jobs, then the Tips tab, then "Tips to Find More Work". Good ideas: ask your parents to post a job for you (they can switch to the Poster App), ask them to tell friends and family who could post jobs, and let your neighbours know you're on Junior Jobs.
+
+**Q: How do I get more jobs?**
+A: Open Jobs, then the Tips tab, then "Tips to Find More Work". The best ideas: walk your street and let neighbours know you're on Junior Jobs, ask your parents to post a job and tell friends and family, nudge Posters you've worked for before, finish more courses to unlock new job types, and keep your profile and free times up to date.
+
+**Q: How do I cancel a job I applied for? (Juniors)**
+A: Open Jobs, then My Schedule, find the job and tap Withdraw, then pick a reason. The Poster gets a message automatically. If you're already booked for the job, please withdraw as early as you can.
+
+**Q: How do I cancel a job I posted? (Posters)**
+A: Open Jobs, find the job in My Jobs and cancel it. It's free before a Junior is assigned. After a Junior is assigned, a $5 cancellation fee goes to the Junior for their time.
 
 ### Account Help
 
