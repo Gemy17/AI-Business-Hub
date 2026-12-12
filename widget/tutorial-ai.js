@@ -9,7 +9,7 @@
  */
 (function () {
   'use strict'
-  var VERSION = 2
+  var VERSION = 3
   // The Hub's preview injects this script with window.__TUTORIAL_AI_PREVIEW set. That copy takes over;
   // a copy already on the page steps aside, and a copy that loads later does nothing.
   var PREVIEW = window.__TUTORIAL_AI_PREVIEW && !window.__TAI_PREVIEW_ON ? window.__TUTORIAL_AI_PREVIEW : null
@@ -202,6 +202,9 @@
     stop(true)
     style = (preview && preview.style) || style
     run = { t: t, i: i || 0, preview: !!preview }
+    // Came here by tapping the last step's button on another page: this page is the next step's page.
+    var fr = readJson('s', 'tai:from', null)
+    if (fr && fr.step === run.i && fr.id === (t.id || 'draft') && fr.path !== currentPath()) run.from = fr.path
     mount()
     if (!preview && !i) report(t, 'started', 0)
     show()
@@ -240,6 +243,10 @@
     if (run.target === e.target || run.target.contains(e.target)) {
       var at = run.i
       run.from = currentPath()
+      // Save the next step now: if the tap loads a whole new page, the tour carries on there.
+      writeJson('s', 'tai:from', { path: run.from, step: at + 1, id: run.t.id || 'draft' })
+      if (run.preview) writeJson('s', 'tai:preview', { id: run.t.id || 'draft', i: at + 1 })
+      else saveLocal(run.t, 'started', at + 1)
       setTimeout(function () { if (run && run.i === at) go(at + 1) }, 120)
     }
   }
