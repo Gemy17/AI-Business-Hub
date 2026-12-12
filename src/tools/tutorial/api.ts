@@ -92,6 +92,10 @@ export interface Draft {
   readAt?: string
   /** How much the tour covers: each main page, every page and tab, or every feature. */
   depth?: 'simple' | 'normal' | 'deep'
+  /** About how long the tour should take people, in seconds (10 s to 10 min). */
+  seconds?: number
+  /** How many things to point out on each page. */
+  perPage?: number
 }
 
 const noPassword = (t: UserType): UserType => ({ ...t, password: '' })
