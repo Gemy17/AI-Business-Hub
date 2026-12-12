@@ -10,6 +10,7 @@ import scriptCode from '../../../widget/tutorial-ai.js?raw'
 import { api, bridge, newId, refreshTutorials, sessionKey, START_LABEL, styleOf, urlFor, useTa, type StartWhen, type Step, type Tutorial } from './api'
 import { StepBubble } from './Look'
 import { learnFrom } from './autowrite'
+import { ManagerPanel } from './ManagerPanel'
 
 /** Edit one tutorial: reword, reorder, remove or add steps, re-point them, preview on the real site, turn it on. */
 export function Editor({ tutorial, onBack }: { tutorial: Tutorial; onBack: () => void }) {
@@ -78,6 +79,7 @@ export function Editor({ tutorial, onBack }: { tutorial: Tutorial; onBack: () =>
         </div>
       </div>
 
+      <ManagerPanel t={t} onFix={(steps) => setT((x) => ({ ...x, steps }))} />
       <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5">
         <div className="space-y-4">
           <section className="card p-5">

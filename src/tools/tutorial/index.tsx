@@ -29,7 +29,7 @@ export const tutorialTool: ToolDef = {
   pages: [
     { slug: '', title: 'Tutorials', icon: ListChecks, component: withSite(TutorialsPage) },
     { slug: 'look', title: 'Character & look', icon: Palette, component: withSite(LookPage) },
-    { slug: 'install', title: 'Install', icon: Code2, component: withSite(InstallPage) },
+    { slug: 'install', title: 'Install & settings', icon: Code2, component: withSite(InstallPage) },
   ],
   widgets: [
     { id: 'finished', title: 'Tutorials finished', component: FinishedWidget },

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ManagerCard } from '@/components/ManagerCard'
 import { Check, ChevronDown, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -27,6 +28,11 @@ export function InstallPage() {
           {more ? 'Show less' : 'Show more'}<ChevronDown className={`h-4 w-4 transition-transform ${more ? 'rotate-180' : ''}`} />
         </button>
       </section>
+      <ManagerCard tool="tutorial" does={[
+        'Checks every tour before you see it: is it the length you picked, the right number of things on each page, and every page you ticked.',
+        'Makes sure it moves smoothly from page to page, points at the main thing on each page, and that the words match what it points at.',
+        'Fixes what it can by itself, and tells you anything it couldn’t.',
+      ]} cost="Uses no AI credits: it’s all built-in checks, like the rest of Tutorial AI." />
       {more && (
         <>
           <section className="card p-6">

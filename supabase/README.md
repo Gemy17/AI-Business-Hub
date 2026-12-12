@@ -14,3 +14,10 @@ The chat bubble script is `widget/support-ai.js`, served by jsDelivr from the `m
 - `migrations_007_tutorial.sql`: its tables (`tutorial_sites`, `tutorials`, `tutorial_progress`). Run once in the SQL editor.
 - `functions/tutorial/index.ts`: its edge function, at `/functions/v1/tutorial`. Deployed from the dashboard editor with **Verify JWT OFF**. Calls no AI service: tutorials are written by the built-in writer in the Hub (src/tools/tutorial/autowrite.ts), so zero AI credits.
 - The website script is `widget/tutorial-ai.js` (ASCII only), served by jsDelivr from `main`. On every change bump `VERSION` there, `SCRIPT_VERSION` in the function and `?v=` in `src/tools/tutorial/api.ts` together.
+
+## Refining AI (the managers)
+
+- `functions/refine/index.ts`: its own edge function, at `/functions/v1/refine`. Deployed from the dashboard editor with **Verify JWT OFF**. Uses the same `ANTHROPIC_API_KEY` secret. No new tables.
+- Each tool has its own manager, switched on or off in that tool's settings (stored in the Hub, `src/lib/managers.ts`).
+- Support AI manager: free checks in the Hub (`src/tools/support/manager.ts`), then `support.ai` sends only the unsure Q&As to `claude-haiku-5-5` in one request (usually well under 1 cent). `support.apply` saves fixes without approving them; removed Q&As are turned off (status `rejected`), not deleted.
+- Tutorial AI manager: all in the Hub (`src/tools/tutorial/manager.ts`), no AI, no backend.
