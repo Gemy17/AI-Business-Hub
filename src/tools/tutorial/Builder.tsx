@@ -12,7 +12,8 @@ import { useSupport } from '@/tools/support/api'
 import { accessBridge, accessReady, useAccess } from '@/lib/access'
 import { readAllAgain } from '@/onboarding/readPages'
 import { managerOn, useManagers } from '@/lib/managers'
-import { checkTour, reportOf } from './manager'
+import { reportOf } from './manager'
+import { fixUntilGood } from './tourOps'
 import { findTypes, fitSteps, SECONDS_PER_STEP, type Depth, type WritePage } from './autowrite'
 import { NOT_A_TOUR_PAGE, commonTitles, isJunkView, nameFromPath, pageName, typeOfRoute } from './pages'
 import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
@@ -549,7 +550,8 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
         let steps = stepsFor(draft, key, type)
         // The Refining AI manager checks the tour against the owner's settings and the real pages, and fixes it.
         const settings = { seconds: draft.seconds ?? 120, perPage: draft.perPage ?? 2, paths: chosen.map(pathOfId) }
-        const review = managerOn('tutorial') ? checkTour({ steps, settings, pages: [...type.pages, ...draft.publicPages] }) : undefined
+        // It fixes and checks again until there's nothing left to fix.
+        const review = managerOn('tutorial') ? fixUntilGood(steps, settings, [...type.pages, ...draft.publicPages]) : undefined
         if (review) steps = review.steps
         const tutorial: Tutorial = {
           name: key === EVERYONE ? 'Welcome tour' : `${key} tour`,

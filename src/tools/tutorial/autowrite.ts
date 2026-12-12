@@ -177,15 +177,39 @@ export interface WriteArgs { type: string; pages: WritePage[]; info: string; sit
 /** Seconds a person spends on one step, on average (read it, tap). */
 export const SECONDS_PER_STEP = 6
 /**
- * Writes a tour that takes about `seconds` to go through, by pointing out fewer things on each page.
- * It never leaves out a page the owner ticked: if every page can't fit, the tour runs a bit longer.
+ * Writes a tour that takes about `seconds` to go through. What goes in, in this order:
+ *  1. every main page, with its one key thing (always, even past the time picked),
+ *  2. the tabs inside those pages, the first tab of each page before the second of any,
+ *  3. more things on each page, up to what the owner asked for.
+ * Going over the time is fine for the main pages; the rest only goes in while there's time.
  */
 export function fitSteps(args: WriteArgs, seconds: number): Step[] {
   const budget = Math.max(3, Math.round(seconds / SECONDS_PER_STEP))
-  let steps: Step[] = []
-  for (let per = args.perPage ?? 2; per >= 0; per--) {
-    steps = writeSteps({ ...args, perPage: per })
-    if (steps.length <= budget) return steps
+  const want = args.perPage ?? 2
+  const order = args.pages
+  const main = order.filter((p) => !p.tap)
+  const tabs = order.filter((p) => p.tap)
+  // Tabs in the order they're worth adding: round-robin across their pages.
+  const byBase = new Map<string, WritePage[]>()
+  for (const t of tabs) byBase.set(t.path, [...(byBase.get(t.path) ?? []), t])
+  const queue: WritePage[] = []
+  for (let round = 0; queue.length < tabs.length; round++) for (const list of byBase.values()) if (list[round]) queue.push(list[round])
+  // Keep each tab right after its own page, in the owner's order.
+  const pick = (chosen: Set<WritePage>) => order.filter((p) => !p.tap || chosen.has(p))
+  const write = (pages: WritePage[], per: number) => writeSteps({ ...args, pages, perPage: per })
+  const base = Math.min(1, want)
+  let chosen = new Set<WritePage>()
+  let steps = write(main.length ? main : order, base)
+  for (const t of queue) {
+    const next = new Set(chosen).add(t)
+    const s2 = write(pick(next), base)
+    if (s2.length > budget) break
+    chosen = next; steps = s2
+  }
+  for (let per = base + 1; per <= want; per++) {
+    const s2 = write(pick(chosen), per)
+    if (s2.length > budget) break
+    steps = s2
   }
   return steps
 }

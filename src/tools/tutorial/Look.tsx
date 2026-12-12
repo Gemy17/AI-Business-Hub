@@ -51,7 +51,7 @@ export function LookPage() {
         <section className="card p-6">
           <h3 className="text-[17px] font-semibold tracking-tightish">Character</h3>
           <p className="mt-1 text-[14.5px] text-muted">Pick one, or upload your own mascot (a PNG with a see-through background looks best).</p>
-          <div className="mt-4 grid grid-cols-6 gap-2">
+          <div className="mt-4 grid grid-cols-7 gap-2">
             {CHARACTERS.map((c) => {
               const on = st.character_id === c.id || (!st.character && c.id === 'sunny')
               return (
