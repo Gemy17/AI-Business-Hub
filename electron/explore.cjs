@@ -65,14 +65,14 @@ async function goApp(win, url, origin) {
 async function settleDom(wc, max = 6000) {
   let last = -1, same = 0
   const end = Date.now() + max
-  await sleep(200)
+  await sleep(120)
   while (Date.now() < end) {
     const r = await run(wc, '(() => { const b = document.body; if (!b) return [0, 0]; const t = b.innerText.replace(/\\s+/g, " ").trim(); return [t.length, document.querySelectorAll("*").length, !!document.querySelector("[aria-busy=true], [class*=skeleton i], [class*=spinner i], [class*=animate-spin]") && t.length < 400] })()', 3000).catch(() => [-1, 0, false])
     const n = r[0] + r[1]
     const loading = r[0] < 25 || r[2]
     if (n === last && n > 0 && !loading) { if (++same >= 2) break } else same = 0
     last = n
-    await sleep(200)
+    await sleep(150)
   }
 }
 // Help pop-ups that walk new users through the app ("Skip all tips", "Skip
@@ -258,6 +258,8 @@ async function explore({ session, start, origin, publicPages = [], max = 160, mi
   const pages = []
   const seen = new Set() // page keys we've read
   const views = new Set() // path + menu words already recorded
+  // Menu buttons that open another page (a bottom menu shows the same ones on every page): press each once, not on every page.
+  const leadsAway = new Set()
   const pubText = new Map(publicPages.map((p) => [p.path.replace(/\/$/, '') || '/', p.text || '']))
   const pub = new Set(pubText.keys())
   const keyOf = (u) => { try { const x = new URL(u); return (x.hash.startsWith('#/') ? x.hash.slice(1).split('?')[0] : x.pathname).replace(/\/$/, '') || '/' } catch { return u } }
@@ -310,6 +312,7 @@ async function explore({ session, start, origin, publicPages = [], max = 160, mi
         if (skipMenu(m, p.tabs) || pages.length >= max || Date.now() > deadline) continue
         if (views.has(k + '|' + m)) continue
         views.add(k + '|' + m)
+        if (leadsAway.has(m) && !(p.tabs || []).includes(m)) continue
         if (keyOf(win.webContents.getURL()) !== k) await goApp(win, now, origin)
         const ok = await run(win.webContents, PRESS(m)).catch(() => false)
         if (!ok) continue
@@ -317,7 +320,7 @@ async function explore({ session, start, origin, publicPages = [], max = 160, mi
         const after = win.webContents.getURL()
         if (!same(after)) { await go(win, now); continue }
         if (keyOf(after) !== k && SETUP_PATH.test(keyOf(after))) { await go(win, now); continue }
-        if (keyOf(after) !== k) { if (!seen.has(keyOf(after)) && !LOGIN_PATH.test(keyOf(after))) queue.unshift(after); continue }
+        if (keyOf(after) !== k) { leadsAway.add(m); if (!seen.has(keyOf(after)) && !LOGIN_PATH.test(keyOf(after))) queue.unshift(after); continue }
         // Same address, different screen: a tab. Record it, then its own tabs (one level down).
         const v = await run(win.webContents, READ).catch(() => null)
         if (!v || v.text === base || similar(v.text, base)) continue

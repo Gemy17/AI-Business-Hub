@@ -9,7 +9,7 @@
  */
 (function () {
   'use strict'
-  var VERSION = 7
+  var VERSION = 8
   // The Hub's preview injects this script with window.__TUTORIAL_AI_PREVIEW set. That copy takes over;
   // a copy already on the page steps aside, and a copy that loads later does nothing.
   var PREVIEW = window.__TUTORIAL_AI_PREVIEW && !window.__TAI_PREVIEW_ON ? window.__TUTORIAL_AI_PREVIEW : null
@@ -263,7 +263,7 @@
     if (run.preview) writeJson('s', 'tai:preview', { id: run.t.id || 'draft', i: at + 1 })
     else saveLocal(run.t, 'started', at + 1)
     if (ui.wrap) ui.wrap.innerHTML = ''
-    setTimeout(function () { if (run && run.i === at) go(at + 1) }, 150)
+    setTimeout(function () { if (run && run.i === at) go(at + 1) }, 60)
   }
   // Tapping anywhere (the dimmed background, or Next) moves on. On a "tap this" step we tap it for them,
   // so the app opens the next page or tab by itself.
@@ -329,7 +329,7 @@
     if (len === lastLen && len > 0) sameFor++; else sameFor = 0
     lastLen = len
     // Words that keep changing (a clock, a slideshow) shouldn't hold the tour up for long.
-    return sameFor >= 3 || (since && Date.now() - since > 1500)
+    return sameFor >= 3 || (since && Date.now() - since > 1200)
   }
 
   function show() {
@@ -342,15 +342,18 @@
     ui.wrap.innerHTML = ''
     run.target = null
     // Wait out loading screens (when the app opens and between pages) before showing anything.
+    // Same page as the last step, and nothing was tapped or opened: the page is already loaded, show it straight away.
+    var calm = run.calm && run.calm === currentPath() && !run.from && !run.take && !run.back
+    run.calm = null
     if (!run.waits) run.waitFrom = Date.now()
-    if (!settled(run.waitFrom) && (run.waits = (run.waits || 0) + 1) < 60) { run.findTimer = setTimeout(show, 150); return }
+    if (!calm && !settled(run.waitFrom) && (run.waits = (run.waits || 0) + 1) < 90) { run.findTimer = setTimeout(show, 100); return }
     run.waits = 0
     var here = currentPath()
     run.alias = run.alias || readJson('s', 'tai:alias', {})
     var onPage = function (st) { return !st.path || pathMatches(st.path, here) || run.alias[st.path] === here }
     if (!onPage(step)) {
       // A tap is still opening the next page: wait for the address to change (about 2 seconds).
-      if (run.from && here === run.from && (run.navWait = (run.navWait || 0) + 1) < 14) { run.findTimer = setTimeout(show, 150); return }
+      if (run.from && here === run.from && (run.navWait = (run.navWait || 0) + 1) < 20) { run.findTimer = setTimeout(show, 100); return }
       // They went to another page (by the highlighted button or on their own): carry on with the first step for that page.
       for (var j = run.i + 1; !run.back && !run.take && j < run.t.steps.length; j++) {
         if (run.t.steps[j].path && pathMatches(run.t.steps[j].path, here)) { run.i = j; persist(); return show() }
@@ -370,7 +373,7 @@
     var look = function () {
       if (!run || run.t.steps[run.i] !== step) return
       var target = step.target ? findTarget(step.target) : null
-      if (!target && step.target && tries++ < 40) { run.findTimer = setTimeout(look, 150); return }
+      if (!target && step.target && tries++ < 60) { run.findTimer = setTimeout(look, 100); return }
       draw(step, target)
     }
     look()
@@ -395,6 +398,7 @@
   function draw(step, target) {
     ui.wrap.innerHTML = ''
     run.target = target
+    run.calm = currentPath()
     if (target) {
       var r0 = target.getBoundingClientRect()
       if (r0.top < 0 || r0.bottom > innerHeight) { try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }) } catch (e) { target.scrollIntoView() } }

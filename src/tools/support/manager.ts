@@ -255,3 +255,49 @@ export function check(items: QA[], all: QA[], ps: Passage[], o: { tone: Tone; bu
 }
 
 export const qaSig = (q: string, a: string) => sigOf(q.trim(), a.trim())
+
+export interface InsightGroup { name: string; question_ids: string[]; top_question: string }
+const GROUP_STOP = new Set('want need know tell help please thank thanks hello hi hey get can could would should does did make use work way time anyone someone something thing things'.split(' '))
+/**
+ * The manager groups real customer questions by topic for the Insights page. Free: plain code, no AI.
+ * It finds the main words customers keep using (weighted by how often each question was asked), makes each
+ * one a group, and puts every question in the group of its most specific shared word.
+ */
+export function groupByTopic(questions: { id: string; text: string; count: number }[]): InsightGroup[] {
+  const list = questions.slice(0, 2000)
+  const ws = new Map(list.map((q) => [q.id, [...new Set(words(q.text).filter((w) => !GROUP_STOP.has(w)))]]))
+  // How each main word is usually written, for the group's name.
+  const shown = new Map<string, Map<string, number>>()
+  for (const q of list) for (const raw of q.text.toLowerCase().replace(/[’']/g, '').match(/[a-z0-9$]+/g) ?? []) {
+    const k = words(raw)[0]
+    if (!k) continue
+    const m = shown.get(k) ?? new Map<string, number>()
+    m.set(raw, (m.get(raw) ?? 0) + q.count)
+    shown.set(k, m)
+  }
+  const weight = new Map<string, number>()
+  for (const q of list) for (const w of ws.get(q.id) ?? []) weight.set(w, (weight.get(w) ?? 0) + q.count)
+  // A topic needs at least 2 different questions.
+  const qn = new Map<string, number>()
+  for (const q of list) for (const w of ws.get(q.id) ?? []) qn.set(w, (qn.get(w) ?? 0) + 1)
+  const seeds = [...weight.entries()].filter(([w]) => (qn.get(w) ?? 0) >= 2).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([w]) => w)
+  const groups = new Map<string, string[]>()
+  for (const q of list) {
+    const mine = ws.get(q.id) ?? []
+    // The most specific shared word wins: "cancel" over "job" in "How do I cancel a job?".
+    const seed = seeds.filter((w) => mine.includes(w)).sort((a, b) => (weight.get(a) ?? 0) - (weight.get(b) ?? 0))[0] ?? ''
+    groups.set(seed, [...(groups.get(seed) ?? []), q.id])
+  }
+  const byId = new Map(list.map((q) => [q.id, q]))
+  const label = (w: string) => { const m = shown.get(w); const best = m ? [...m.entries()].sort((a, b) => b[1] - a[1])[0][0] : w; return best.charAt(0).toUpperCase() + best.slice(1) }
+  const out: InsightGroup[] = [...groups.entries()].map(([seed, ids]) => {
+    const top = ids.map((id) => byId.get(id)!).sort((a, b) => b.count - a.count)[0]
+    // A group of one question is just "Other".
+    return { name: seed && ids.length > 1 ? label(seed) : 'Other', question_ids: ids, top_question: top?.text ?? '' }
+  })
+  // Merge the "Other"s.
+  const other = out.filter((g) => g.name === 'Other')
+  const rest = out.filter((g) => g.name !== 'Other')
+  if (other.length) rest.push({ name: 'Other', question_ids: other.flatMap((g) => g.question_ids), top_question: other.map((g) => byId.get(g.question_ids[0])!).sort((a, b) => b.count - a.count)[0]?.text ?? '' })
+  return rest
+}
