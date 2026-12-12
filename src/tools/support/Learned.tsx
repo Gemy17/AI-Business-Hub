@@ -71,22 +71,24 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
   const pct = counts.total ? Math.round((counts.approved / counts.total) * 100) : 0
   const ready = counts.starter > 0 && counts.starter_approved === counts.starter
   const [busyAll, setBusyAll] = useState(false)
-  // How many questions the list should have. Starts at the size it is now.
-  const [count, setCount] = useState<Count>(() => (['50', '100', '200', '300'] as Count[]).find((c) => Number(c) >= counts.starter) ?? '300')
-  const rebuild = async () => {
+  // Generate new questions: the owner picks how many. Free: they come from the website and documents.
+  const [genOpen, setGenOpen] = useState(false)
+  const [howMany, setHowMany] = useState<'25' | '50' | '100' | '200'>('50')
+  const generate = async () => {
     setBusy(true)
     try {
-      // Tops the list up to the size picked. If the info runs out first, say so plainly.
-      const r = await api<{ added: number; total: number }>('owner.qa_generate', { count: Number(count), fill: true })
-      if (r.total >= Number(count)) toast.success(`Added ${r.added}. Your list has ${r.total} questions.`)
-      else toast(`${r.added ? `Added ${r.added}. ` : ''}Your info has ${r.total} questions so far. To reach ${count}, add more FAQs, guides or documents in Knowledge.`)
+      const r = await api<{ added: number; total: number }>('owner.qa_generate', { count: Number(howMany) })
+      if (r.added >= Number(howMany)) toast.success(`Added ${r.added} new questions to check.`)
+      else if (r.added) toast(`Added ${r.added} new questions. That's everything in your info for now. Add more FAQs, guides or documents in Knowledge to get more.`)
+      else toast('No new questions left in your info. Add more FAQs, guides or documents in Knowledge, then try again.')
+      setGenOpen(false)
       onBuilt()
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
   }
   // Start again (e.g. after changing how it talks). Answers already ticked are kept.
   const redo = async () => {
     setBusyAll(true)
-    try { const r = await api<{ added: number }>('owner.qa_generate', { count: Number(count), rebuild: true }); toast.success(`Rebuilt: ${r.added} question${r.added === 1 ? '' : 's'} to check`); onBuilt() } catch (e) { toast.error((e as Error).message) } finally { setBusyAll(false) }
+    try { const r = await api<{ added: number }>('owner.qa_generate', { count: Math.max(100, counts.starter), rebuild: true }); toast.success(`Rebuilt: ${r.added} question${r.added === 1 ? '' : 's'} to check`); onBuilt() } catch (e) { toast.error((e as Error).message) } finally { setBusyAll(false) }
   }
   return (
     <section className="card p-6">
@@ -97,16 +99,19 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
           <p className="mt-1 text-[14px] text-muted">{ready
             ? 'Every starter answer is approved. Put the chat bubble on your website whenever you like.'
             : 'Read each answer. Tap Good if it’s right, or Needs work and say what’s wrong, then fix it. Checked answers are given straight to customers, at no AI cost.'}</p>
-          <div className="mt-4 flex flex-wrap items-center gap-2.5 text-[13.5px] text-muted">
-            <span>List size</span>
-            <Segmented id="qa-size" value={count} onChange={setCount} options={COUNTS} />
-            <span>questions</span>
-          </div>
+          {genOpen && (
+            <div className="mt-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-line p-3 text-[13.5px] text-muted">
+              <span>How many new questions?</span>
+              <Segmented id="qa-gen" value={howMany} onChange={setHowMany} options={(['25', '50', '100', '200'] as const).map((v) => ({ value: v, label: v }))} />
+              <Button size="sm" variant="accent" loading={busy} onClick={generate}><Wand2 className="h-4 w-4" /> Generate</Button>
+              <button className="text-muted hover:text-ink" onClick={() => setGenOpen(false)}>Cancel</button>
+            </div>
+          )}
           <div className="mt-4 h-2 overflow-hidden rounded-full bg-subtle"><motion.div className={`h-full rounded-full ${ready ? 'bg-emerald-500' : 'bg-accent'}`} initial={false} animate={{ width: `${pct}%` }} /></div>
         </div>
         <div className="flex shrink-0 flex-col gap-2">
           {ready && <Button size="sm" variant="accent" onClick={() => nav('/tools/support/install')}>Put it on my website</Button>}
-          <Button size="sm" variant="secondary" loading={busy} disabled={counts.starter >= Number(count)} onClick={rebuild}><Wand2 className="h-4 w-4" /> Find more questions</Button>
+          <Button size="sm" variant="secondary" onClick={() => setGenOpen(!genOpen)}><Wand2 className="h-4 w-4" /> Generate questions</Button>
           <Button size="sm" variant="ghost" loading={busyAll} onClick={redo}>Start the list again</Button>
         </div>
       </div>
