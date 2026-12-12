@@ -147,7 +147,13 @@ const READ = `(() => {
     if (btns.length < (btns.some((b) => b.getAttribute('role') === 'tab') ? 2 : 4) || btns.length > 8 || btns.length < kids.length) return false
     const tops = new Set(btns.map((b) => Math.round(b.getBoundingClientRect().top / 6)))
     if (tops.size > 1) return false
-    return btns.every((b) => { const t = label(b); return t && t.length <= 20 && t.split(' ').length <= 3 })
+    if (!btns.every((b) => { const t = label(b); return t && t.length <= 20 && t.split(' ').length <= 3 })) return false
+    // Real tabs show which one is open: marked as selected, or one button styled differently from the rest.
+    // A row of plain action buttons (Save, Withdraw, Donate, Send) has neither, so its risky words are never pressed.
+    const marked = btns.some((b) => b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-pressed') === 'true' || b.hasAttribute('aria-current') || b.getAttribute('data-state') === 'active')
+    const looks = btns.map((b) => b.className + '|' + getComputedStyle(b).backgroundColor + '|' + getComputedStyle(b).color)
+    const odd = looks.filter((l) => looks.filter((x) => x === l).length === 1).length
+    return marked || (odd === 1 && new Set(looks).size === 2) ? 'tabs' : 'row'
   }
   // Menu and tab buttons worth pressing: in bars, menus and tab rows, never inside forms.
   const menus = [], tabs = []
@@ -157,8 +163,8 @@ const READ = `(() => {
     if (!/menu|bar|tabs|header/.test(w) && el.getAttribute('role') !== 'tab' && !tabRow(el)) continue
     const t = label(el)
     const row = tabRow(el)
-    if (row && !tabs.includes(t)) tabs.push(t)
-    if (!t || t.length > 40 || menus.includes(t) || (TIPS_RE.test(t) && !(row && /^tips?$/i.test(t))) || el.closest('[class*=coachmark i],[class*=tooltip i],[data-coachmark],[role=tooltip]')) continue
+    if (row === 'tabs' && !tabs.includes(t)) tabs.push(t)
+    if (!t || t.length > 40 || menus.includes(t) || (TIPS_RE.test(t) && !(row === 'tabs' && /^tips?$/i.test(t))) || el.closest('[class*=coachmark i],[class*=tooltip i],[data-coachmark],[role=tooltip]')) continue
     menus.push(t)
   }
   const links = [...document.querySelectorAll('a[href]')].map((a) => { try { return new URL(a.getAttribute('href'), location.href).href } catch { return '' } }).filter(Boolean)
