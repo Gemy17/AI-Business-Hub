@@ -106,4 +106,4 @@ export function PageHeader({ title, sub, action }: { title: string; sub?: React.
   )
 }
 
-export const Page = ({ children, wide }: { children: React.ReactNode; wide?: boolean }) => <div className={wide ? 'mx-auto w-full max-w-[1680px] px-8 py-8' : 'mx-auto w-full max-w-[1240px] px-10 py-10'}>{children}</div>
+export const Page = ({ children, wide }: { children: React.ReactNode; wide?: boolean }) => <div className={wide ? 'mx-auto w-full max-w-[1480px] px-10 py-10' : 'mx-auto w-full max-w-[1240px] px-10 py-10'}>{children}</div>
