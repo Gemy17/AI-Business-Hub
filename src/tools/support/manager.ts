@@ -146,8 +146,20 @@ export function check(items: QA[], all: QA[], ps: Passage[], o: { tone: Tone; bu
     .map((x) => ({ id: x.id, ws: new Set(kw(x.question)), aws: new Set(words(x.answer)), approved: true }))
   const jac = (x: Set<string>, y: Set<string>) => (x.size && y.size ? [...x].filter((w) => y.has(w)).length / Math.max(x.size, y.size) : 0)
   const out: Check[] = []
+  // "Other ways to ask": the free generator adds new wordings of a question with exactly the same answer, on purpose,
+  // so the bot catches more ways customers ask. They're not repeats, and they need no AI.
+  const byAnswer = new Map<string, QA[]>()
+  for (const x of all) { const k = x.answer.trim(); if (k) byAnswer.set(k, [...(byAnswer.get(k) ?? []), x]) }
+  const pos = new Map(all.map((x, i) => [x.id, i]))
+  const sameQ = (x: string, y: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === y.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
   for (const it of items) {
+    // Only a wording added after the original counts (the list is oldest first), so the original still gets checked.
+    const twin = (byAnswer.get(it.answer.trim()) ?? []).find((x) => x.id !== it.id && (pos.get(x.id) ?? 1e9) < (pos.get(it.id) ?? -1) && !sameQ(x.question, it.question))
+    if (twin) {
+      out.push({ id: it.id, verdict: 'good', question: it.question.trim(), answer: it.answer.trim(), notes: [`Another way customers ask “${twin.question.trim()}”, with the same answer`], concerns: [] })
+      continue
+    }
     const notes: string[] = [], concerns: string[] = []
     let remove = ''
     let q = tidyQuestion(it.question).replace(/\bi\b/g, 'I')

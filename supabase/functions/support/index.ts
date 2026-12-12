@@ -29,8 +29,8 @@ class HttpError extends Error { constructor(public status: number, msg: string) 
 const fail = (status: number, msg: string): never => { throw new HttpError(status, msg) }
 const clean = (s: unknown, max = MAX_TEXT) => String(s ?? '').replace(/\u0000/g, '').trim().slice(0, max)
 
-type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; auto_answer: boolean; human_topics: string; history_mode: string; tone: string; placement: any; user_types: string; created_at: string }
-const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', history_mode: b.history_mode || 'off', tone: b.tone || 'simple', placement: placementOf(b), user_types: b.user_types ?? '', has_ai_key: !!aiKey(b), created_at: b.created_at })
+type Bot = { id: string; public_key: string; owner_secret: string; business_name: string; bot_name: string; greeting: string; accent: string; ai_key: string | null; instructions: string; auto_answer: boolean; human_topics: string; history_mode: string; tone: string; placement: any; user_types: string; created_at: string; site_host?: string | null; site_url?: string | null; site_seen_at?: string | null }
+const publicBot = (b: Bot) => ({ id: b.id, public_key: b.public_key, business_name: b.business_name, bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, instructions: b.instructions, auto_answer: !!b.auto_answer, human_topics: b.human_topics ?? '', history_mode: b.history_mode || 'off', tone: b.tone || 'simple', placement: placementOf(b), user_types: b.user_types ?? '', has_ai_key: !!aiKey(b), created_at: b.created_at, site_host: b.site_host ?? null, site_url: b.site_url ?? null, site_seen_at: b.site_seen_at ?? null })
 // Where the chat bubble sits: which side, and how far (px) from that side and from the bottom.
 const placementOf = (b: Bot) => { const p = b.placement ?? {}; return { side: p.side === 'left' ? 'left' : 'right', x: Math.max(0, Math.min(2000, Number(p.x) || 20)), y: Math.max(0, Math.min(1500, Number(p.y) || 20)) } }
 // How the assistant writes. The owner picks it; it's used for live answers and the Q&A list.
@@ -389,6 +389,48 @@ function extractSentences(text: string, topic: string, tidy: (t: string) => stri
   return out
 }
 
+// The Q&A list holds at most this many questions.
+const MAX_QA = 5000
+// The database hands back at most 1,000 rows at a time, so bigger lists are read in pages.
+async function allRows<T = any>(make: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>, max = MAX_QA + 1000) {
+  const out: T[] = []
+  for (let from = 0; from < max; from += 1000) {
+    const { data, error } = await make(from, Math.min(from + 999, max - 1))
+    if (error) throw error
+    out.push(...(data ?? []))
+    if (!data || data.length < 1000) break
+  }
+  return out
+}
+const normQ = (q: string) => String(q).toLowerCase().replace(/[^a-z0-9$ ]/g, ' ').replace(/\s+/g, ' ').trim()
+// Other ways customers ask the same thing, still free: "How do I cancel a job?" -> "How can I cancel a job?",
+// "Where do I cancel a job?", "I want to cancel a job", "As a Junior, how do I cancel a job?"...
+function variantsOf(question: string) {
+  const out: string[] = []
+  const tag = question.match(/\s*\(([A-Z][A-Za-z ]+?)s?\)\s*$/)
+  const who = tag ? tag[1] : ''
+  const q = question.replace(/\s*\([^)]*\)\s*$/, '').replace(/\?+$/, '').trim()
+  const asWho = (t: string) => who ? `As a ${who}, ${t.charAt(0).toLowerCase()}${t.slice(1)}` : ''
+  const add = (...xs: string[]) => { for (const x of xs) if (x && x.length <= 160) out.push(/[?.!]$/.test(x) || /^(I want|I'd like|I need|I can't|Help|Tell me|Explain|Show me|Give me)\b/.test(x) ? x : x + '?') }
+  let m: RegExpMatchArray | null
+  if ((m = q.match(/^How (?:do|can) I (.+)$/i))) { const x = m[1]; add(`How can I ${x}`, `Where do I ${x}`, `I want to ${x}`, `What are the steps to ${x}`, `Help me ${x}`, `Is there a way to ${x}`, asWho(`How do I ${x}`), `How would I ${x}`) }
+  else if ((m = q.match(/^Can (I|my \w+|\w+s|a \w+|an \w+|the \w+) (.+)$/i))) { const [sub, x] = [m[1], m[2]]; const me = /^I$/i.test(sub); add(me ? `Am I able to ${x}` : `Are ${sub} able to ${x}`, me ? `Is it possible to ${x}` : `Is it possible for ${sub.toLowerCase()} to ${x}`, me ? `Is there a way to ${x}` : '', me ? `How do I ${x}` : `How can ${sub} ${x}`, me ? asWho(`Can I ${x}`) : '', me ? `Am I allowed to ${x}` : `Are ${sub} allowed to ${x}`) }
+  else if ((m = q.match(/^What (?:is|are) (.+)$/i))) { const x = m[1]; add(`What does ${x} mean`, `Tell me about ${x}`, `Explain ${x}`, `What's ${x}`, `How does ${x} work`) }
+  else if ((m = q.match(/^How much (?:is|are|does|do) (.+?)(?: cost| pay)?$/i))) { const x = m[1]; add(`What does ${x} cost`, `How much does ${x} pay`, `What's the price for ${x}`, `What do I get paid for ${x}`, `How much can I earn from ${x}`) }
+  else if ((m = q.match(/^Where can I (?:see|find) (.+)$/i))) { const x = m[1]; add(`Where is ${x}`, `Where do I find ${x}`, `How do I get to ${x}`, `I can't find ${x}`, asWho(`Where is ${x}`)) }
+  else if ((m = q.match(/^What's on the (.+?) page$/i))) { const x = m[1]; add(`What can I do on the ${x} page`, `What is the ${x} page for`, `What's in ${x}`, asWho(`What's on the ${x} page`)) }
+  else if ((m = q.match(/^What happens if (.+)$/i))) { const x = m[1]; add(`What if ${x}`, `What do I do if ${x}`, `If ${x}, what happens`) }
+  else if ((m = q.match(/^(?:Do|Does) (.+?) (?:need|have) to (.+)$/i))) { const [sub, x] = [m[1], m[2]]; add(`${/^I$/i.test(sub) ? 'Do I' : `Do ${sub}`} have to ${x}`, `Is it required to ${x}`, `${/^I$/i.test(sub) ? 'Must I' : `Must ${sub}`} ${x}`) }
+  else if ((m = q.match(/^Why (?:can't|cannot|don't|doesn't) (I|my \w+) (.+)$/i))) { const [sub, x] = [m[1], m[2]]; add(`${sub} can't ${x}`, `Why am I not able to ${x}`, `Help, ${sub.toLowerCase() === 'i' ? 'I' : sub} can't ${x}`) }
+  else if ((m = q.match(/^How does (.+?) work$/i))) { const x = m[1]; add(`How do ${x} work`.replace(/^How do (the|a|an) /i, 'How does $1 '), `Explain how ${x} works`, `What is ${x}`, `Tell me how ${x} works`) }
+  else if ((m = q.match(/^What (types|kinds|sort) of (.+)$/i))) { const x = m[2]; add(`What kinds of ${x}`, `Which ${x}`, `What ${x}`.replace(/^What (\S+) can/, 'What $1 can'), `Give me examples of ${x.replace(/\s+(can|do|are|is)\b.*$/, '')}`) }
+  else if ((m = q.match(/^Who (can|is|are|do|does) (.+)$/i))) { add(`Which people ${m[1]} ${m[2]}`, `Who exactly ${m[1]} ${m[2]}`) }
+  else if ((m = q.match(/^How long (?:does|do|will) (.+?) take$/i))) { const x = m[1]; add(`How quickly ${/s$/.test(x) ? 'are' : 'is'} ${x} done`, `How much time does ${x} take`, `When will ${x} be done`) }
+  else if ((m = q.match(/^What (?:if|should I do if) (.+)$/i))) { const x = m[1]; add(`What happens if ${x}`, `What do I do if ${x}`) }
+  else if ((m = q.match(/^Is (.+)$/i))) { add(`Is it true that ${m[1].replace(/^(\S+) (\S+)/, '$1 is $2')}`) }
+  return out.filter((x) => normQ(x) !== normQ(question))
+}
+
 // More questions from the rest of the info, still free: price lists ("Lawn mowing: $15 for 45 mins"), app menus
 // ("Juniors (bottom menu): Home, Jobs..." with a line per screen) and step-by-step sections ("Posting a job" + 1. 2. 3.).
 const VERB: Record<string, string> = { posting: 'post', cancelling: 'cancel', canceling: 'cancel', finding: 'find', linking: 'link', getting: 'get', applying: 'apply', booking: 'book', paying: 'pay', signing: 'sign', setting: 'set', using: 'use', adding: 'add', changing: 'change', making: 'make', joining: 'join', ordering: 'order', returning: 'return', contacting: 'contact', creating: 'create' }
@@ -544,7 +586,7 @@ async function freeAnswer(bot: Bot, question: string, earlier: string[] = []): P
     (strict ? m.score >= min : m.score > min) && !earlier.includes(m.a.trim()) ? { text: m.a, answerId: m.id } : null
   const { data: kn } = await db.from('knowledge').select('content').eq('bot_id', bot.id)
   const faq = (kn ?? []).flatMap((k) => [...String(k.content).matchAll(/\*\*Q: ([^*]+)\*\*\s*\nA: ([\s\S]*?)(?=\n\n\*\*Q:|\n\n#|$)/g)].map((m) => ({ q: m[1], a: m[2].trim() })))
-  const { data: ans } = await db.from('answers').select('id, question, answer, status').eq('bot_id', bot.id).neq('status', 'rejected').order('updated_at', { ascending: false }).limit(1000)
+  const ans = await allRows<any>((f, t) => db.from('answers').select('id, question, answer, status').eq('bot_id', bot.id).neq('status', 'rejected').order('updated_at', { ascending: false }).range(f, t))
   // Checked = a customer said it helped or the owner approved it. Starter drafts and learned answers aren't checked yet.
   const checked = (ans ?? []).filter((x) => x.status === 'trusted' || x.status === 'approved').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
   const unchecked = (ans ?? []).filter((x) => x.status === 'learned' || x.status === 'draft').map((x) => ({ q: x.question, a: x.answer, id: x.id }))
@@ -645,6 +687,18 @@ async function replyTo(b: Bot, conv: any, text: string) {
       }
 }
 
+// Remembers the website the bubble is running on (not the Hub's preview or a local test page), so the Hub can show
+// "It's on your website". Saved at most every 10 minutes.
+async function noteSite(b: Bot, body: any) {
+  if (body.preview) return
+  let u: URL
+  try { u = new URL(clean(body.page_url, 500)) } catch { return }
+  if (!/^https?:$/.test(u.protocol) || /^(localhost|127\.|0\.0\.0\.0|192\.168\.|10\.)/.test(u.hostname) || !u.hostname.includes('.')) return
+  const host = u.hostname.replace(/^www\./, '')
+  if (b.site_host === host && b.site_seen_at && Date.now() - Date.parse(b.site_seen_at) < 10 * 60_000) return
+  await db.from('bots').update({ site_host: host, site_url: u.origin, site_seen_at: new Date().toISOString() }).eq('id', b.id)
+}
+
 async function handOff(conv: any, reason: string, text = HANDOFF_TEXT) {
   const now = new Date().toISOString()
   if (text) await addMessage(conv.id, 'ai', text)
@@ -658,6 +712,7 @@ async function handle(body: any) {
   // Chat bubble (public)
   if (a === 'widget.config') {
     const b = await botByKey(body.key)
+    await noteSite(b, body)
     return { bot_name: b.bot_name, greeting: b.greeting, accent: b.accent, business_name: b.business_name, widget_version: WIDGET_VERSION, history_mode: b.history_mode || 'off', placement: placementOf(b) }
   }
   if (a === 'widget.send') {
@@ -906,12 +961,14 @@ async function handle(body: any) {
     }
     case 'owner.answers': {
       // Answers the AI worked out itself, for the owner to check.
-      let q = db.from('answers').select('*').eq('bot_id', b.id).eq('source', 'starter').order('created_at', { ascending: true }).limit(1000)
-      if (body.filter === 'to_check') q = q.in('status', ['learned', 'trusted', 'draft'])
-      else if (body.filter === 'approved') q = q.eq('status', 'approved')
-      else q = q.neq('status', 'rejected')
-      const { data } = await q
-      const { data: all } = await db.from('answers').select('status, source').eq('bot_id', b.id).neq('status', 'rejected').limit(5000)
+      const data = await allRows<any>((f, t) => {
+        let q = db.from('answers').select('*').eq('bot_id', b.id).eq('source', 'starter').order('created_at', { ascending: true }).order('id').range(f, t)
+        if (body.filter === 'to_check') q = q.in('status', ['learned', 'trusted', 'draft'])
+        else if (body.filter === 'approved') q = q.eq('status', 'approved')
+        else q = q.neq('status', 'rejected')
+        return q
+      })
+      const all = await allRows<any>((f, t) => db.from('answers').select('status, source').eq('bot_id', b.id).neq('status', 'rejected').order('id').range(f, t))
       const counts = { total: 0, approved: 0, to_check: 0, starter: 0, starter_approved: 0 }
       for (const x of all ?? []) {
         counts.total++
@@ -919,6 +976,67 @@ async function handle(body: any) {
         if (x.source === 'starter') { counts.starter++; if (x.status === 'approved') counts.starter_approved++ }
       }
       return { answers: data ?? [], counts }
+    }
+    case 'owner.insights': {
+      // What customers really ask (free, no AI): real visitor questions from the last N days, matched to the Q&A list
+      // so each one lands in a topic group. The Hub's manager can regroup them with AI when it's switched on.
+      const days = Math.min(365, Math.max(1, Number(body.days) || 30))
+      const since = new Date(Date.now() - days * 86400_000).toISOString()
+      const convs = await allRows<any>((f, t) => db.from('conversations').select('id, visitor_id, visitor_type, created_at').eq('bot_id', b.id).gte('created_at', since).order('created_at').range(f, t), 5000)
+      const real = convs.filter((c) => !/^(claude-|hub-test)/.test(String(c.visitor_id)))
+      const typeOf = new Map(real.map((c) => [c.id, c.visitor_type || '']))
+      const msgs: any[] = []
+      for (let i = 0; i < real.length; i += 100) {
+        const ids = real.slice(i, i + 100).map((c) => c.id)
+        msgs.push(...await allRows<any>((f, t) => db.from('messages').select('id, conversation_id, role, content, answer_id, created_at').in('conversation_id', ids).order('id').range(f, t), 20000))
+      }
+      msgs.sort((x, y) => x.id - y.id)
+      const qa = await allRows<any>((f, t) => db.from('answers').select('id, question, topic').eq('bot_id', b.id).neq('status', 'rejected').order('id').range(f, t))
+      const pairs = qa.map((x) => ({ q: x.question, a: x.topic || '', id: x.id }))
+      const ignore = new Set(words(b.business_name ?? ''))
+      const SMALL = /^(hi+|hey+|hello|yo|sup|thanks?|thank you|ty|ok(ay)?|yes|yeah|yep|no|nope|cool|great|nice|bye|test(ing)?|lol|k)\b[\s!.?]*$|^(hi+|hey+|hello|yo)\b.{0,25}\b(going|you|up|doing|day)\b[\s!.?]*$/i
+      type Q = { id: string; text: string; count: number; group: string; saved: number; ai: number; team: number }
+      const byKey = new Map<string, Q>()
+      const outcome = { saved: 0, ai: 0, team: 0 }
+      const perDay: Record<string, number> = {}
+      const byType: Record<string, number> = {}
+      let total = 0
+      const prettyTopic = (t: string) => String(t || '').replace(/^(Junior Jobs|KB|Your business profile.*|What signed-in users see)\s*:?\s*/i, '').replace(/\s*\(.*$/, '').trim()
+      for (let i = 0; i < msgs.length; i++) {
+        const m = msgs[i]
+        if (m.role !== 'visitor') continue
+        const text = clean(m.content, 300)
+        if (text.length < 6 || SMALL.test(text) || words(text).length < 2) continue
+        // What happened next: a saved answer, an AI answer, or a hand-off to the team.
+        let how: 'saved' | 'ai' | 'team' = 'ai'
+        for (let j = i + 1; j < msgs.length && msgs[j].conversation_id === m.conversation_id && msgs[j].role !== 'visitor'; j++) {
+          if (msgs[j].role === 'system' && /^Passed to the team|^Also asked/.test(msgs[j].content)) { how = 'team'; break }
+          if (msgs[j].role === 'ai') { how = msgs[j].answer_id ? 'saved' : 'ai'; if (!/reached out|added it to your message|asked a team member/i.test(msgs[j].content)) break; how = 'team'; break }
+        }
+        total++; outcome[how]++
+        const day = String(m.created_at).slice(0, 10); perDay[day] = (perDay[day] ?? 0) + 1
+        const vt = typeOf.get(m.conversation_id) || 'Unknown'; byType[vt] = (byType[vt] ?? 0) + 1
+        // Same question asked in different words counts once: match it to the Q&A list, or to a question already seen.
+        const best = bestMatch(text, pairs, ignore)
+        let key: string, label: string, group: string
+        if (best.score >= 0.5 && best.id) { const hit = qa.find((x) => x.id === best.id); key = 'qa:' + best.id; label = hit?.question ?? text; group = prettyTopic(hit?.topic) || 'Other' }
+        else {
+          const seen = bestMatch(text, [...byKey.values()].filter((x) => x.id.startsWith('q:')).map((x) => ({ q: x.text, a: '', id: x.id })), ignore)
+          if (seen.score >= 0.6 && seen.id) { key = seen.id; label = byKey.get(seen.id)!.text; group = 'Other' } else { key = 'q:' + m.id; label = text; group = 'Other' }
+        }
+        const cur = byKey.get(key) ?? { id: key, text: label.replace(/\s*\([^)]*\)\s*$/, ''), count: 0, group, saved: 0, ai: 0, team: 0 }
+        cur.count++; cur[how]++
+        byKey.set(key, cur)
+      }
+      const questions = [...byKey.values()].sort((x, y) => y.count - x.count)
+      const groups = new Map<string, { name: string; count: number; questions: Q[] }>()
+      for (const q of questions) { const g = groups.get(q.group) ?? { name: q.group, count: 0, questions: [] }; g.count += q.count; g.questions.push(q); groups.set(q.group, g) }
+      return {
+        days, total, chats: real.length, outcome, byType,
+        perDay: Object.entries(perDay).sort(([x], [y]) => x.localeCompare(y)).map(([date, n]) => ({ date, n })),
+        questions: questions.slice(0, 300),
+        groups: [...groups.values()].sort((x, y) => y.count - x.count).map((g) => ({ name: g.name, count: g.count, questions: g.questions.slice(0, 5).map((q) => ({ id: q.id, text: q.text, count: q.count })) })),
+      }
     }
     case 'owner.answer_update': {
       const id = clean(body.id, 64)
@@ -941,19 +1059,19 @@ async function handle(body: any) {
       // Builds the starter Q&A list from the business's website and documents. Free: no AI.
       const kn = await qaSources(b.id)
       if (!kn.some((k) => String(k.content).trim().length > 200)) fail(400, 'Add your website or a document first, so there is something to build questions from.')
-      const limit = Math.min(1000, Math.max(10, Number(body.count) || 100))
+      const limit = Math.min(MAX_QA, Math.max(10, Number(body.count) || 100))
       // Rebuild: start the list again (e.g. after changing the tone). Answers the owner already ticked are kept,
       // made to fit the tone, and count towards the number asked for.
       if (body.rebuild) {
         await db.from('answers').delete().eq('bot_id', b.id).eq('source', 'starter').neq('status', 'approved')
         await cleanStarter(b, kn)
       }
-      const { data: have } = await db.from('answers').select('question, source').eq('bot_id', b.id).limit(2000)
+      const have = await allRows<{ question: string; source: string }>((f, t) => db.from('answers').select('question, source').eq('bot_id', b.id).order('created_at').range(f, t))
       const existing = (have ?? []).map((x) => ({ q: x.question, a: '' }))
       const starterNow = (have ?? []).filter((x) => x.source === 'starter').length
       // The list size is a target: build or top the list up to it.
-      // The list holds at most 1,000 questions.
-      const room = Math.min(1000 - starterNow, body.rebuild || body.fill ? Math.max(0, limit - starterNow) : limit)
+      // The list holds at most 5,000 questions.
+      const room = Math.min(MAX_QA - starterNow, body.rebuild || body.fill ? Math.max(0, limit - starterNow) : limit)
       const ignore = new Set(words(b.business_name ?? ''))
       const rows: Record<string, string>[] = []
       const personOnly = personTopics(b)
@@ -967,8 +1085,33 @@ async function handle(body: any) {
         existing.push({ q: question, a: '' })
         rows.push({ bot_id: b.id, question, answer, topic: clean(it.topic, 60), status: 'draft', source: 'starter' })
       }
-      if (rows.length) { const { error } = await db.from('answers').insert(rows); if (error) throw error }
-      return { added: rows.length, total: starterNow + rows.length, full: starterNow + rows.length >= 1000 }
+      // When the info has no new questions left, add other ways of asking the questions already in the list
+      // (same answer). Customers word things differently, and every extra wording lets the bot answer for free.
+      let variants = 0
+      if (rows.length < room) {
+        const base = await allRows<any>((f, t) => db.from('answers').select('question, answer, topic, status').eq('bot_id', b.id).eq('source', 'starter').in('status', ['approved', 'draft']).order('created_at').range(f, t))
+        const seen = new Set((have ?? []).map((x) => normQ(x.question)).concat(rows.map((r) => normQ(r.question))))
+        const all = [...(base ?? []).sort((x, y) => (x.status === 'approved' ? 0 : 1) - (y.status === 'approved' ? 0 : 1)), ...rows.map((r) => ({ ...r }))]
+        const lists = all.map((x) => ({ x, vs: variantsOf(String(x.question)) }))
+        // One new wording for every question first, then a second for each, and so on.
+        for (let k = 0; rows.length < room; k++) {
+          let any = false
+          for (const L of lists) {
+            const v = L.vs[k]
+            if (!v) continue
+            any = true
+            const n = normQ(v)
+            if (seen.has(n) || personOnly(v)) continue
+            seen.add(n)
+            rows.push({ bot_id: b.id, question: v, answer: String(L.x.answer), topic: clean(L.x.topic, 60), status: L.x.status === 'approved' ? 'approved' : 'draft', source: 'starter' })
+            variants++
+            if (rows.length >= room) break
+          }
+          if (!any) break
+        }
+      }
+      for (let i = 0; i < rows.length; i += 500) { const { error } = await db.from('answers').insert(rows.slice(i, i + 500)); if (error) throw error }
+      return { added: rows.length, variants, total: starterNow + rows.length, full: starterNow + rows.length >= MAX_QA }
     }
     case 'owner.qa_flag': {
       // The owner says an answer isn't right yet: keep it out of the approved list with their note, to fix later.

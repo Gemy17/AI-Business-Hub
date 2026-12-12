@@ -1,4 +1,4 @@
-import { BookOpen, Code2, LayoutDashboard, ListChecks, MessageCircle, UsersRound } from 'lucide-react'
+import { BarChart3, BookOpen, Code2, LayoutDashboard, ListChecks, MessageCircle, UsersRound } from 'lucide-react'
 import type { ToolDef } from '../types'
 import { withBot } from './Setup'
 import { SupportDashboard } from './Dashboard'
@@ -6,6 +6,7 @@ import { TeamInbox } from './TeamInbox'
 import { KnowledgePage } from './Knowledge'
 import { InstallPage } from './Install'
 import { LearnedPage } from './Learned'
+import { InsightsPage } from './Insights'
 import { SupportPreview } from './Preview'
 import { AnsweredWidget, QuestionsWidget, SatisfactionWidget, TeamNeededWidget } from './widgets'
 import { startSupportNotifier } from './notifier'
@@ -35,6 +36,7 @@ export const supportTool: ToolDef = {
     { slug: '', title: 'Dashboard', icon: LayoutDashboard, component: withBot(SupportDashboard) },
     { slug: 'team', title: 'Team needed', icon: UsersRound, component: withBot(TeamInbox) },
     { slug: 'learned', title: 'Q&A list', icon: ListChecks, component: withBot(LearnedPage) },
+    { slug: 'insights', title: 'Insights', icon: BarChart3, component: withBot(InsightsPage), wide: true },
     { slug: 'knowledge', title: 'Knowledge', icon: BookOpen, component: withBot(KnowledgePage) },
     { slug: 'install', title: 'Install & settings', icon: Code2, component: withBot(InstallPage), wide: true },
   ],
