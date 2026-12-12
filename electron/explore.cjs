@@ -77,7 +77,7 @@ async function settleDom(wc, max = 6000) {
 }
 // Help pop-ups that walk new users through the app ("Skip all tips", "Skip
 // tour"). They cover the page, so close them once before reading.
-const TIPS = /^(skip|skip all|skip all tips|skip tips|skip tour|skip tutorial|got it|next|back|previous|prev|dismiss|done|ok|okay|later|not now|maybe later|continue|close tips|end tour)$|\b(tips?|tour|coach ?marks?|walkthrough)\b/i
+const TIPS = /^[^\w]*(skip|skip all|skip all tips|skip tips|skip tour|skip tutorial|got it|next|back|previous|prev|dismiss|done|ok|okay|later|not now|maybe later|continue|close tips|end tour)[^\w]*$|\b(tips?|tour|coach ?marks?|walkthrough)\b/i
 const CLEAR_TIPS = `(() => {
   const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
   const b = [...document.querySelectorAll('button, [role=button], a')].find((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && /^(skip all tips|skip tips|skip tour|skip tutorial|skip all|dismiss tips|end tour|close tips)$/i.test(clean(e.getAttribute('aria-label') || e.innerText || e.getAttribute('title'))) })
