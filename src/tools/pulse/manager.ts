@@ -100,6 +100,12 @@ export function checkConfig(c: PulseConfig, ctx: ManagerCtx): Checked<PulseConfi
     m = endWith(cap(m), '.')
     if (m && /\b(click here|kindly|utilise|leverage)\b/i.test(m)) { m = m.replace(/\bclick here\b/gi, 'tap below').replace(/\bkindly\b/gi, 'please').replace(/\butilise\b/gi, 'use').replace(/\bleverage\b/gi, 'use'); note('Made a reply sound more natural') }
     x.message = m
+    // A reply with a link gets one clear button that shows them where to go.
+    if (x.action === 'say' && x.url) {
+      let b = tidy(x.button ?? '').replace(/[.!]+$/, '')
+      if (!b) { b = /sign|join|register|welcome|login|start/i.test(x.url) ? 'Sign up' : 'Take a look'; note('Added a button that shows them where to go') }
+      x.button = cap(clip(b, 20))
+    } else delete x.button
     choices.push(x)
   }
   if (choices.length > 6) { choices.length = 6; note('Kept the 6 most important choices (more is too many to read)') }
@@ -116,7 +122,7 @@ export function checkConfig(c: PulseConfig, ctx: ManagerCtx): Checked<PulseConfi
   out.other_note = endWith(cap(clip(tidy(out.other_note ?? '') || 'Not sure? Tell us what you’re looking for.', 110)), '.')
   out.other_label = tidy(out.other_label ?? '').replace(/[.!]+$/, '').slice(0, 30) || 'Something else'
   let t = tidy(out.thanks)
-  if (!t) { t = 'Thanks for letting us know!'; note('Added a thank-you message') }
+  if (!t) { t = 'Thanks for your answer!'; note('Added a thank-you message') }
   if (t.length > 90) { t = clip(t, 90); note('Made the thank-you shorter') }
   out.thanks = endWith(cap(t), '!')
 

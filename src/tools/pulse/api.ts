@@ -10,7 +10,7 @@ import { persist } from 'zustand/middleware'
 
 export const API_URL: string = import.meta.env.VITE_PULSE_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
 // ?v= skips copies browsers saved of an older script. Keep it in step with VERSION in widget/visitor-pulse.js.
-export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=3'
+export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=4'
 
 export type ChoiceAction = 'go' | 'say'
 export interface Choice {
@@ -24,6 +24,8 @@ export interface Choice {
   action: ChoiceAction
   url: string
   message: string
+  /** The button that shows them where to go, e.g. "Sign up". */
+  button?: string
 }
 export interface When {
   /** Seconds after the page opens. */
@@ -100,7 +102,7 @@ export const blankConfig = (): PulseConfig => ({
   other_prompt: 'What are you looking for?',
   other_note: 'Not sure? Tell us what you’re looking for.',
   other_label: 'Something else',
-  thanks: 'Thanks for letting us know!',
+  thanks: 'Thanks for your answer!',
   when: { ...DEFAULT_WHEN },
 })
 export const configOf = (site?: PulseSite): PulseConfig => {

@@ -14,7 +14,7 @@ function serverKey() {
 }
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
 // The current pop-up script version (see VERSION in widget/visitor-pulse.js). Older cached copies reload themselves.
-const SCRIPT_VERSION = 3
+const SCRIPT_VERSION = 4
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -51,6 +51,7 @@ function cleanConfig(c: any) {
     action: x?.action === 'go' ? 'go' : 'say',
     url: clean(x?.url, 500),
     message: clean(x?.message, 400),
+    button: clean(x?.button, 30),
   })).filter((x: any) => x.label)
   const w = c.when && typeof c.when === 'object' ? c.when : {}
   return {
