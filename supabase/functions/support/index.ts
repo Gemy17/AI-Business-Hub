@@ -130,7 +130,7 @@ ${bot.auto_answer
 - Only if you still can't find what's needed, hand off. Don't fill gaps with general knowledge or guesses.`
     : `- Only answer when the knowledge clearly states the answer (found_in "stated"). Otherwise hand off.`}
 - Hand off (action "handoff") when: the knowledge can't answer it, the visitor asks for a person, or it's about a complaint or dispute.
-${topics.length ? `- ALWAYS hand off, even if you know the answer, when the visitor needs help with their own case in any of these topics (e.g. a problem with their own payment, a refund they want, a safety worry):\n${topics.map((t) => `  * ${t}`).join('\n')}\n- But general how-to questions that the knowledge answers (like how to cancel, withdraw, pay or what a fee is) are NOT a reason to hand off: answer them with the steps, and mention any fee the knowledge states.` : ''}
+${topics.length ? `- The owner wants a person to handle these topics:\n${topics.map((t) => `  * ${t}`).join('\n')}\n  Hand off for them ONLY when the visitor reports a real problem that someone must look into or fix: e.g. a payment that went wrong, a refund they want, they can't get into their account, or something unsafe that happened or is happening.\n- Questions about how things work are NOT a reason to hand off, even in those topics. Answer them from the knowledge: how to cancel or withdraw from a job (also "I need to cancel my job this weekend"), what a fee is, how payments work, and how the business keeps people safe (checks, approvals, controls, ratings, how a parent can check who their child is working for). Give the steps and mention any fee the knowledge states. You may add one line saying the team can help if something has gone wrong.` : ''}
 ${bot.instructions ? `\nExtra instructions from the business owner:\n${bot.instructions}\n` : ''}
 Reply as JSON:
 - action: "answer" or "handoff".
@@ -315,6 +315,74 @@ function extractQA(sources: { title: string; content: string }[], keepCase = new
       if (body.join(' ').length >= 20) out.push({ question: q, answer: short(body.join('\n')), topic })
     }
     out.push(...extractMore(rest, topic, tidy, short))
+  }
+  // Sentence questions come last, so the stronger questions above win when two are alike.
+  for (const src of sources) out.push(...extractSentences(String(src.content ?? '').replace(/\r/g, ''), clean(src.title, 60), tidy, keepCase))
+  return out
+}
+
+// Even more questions, still free: plain sentences in the info turned round into the question they answer.
+// "You can withdraw your money any time." -> "Can I withdraw my money any time?"
+// "Parents can't post jobs from the Parent app." -> "Can Parents post jobs from the Parent app?" (answer starts "No.")
+// "If a Junior cancels late, a fee applies." -> "What happens if a Junior cancels late?"
+// "To link a Junior, open Settings..." / "Tap Withdraw to cancel." -> "How do I link a Junior?" / "How do I cancel?"
+// "Kids Coins are points Juniors earn..." -> "What are Kids Coins?"
+const ME: Record<string, string> = { you: 'I', your: 'my', yours: 'mine', yourself: 'myself', "you're": "I'm", "you've": "I've", "you'll": "I'll", "you'd": "I'd" }
+const toMe = (t: string) => t.replace(/\b(you're|you've|you'll|you'd|yourself|yours|your|you)\b/gi, (w) => ME[w.toLowerCase()] ?? w)
+const NOT_WHO = /^(it|this|that|these|those|there|they|we|he|she|which|what|who|here|everything|nothing|something|anything|one|all|some|most|many|each|both|if|when|once|after|before|then|so|and|but|or|also|please|only|just|yes|no)$/i
+// Who or what a sentence is about: "You", "Juniors", "Any active Junior", "The Safety Hub", "Kids Coins".
+const subjectOf = (t: string) => /^you$/i.test(t) || (/^(?:(?:a|an|the|any|all|each|every|your|our)\s+)?(?:[a-z]+\s+)?[A-Z][\w'-]*(?:\s+(?:&|[A-Z][\w'-]*)){0,2}$/.test(t) && !NOT_WHO.test(t.split(' ')[0]))
+// Keeps names in capitals ("Kids Coins", "Juniors") but lowers ordinary first words ("Payment", "Signing up").
+const lowerFirst = (t: string, keep: Set<string>) => { const w = t.split(' '); return w.length > 1 && /^[A-Z]/.test(w[1]) || keep.has(w[0].toLowerCase().replace(/s$/, '')) ? t : t.charAt(0).toLowerCase() + t.slice(1) }
+function extractSentences(text: string, topic: string, tidy: (t: string) => string, keep = new Set<string>()) {
+  const out: { question: string; answer: string; topic: string }[] = []
+  let heading = topic
+  const fix = (t: string) => t.replace(/\s+/g, ' ').replace(/\s+([,.?!])/g, '$1').trim()
+  for (const raw of text.split('\n')) {
+    const h = raw.match(/^#{2,4}\s+(.+)$/)
+    if (h) { heading = tidy(h[1]).replace(/\s*\(.*$/, '').slice(0, 60); continue }
+    if (/^\s*\**q:/i.test(raw)) continue
+    const line = tidy(raw.replace(/^\s*([-*\u2022]|\d+[.)])\s+/, '').replace(/^\s*a:\s*/i, '').replace(/^\*?\*?[A-Z][\w &'/-]{1,30}:\*?\*?\s+(?=[A-Z])/, '').replace(/^(yes|no|sure|absolutely|of course)[!,.]\s+/i, ''))
+    if (line.length < 25 || /\?$/.test(line)) continue
+    for (const sen of line.split(SENT)) {
+      const s = sen.trim()
+      if (s.length < 25 || s.length > 260 || !/[.!]$/.test(s) || /["“”]$/.test(s.slice(0, -1)) || /\b(e\.g|i\.e)\.$/.test(s)) continue
+      const body = s.replace(/[.!]+$/, '')
+      // Sentences that lean on the one before ("Tap it again", "This means...") make no sense on their own.
+      if (/\b(it|this|these|those|they|them|there|that one|above|below|here)\b/i.test(body.replace(/\b(it's|there's|there are|there is)\b/gi, ''))) continue
+      const q = (question: string, answer = s) => { if (question.length <= 100 && !/[:;"“”]/.test(question)) out.push({ question: fix(question), answer: answer.charAt(0).toUpperCase() + answer.slice(1), topic: heading }) }
+      // "X can / can't / must / need to ..."
+      const m = body.match(/^(.{2,40}?)\s+(can(?:not|'t|’t)?|must|need to|needs to|have to|has to|should)\s+(not\s+)?(?:also\s+)?(.{8,120})$/)
+      if (m && subjectOf(m[1]) && !/[,;:]/.test(m[4])) {
+        const who = m[1], low = who.toLowerCase(), vp = toMe(m[4])
+        const subj = low === 'you' ? 'I' : lowerFirst(toMe(who.replace(/^(each|every|any)\s/i, 'a ')), keep).replace(/^(A|An|The|My|All|Our)\s/, (x) => x.toLowerCase())
+        const many = !/^(a|an|the|my|our)\s/i.test(subj) || (/s$/.test(subj) && !/^(a|an)\s/i.test(subj))
+        const neg = /not|'t|’t/.test(m[2]) || !!m[3]
+        if (/^can/.test(m[2])) q(`Can ${subj} ${vp}?`, neg ? `No. ${s}` : s)
+        else if (/must|need|have|has/.test(m[2])) q(`${subj === 'I' || many ? 'Do' : 'Does'} ${subj} ${neg ? 'have to' : 'need to'} ${vp}?`, s)
+        else if (m[2] === 'should' && !neg) q(`Should ${subj} ${vp}?`, s)
+        continue
+      }
+      // "If ..., ..."
+      const f = body.match(/^If\s+(.{8,90}?),\s+(.{8,})$/)
+      if (f && !/^(you have|you need|you want|needed|possible|so|any)\b/i.test(f[1]) && !/\b(for example|such as|e\.g)\b/i.test(f[2])) { q(`What happens if ${toMe(f[1])}?`); continue }
+      // "To do something, ..."
+      const t = body.match(/^To\s+([a-z][^,]{6,70}),\s+(.{8,})$/)
+      if (t) { q(`How do I ${toMe(t[1])}?`); continue }
+      // "Tap / Click / Open / Go to X to do something"
+      const tap = body.match(/^(?:Tap|Click|Press|Open|Go to|Use|Visit|Select|Choose)\s+.{2,50}?\s+to\s+([a-z][^,.]{6,70})$/)
+      if (tap && !/^(the|a|an)\s/.test(tap[1])) { q(`How do I ${toMe(tap[1])}?`); continue }
+      // "Kids Coins are ..." / "The Safety Hub is ..."
+      const d = body.match(/^(.{2,40}?)\s+(is|are)\s+(not\s+)?(.{6,110})$/)
+      if (d && subjectOf(d[1]) && !/^you$/i.test(d[1])) {
+        const subj = lowerFirst(toMe(d[1]), keep).replace(/^(A|An|The|My|All|Our|Any)\s/, (x) => x.toLowerCase())
+        // "Kids Coins are points you earn..." -> "What are Kids Coins?"; "Signing up is free" -> "Is signing up free?"
+        const yesNo = /^(\w+(ed|en)|free|available|safe|open|required|optional|only|always|never|also|paid|held|sent|shown|made|done|kept|set|by|via|for|from|in|on|at|within|between|automatically|now|usually|visible|private|public|secure|able|allowed|charged|refundable|included)\b/i.test(d[4])
+        if (!d[3] && !yesNo) q(`What ${d[2]} ${subj}?`)
+        else if (!/[,;]/.test(d[4])) q(`${d[2] === 'is' ? 'Is' : 'Are'} ${subj} ${toMe(d[4])}?`, d[3] ? `No. ${s}` : s)
+        continue
+      }
+    }
   }
   return out
 }
@@ -861,7 +929,7 @@ async function handle(body: any) {
       // Builds the starter Q&A list from the business's website and documents. Free: no AI.
       const kn = await qaSources(b.id)
       if (!kn.some((k) => String(k.content).trim().length > 200)) fail(400, 'Add your website or a document first, so there is something to build questions from.')
-      const limit = Math.min(300, Math.max(10, Number(body.count) || 100))
+      const limit = Math.min(1000, Math.max(10, Number(body.count) || 100))
       // Rebuild: start the list again (e.g. after changing the tone). Answers the owner already ticked are kept,
       // made to fit the tone, and count towards the number asked for.
       if (body.rebuild) {
@@ -872,7 +940,8 @@ async function handle(body: any) {
       const existing = (have ?? []).map((x) => ({ q: x.question, a: '' }))
       const starterNow = (have ?? []).filter((x) => x.source === 'starter').length
       // The list size is a target: build or top the list up to it.
-      const room = body.rebuild || body.fill ? Math.max(0, limit - starterNow) : limit
+      // The list holds at most 1,000 questions.
+      const room = Math.min(1000 - starterNow, body.rebuild || body.fill ? Math.max(0, limit - starterNow) : limit)
       const ignore = new Set(words(b.business_name ?? ''))
       const rows: Record<string, string>[] = []
       const personOnly = personTopics(b)
@@ -887,7 +956,7 @@ async function handle(body: any) {
         rows.push({ bot_id: b.id, question, answer, topic: clean(it.topic, 60), status: 'draft', source: 'starter' })
       }
       if (rows.length) { const { error } = await db.from('answers').insert(rows); if (error) throw error }
-      return { added: rows.length, total: starterNow + rows.length }
+      return { added: rows.length, total: starterNow + rows.length, full: starterNow + rows.length >= 1000 }
     }
     case 'owner.qa_flag': {
       // The owner says an answer isn't right yet: keep it out of the approved list with their note, to fix later.

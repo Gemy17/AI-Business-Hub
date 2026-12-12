@@ -116,7 +116,7 @@ Posters (bottom menu): Home, Jobs, Juniors, Rewards, Profile.
 - Profile: Overview, Addresses, Alerts (job applications, job updates, messages, promotions), Help Centre, Contact Support, Privacy Policy.
 
 Parents (bottom menu): Home, My Kids, Jobs, Safety, Profile.
-- My Kids: your linked Juniors. Jobs: your kids' jobs. Safety: Parental Controls such as Approval Mode, Notification Mode and check-in reminders.
+- My Kids: your linked Juniors. Jobs: your kids' jobs. Safety: Parental Controls such as Approval Mode, Notification Mode and check-in reminders. Switch View (two arrows, at the top): switch to the Poster App to post jobs yourself.
 
 Website pages (before signing in): Home, How It Works, About Us, Community Support, Junior Champions, Contact Us, Sign In.
 
@@ -421,6 +421,21 @@ We recommend adding Approved Posters as soon as possible after turning this sett
 
 **Q: Can my parents post jobs?**
 A: Yes! Parents can post jobs. In the Parent app, tap the switch icon (two arrows, "Switch View") at the top and choose Poster App, then post a job as normal. Tap it again and choose Parent App to switch back. It's a great way to get your first job.
+
+**Q: Can a parent post a job? (Parents)**
+A: Yes. Parents can post jobs from their own account. Tap Switch View (the two arrows) at the top of the Parent app, choose Poster App, then tap Post a Job. Switch back to the Parent App the same way. No separate account is needed.
+
+**Q: How can I trust the person my child is working for? (Parents)**
+A: Junior Jobs gives parents several ways to check and control who their child works for:
+1. Check the Poster first: open the job to see the Poster's profile, ratings and reviews from other Juniors, and whether their email is verified. Posters with a checked Working With Children check show a "Certified" badge, and child-related jobs need one.
+2. Use Approval Mode (Safety, then Parent Controls, then Job Approvals): every application waits for your sign-off before it reaches the Poster.
+3. Turn on "Only show jobs from posters you've personally approved" (Job Restrictions), and add Posters you know under Safety, then Approved Posters, then + Add Poster (with their JJ ID).
+4. You can see every application and message, and messages stay in the app, so no personal contact details are shared.
+5. Use On-the-Job Check-in reminders and "Email alert on SOS", so you hear straight away if your Junior reports a safety concern.
+If something feels wrong, your Junior can always leave, and you can contact safety@juniorjobs.au.
+
+**Q: I need to cancel a job I'm booked for this weekend. How do I do it? (Juniors)**
+A: Open Jobs, then My Schedule, find the job and tap Withdraw, then pick a reason. The Poster gets a message automatically. Please do it as early as you can so they can find someone else.
 
 **Q: How much will I get paid for babysitting?**
 A: It depends on the job and is set by the Poster, but babysitting usually pays $15 to $30 an hour.
