@@ -36,7 +36,7 @@ export const supportTool: ToolDef = {
     { slug: 'team', title: 'Team needed', icon: UsersRound, component: withBot(TeamInbox) },
     { slug: 'learned', title: 'Q&A list', icon: ListChecks, component: withBot(LearnedPage) },
     { slug: 'knowledge', title: 'Knowledge', icon: BookOpen, component: withBot(KnowledgePage) },
-    { slug: 'install', title: 'Install & settings', icon: Code2, component: withBot(InstallPage) },
+    { slug: 'install', title: 'Install & settings', icon: Code2, component: withBot(InstallPage), wide: true },
   ],
   widgets: [
     { id: 'questions', title: 'Questions asked', component: QuestionsWidget },
