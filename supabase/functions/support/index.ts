@@ -130,7 +130,7 @@ ${bot.auto_answer
 - Only if you still can't find what's needed, hand off. Don't fill gaps with general knowledge or guesses.`
     : `- Only answer when the knowledge clearly states the answer (found_in "stated"). Otherwise hand off.`}
 - Hand off (action "handoff") when: the knowledge can't answer it, the visitor asks for a person, or it's about a complaint or dispute.
-${topics.length ? `- ALWAYS hand off, even if you know the answer, when the question is about any of these topics:\n${topics.map((t) => `  * ${t}`).join('\n')}` : ''}
+${topics.length ? `- ALWAYS hand off, even if you know the answer, when the visitor needs help with their own case in any of these topics (e.g. a problem with their own payment, a refund they want, a safety worry):\n${topics.map((t) => `  * ${t}`).join('\n')}\n- But general how-to questions that the knowledge answers (like how to cancel, withdraw, pay or what a fee is) are NOT a reason to hand off: answer them with the steps, and mention any fee the knowledge states.` : ''}
 ${bot.instructions ? `\nExtra instructions from the business owner:\n${bot.instructions}\n` : ''}
 Reply as JSON:
 - action: "answer" or "handoff".
@@ -313,6 +313,62 @@ function extractQA(sources: { title: string; content: string }[], keepCase = new
         body.push(l)
       }
       if (body.join(' ').length >= 20) out.push({ question: q, answer: short(body.join('\n')), topic })
+    }
+    out.push(...extractMore(rest, topic, tidy, short))
+  }
+  return out
+}
+
+// More questions from the rest of the info, still free: price lists ("Lawn mowing: $15 for 45 mins"), app menus
+// ("Juniors (bottom menu): Home, Jobs..." with a line per screen) and step-by-step sections ("Posting a job" + 1. 2. 3.).
+const VERB: Record<string, string> = { posting: 'post', cancelling: 'cancel', canceling: 'cancel', finding: 'find', linking: 'link', getting: 'get', applying: 'apply', booking: 'book', paying: 'pay', signing: 'sign', setting: 'set', using: 'use', adding: 'add', changing: 'change', making: 'make', joining: 'join', ordering: 'order', returning: 'return', contacting: 'contact', creating: 'create' }
+function extractMore(text: string, topic: string, tidy: (t: string) => string, short: (t: string, n?: number) => string) {
+  const out: { question: string; answer: string; topic: string }[] = []
+  const lines = text.split('\n')
+  let heading = topic, menuType = '', menuName = '', menuLabels = new Set<string>()
+  const strip = (t: string) => tidy(t).replace(/\s*\([^)]*\)/g, '').replace(/[.:]+$/, '').trim()
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim()
+    const h = line.match(/^#{2,4}\s+(.+)$/)
+    if (h) {
+      heading = tidy(h[1]); menuType = ''
+      // Step-by-step section: a heading followed by a numbered list.
+      const steps: string[] = []
+      for (let j = i + 1; j < lines.length; j++) { const l = lines[j].trim(); if (!l) { if (steps.length) break; else continue } if (/^\d+[.)]\s/.test(l)) steps.push(l); else break }
+      if (steps.length >= 2) {
+        const who = (heading.match(/\(([A-Za-z ]+s)\)/) || [])[1]
+        const base = strip(heading)
+        const g = base.match(/^(\w+)ing\s+(.+)$/i), su = base.match(/^(.+?)\s+setup$/i)
+        const verb = g && VERB[(g[1] + 'ing').toLowerCase()]
+        const q = verb ? `How do I ${verb} ${g![2].toLowerCase().replace(/^up\b/, 'up')}?` : su ? `How do I set up a ${su[1]} account?` : ''
+        if (q) out.push({ question: q + (who ? ` (${who})` : ''), answer: short(steps.join('\n')), topic: base.slice(0, 60) })
+      }
+      continue
+    }
+    // Prices: "Label: $15 for 45 mins. Other label: $20." under a heading about prices.
+    if (/price|pricing|cost|rates|fees/i.test(heading) && /^[-*]\s/.test(line)) {
+      for (const part of line.replace(/^[-*]\s+/, '').split(/(?<=\.)\s+(?=[A-Z])/)) {
+        const m = part.match(/^([A-Z][\w /&'-]{2,40}):\s*(.*\$\d.*)$/)
+        if (m) { const what = m[1].split('/')[0].trim().toLowerCase(); out.push({ question: `How much ${/s$/.test(what) && !/ss$/.test(what) ? 'are' : 'is'} ${what}?`, answer: short(`${m[1]}: ${m[2]}`), topic: strip(heading).slice(0, 60) }) }
+      }
+      continue
+    }
+    // App menus: "Juniors (bottom menu): Home, Jobs, Money." then "- Jobs: tabs for Find Jobs, My Schedule..."
+    const menu = line.match(/^([A-Z][A-Za-z]+s)\s*\(([^)]*menu[^)]*)\)\s*:/i)
+    if (menu) { menuType = menu[1]; menuName = menu[2].trim(); menuLabels = new Set(line.slice(line.indexOf(':') + 1).split(/,\s*/).map((x) => x.replace(/[.]$/, '').trim().toLowerCase())); continue }
+    if (!line) { menuType = ''; continue }
+    const item = menuType && line.match(/^[-*]\s+([A-Z][\w &]{1,24}):\s*(.+)$/)
+    if (item) {
+      for (const seg of line.replace(/^[-*]\s+/, '').split(/(?<=\.)\s+(?=[A-Z][\w &]{1,24}:)/)) {
+        const m = seg.match(/^([A-Z][\w &]{1,24}):\s*(.+)$/)
+        if (!m) continue
+        const [label, desc] = [m[1].trim(), m[2].trim()]
+        out.push({ question: `What's on the ${label} page? (${menuType})`, answer: short(`${menuType}: tap ${label} in the ${menuName}. ${desc.charAt(0).toUpperCase() + desc.slice(1)}`), topic: strip(heading).slice(0, 60) })
+        const list = desc.replace(/\([^)]*\)/g, '').replace(/^(tabs for|tabs:|has|with)\s+/i, '').split(/[.;]/)[0]
+        for (const x of list.split(/,\s*|\s+and\s+/).map((y) => y.replace(/^(and|the)\s+/i, '').replace(/["“”]/g, '').trim()).filter((y) => /^[A-Z][\w'-]*( (&|[A-Z][\w'-]*))*$/.test(y) && y.length > 3 && y !== label && !menuLabels.has(y.toLowerCase()) && !/^(completed|overview)$/i.test(y))) {
+          out.push({ question: `Where can I see ${x}? (${menuType})`, answer: `Tap ${label} in the ${menuName}, then ${x}.`, topic: strip(heading).slice(0, 60) })
+        }
+      }
     }
   }
   return out
@@ -815,7 +871,8 @@ async function handle(body: any) {
       const { data: have } = await db.from('answers').select('question, source').eq('bot_id', b.id).limit(2000)
       const existing = (have ?? []).map((x) => ({ q: x.question, a: '' }))
       const starterNow = (have ?? []).filter((x) => x.source === 'starter').length
-      const room = body.rebuild ? Math.max(0, limit - starterNow) : limit
+      // The list size is a target: build or top the list up to it.
+      const room = body.rebuild || body.fill ? Math.max(0, limit - starterNow) : limit
       const ignore = new Set(words(b.business_name ?? ''))
       const rows: Record<string, string>[] = []
       const personOnly = personTopics(b)
@@ -830,7 +887,7 @@ async function handle(body: any) {
         rows.push({ bot_id: b.id, question, answer, topic: clean(it.topic, 60), status: 'draft', source: 'starter' })
       }
       if (rows.length) { const { error } = await db.from('answers').insert(rows); if (error) throw error }
-      return { added: rows.length }
+      return { added: rows.length, total: starterNow + rows.length }
     }
     case 'owner.qa_flag': {
       // The owner says an answer isn't right yet: keep it out of the approved list with their note, to fix later.

@@ -75,7 +75,13 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
   const [count, setCount] = useState<Count>(() => (['50', '100', '200', '300'] as Count[]).find((c) => Number(c) >= counts.starter) ?? '300')
   const rebuild = async () => {
     setBusy(true)
-    try { const r = await api<{ added: number }>('owner.qa_generate', { count: Math.max(10, Number(count) - counts.starter) }); toast.success(r.added ? `Added ${r.added} new question${r.added === 1 ? '' : 's'}` : 'No new questions found. Add more info in Knowledge first.'); onBuilt() } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+    try {
+      // Tops the list up to the size picked. If the info runs out first, say so plainly.
+      const r = await api<{ added: number; total: number }>('owner.qa_generate', { count: Number(count), fill: true })
+      if (r.total >= Number(count)) toast.success(`Added ${r.added}. Your list has ${r.total} questions.`)
+      else toast(`${r.added ? `Added ${r.added}. ` : ''}Your info has ${r.total} questions so far. To reach ${count}, add more FAQs, guides or documents in Knowledge.`)
+      onBuilt()
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
   }
   // Start again (e.g. after changing how it talks). Answers already ticked are kept.
   const redo = async () => {
