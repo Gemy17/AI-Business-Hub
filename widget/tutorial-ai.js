@@ -9,7 +9,7 @@
  */
 (function () {
   'use strict'
-  var VERSION = 3
+  var VERSION = 4
   // The Hub's preview injects this script with window.__TUTORIAL_AI_PREVIEW set. That copy takes over;
   // a copy already on the page steps aside, and a copy that loads later does nothing.
   var PREVIEW = window.__TUTORIAL_AI_PREVIEW && !window.__TAI_PREVIEW_ON ? window.__TUTORIAL_AI_PREVIEW : null
@@ -251,6 +251,17 @@
     }
   }
 
+  // The page has finished loading: no spinner or skeleton showing, and the words on it stopped changing.
+  var lastLen = -1, sameFor = 0
+  function settled() {
+    var busy = document.querySelector('[aria-busy="true"],[role="progressbar"],[class*="skeleton" i],[class*="spinner" i],[class*="loading" i],[class*="shimmer" i],[class*="pulse" i]')
+    if (busy) { var r = busy.getBoundingClientRect(); if (r.width > 8 && r.height > 8 && getComputedStyle(busy).visibility !== 'hidden') { sameFor = 0; return false } }
+    var len = document.body ? document.body.innerText.length : 0
+    if (len === lastLen && len > 0) sameFor++; else sameFor = 0
+    lastLen = len
+    return sameFor >= 3
+  }
+
   function show() {
     if (!run) return
     if (previewElsewhere()) return stop(true)
@@ -260,16 +271,27 @@
     mount()
     ui.wrap.innerHTML = ''
     run.target = null
+    // Wait out loading screens (when the app opens and between pages) before showing anything.
+    if (!settled() && (run.waits = (run.waits || 0) + 1) < 60) { run.findTimer = setTimeout(show, 150); return }
+    run.waits = 0
     var here = currentPath()
     run.alias = run.alias || readJson('s', 'tai:alias', {})
-    // A tap that took them to a new page: that page is this step's page, even if its address differs a little.
-    if (!pathMatches(step.path, here) && run.from && here !== run.from && step.path) { run.alias[step.path] = here; writeJson('s', 'tai:alias', run.alias) }
-    if (!pathMatches(step.path, here) && run.alias[step.path] !== here) return paused(step)
+    var onPage = function (st) { return !st.path || pathMatches(st.path, here) || run.alias[st.path] === here }
+    if (!onPage(step)) {
+      // They went to another page (by the highlighted button or on their own): carry on with the first step for that page.
+      for (var j = run.i + 1; j < run.t.steps.length; j++) {
+        if (run.t.steps[j].path && pathMatches(run.t.steps[j].path, here)) { run.i = j; persist(); return show() }
+      }
+      // A tap that took them to a new page no step names exactly: that page is this step's page.
+      if (run.from && here !== run.from && step.path) { run.alias[step.path] = here; writeJson('s', 'tai:alias', run.alias) }
+      else return paused(step)
+    }
+    run.from = null
     var tries = 0
     var look = function () {
       if (!run || run.t.steps[run.i] !== step) return
       var target = step.target ? findTarget(step.target) : null
-      if (!target && step.target && tries++ < 30) { run.findTimer = setTimeout(look, 150); return }
+      if (!target && step.target && tries++ < 40) { run.findTimer = setTimeout(look, 150); return }
       draw(step, target)
     }
     look()
