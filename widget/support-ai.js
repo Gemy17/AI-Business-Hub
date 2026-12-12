@@ -10,7 +10,7 @@
   window.__supportAI = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one straight away. Bump this together with WIDGET_VERSION in the server.
-  var VERSION = 7
+  var VERSION = 8
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/support'
   var script = document.currentScript || document.querySelector('script[data-bot]')
   if (!script) return
@@ -110,7 +110,7 @@
     '.it .ib{border:0;background:none;color:#888;font-size:12px;cursor:pointer;padding:4px 6px;border-radius:8px}.it .ib:hover{background:#e9e9e7;color:#111}.empty{text-align:center;color:#888;font-size:13px;padding:30px 16px}' +
     '.brand{text-align:center;font-size:11px;color:#a3a3a0;padding:0 0 8px;background:#fff}' +
     // Phones: a sheet above the button (not the whole screen), and 16px text so iPhones don't zoom in while typing.
-    '@media (max-width:480px){.panel{position:fixed!important;left:8px!important;right:8px!important;top:auto!important;bottom:84px!important;width:auto;max-width:none;height:min(72vh,560px);max-height:calc(100dvh - 104px)!important;border-radius:16px}}' +
+    '@media (max-width:480px){.panel{position:fixed!important;left:8px!important;right:8px!important;top:auto!important;bottom:8px!important;width:auto;max-width:none;height:min(80vh,620px);max-height:calc(100dvh - 16px)!important;border-radius:16px}.panel.open~.btn{display:none}}' +
     '@media (max-width:480px),(pointer:coarse){.foot textarea{font-size:16px}}' +
     '</style>' +
     '<div class="panel" part="panel"><div class="head"><button class="hbtn" title="Your past chats" aria-label="Your past chats"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button><div class="av"></div><div class="ht"><div class="hn"></div><div class="hs">Here to help</div></div><label class="hsave" title="Save my chats on this device"><span>Save</span><button class="sw" aria-label="Save my chats"></button></label><button class="new" title="Start a new chat"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New</button><button class="x" aria-label="Close">\u00d7</button></div>' +
@@ -242,10 +242,12 @@
     if (!p || (p.side !== 'left' && p.side !== 'right')) return
     var side = p.side, other = side === 'left' ? 'right' : 'left'
     var w = window.innerWidth, h = window.innerHeight
-    var phone = !PREVIEW && w <= 480 // on phones it keeps the same side, in the corner
+    var phone = !PREVIEW && w <= 480
     var x = Number(p.x) || 20, y = Number(p.y) || 20
     if (PREVIEW) { x = x * w / Number(PREVIEW[1]); y = y * h / Number(PREVIEW[2]) }
-    if (phone) { x = 16; y = 16 }
+    // On phones the owner's spot is kept at the same height up the screen (the editor stands for an 800px-high
+    // page), close to the same edge. It's fixed, so it stays there as people scroll.
+    if (phone) { x = Math.min(x, 16); y = y * h / 800 }
     // Never off the screen, whatever its size.
     x = Math.max(8, Math.min(x, w - 76)); y = Math.max(8, Math.min(y, h - 76))
     host.style[side] = Math.round(x) + 'px'; host.style[other] = 'auto'; host.style.bottom = Math.round(y) + 'px'
