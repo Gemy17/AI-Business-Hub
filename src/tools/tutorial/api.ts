@@ -90,6 +90,8 @@ export interface Draft {
   shared?: boolean
   /** When those pages were read, so a newer read refreshes the draft. */
   readAt?: string
+  /** How much the tour covers: each main page, every page and tab, or every feature. */
+  depth?: 'simple' | 'normal' | 'deep'
 }
 
 const noPassword = (t: UserType): UserType => ({ ...t, password: '' })

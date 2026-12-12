@@ -10,7 +10,8 @@ const human = (seg: string) => { const w = seg.replace(/[-_]+/g, ' ').replace(/(
 
 /** Buttons from tips pop-ups and the like, which aren't real tabs or pages. */
 export const JUNK_VIEW = /\b(skip|tips?|got it|dismiss|close|next|previous|prev|back|done|ok|okay|cancel|later|maybe later|not now|continue|start tour|tour)\b/i
-export const isJunkView = (view?: string) => !!view && view.split(/[›>]/).some((v) => JUNK_VIEW.test(clean(v)))
+// A tab called just "Tips" is a real part of a page (e.g. Jobs › Tips); "Skip all tips" is not.
+export const isJunkView = (view?: string) => !!view && view.split(/[›>]/).some((v) => !/^tips?$/i.test(clean(v)) && JUNK_VIEW.test(clean(v)))
 
 /** A readable name from an address: /junior/jobs/:jobId → "Job details", /poster/jobs/new → "New job". */
 export function nameFromPath(path: string, typeWords: string[] = []) {
