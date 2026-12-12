@@ -21,3 +21,9 @@ The chat bubble script is `widget/support-ai.js`, served by jsDelivr from the `m
 - Each tool has its own manager, switched on or off in that tool's settings (stored in the Hub, `src/lib/managers.ts`).
 - Support AI manager: free checks in the Hub (`src/tools/support/manager.ts`), then `support.ai` sends only the unsure Q&As to `claude-haiku-5-5` in one request (usually well under 1 cent). `support.apply` saves fixes without approving them; removed Q&As are turned off (status `rejected`), not deleted.
 - Tutorial AI manager: all in the Hub (`src/tools/tutorial/manager.ts`), no AI, no backend.
+
+## Visitor Pulse AI
+
+- `migrations_010_pulse.sql`: its tables (`pulse_sites`, `pulse_events`). Run once in the SQL editor.
+- `functions/pulse/index.ts`: its edge function, at `/functions/v1/pulse`. Deployed from the dashboard editor with **Verify JWT OFF**. Calls no AI service: choices are suggested and checked by built-in code in the Hub (`src/tools/pulse/suggest.ts`, `manager.ts`), so zero AI credits.
+- The website pop-up is `widget/visitor-pulse.js` (ASCII only), served by jsDelivr from `main`. On every change bump `VERSION` there, `SCRIPT_VERSION` in the function and `?v=` in `src/tools/pulse/api.ts` together.

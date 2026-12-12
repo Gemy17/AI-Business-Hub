@@ -1,0 +1,128 @@
+import type { Business, WebsitePage } from '@/lib/types'
+import { blankConfig, newId, type Choice, type PulseConfig } from './api'
+
+/*
+ * Suggests the pop-up's choices from what the Hub already knows about the business: the pages read from its
+ * website, the types of users found during setup (e.g. Juniors, Parents, Posters), the industry, and Support AI's
+ * knowledge. Pure code, no AI, so it costs nothing.
+ */
+
+export interface SuggestInput {
+  business?: Business
+  /** Types of users from the shared setup, with the page each starts on. */
+  types: { name: string; start_path?: string }[]
+  /** Extra text the business has (e.g. Support AI's knowledge). */
+  knowledge?: string
+  siteUrl?: string
+}
+
+interface Intent {
+  id: string
+  label: string | ((ctx: Ctx) => string)
+  /** Matches page addresses and titles. */
+  page?: RegExp
+  /** Matches words in the site's text. */
+  text?: RegExp
+  /** Matches the names of user types. */
+  role?: RegExp
+  industries?: RegExp
+  /** Said when there's no page to send them to. */
+  say: string | ((ctx: Ctx) => string)
+}
+interface Ctx { name: string; worker?: string; poster?: string; signup?: string }
+
+const WORKER = /\b(junior|student|teen|worker|tradie|freelancer|candidate|job ?seeker|tasker|helper|cleaner|tutor|nanny|sitter|driver)s?\b/i
+const POSTER = /\b(poster|employer|client|hirer|customer|buyer|host)s?\b/i
+const PARENT = /\b(parent|guardian|carer)s?\b/i
+
+const INTENTS: Intent[] = [
+  { id: 'work', label: 'Find work', role: WORKER, page: /\b(find-?work|jobs|earn|become|join-as|junior)\b/i, text: /\b(earn (their own |your own |some )?money|find (local )?(work|jobs)|apply for jobs)\b/gi, say: (c) => `You can sign up for free and start finding jobs${c.name ? ' on ' + c.name : ''}.` },
+  { id: 'post', label: 'Post a job', role: POSTER, page: /\b(post-?a-?job|post|hire|hiring|poster)\b/i, text: /\b(post (a )?jobs?|get (it|jobs) done|hire (a|someone))\b/gi, say: (c) => `You can post a job for free${c.name ? ' on ' + c.name : ''}, and people nearby will see it.` },
+  { id: 'parent', label: (c) => (c.worker ? `Parent of a ${c.worker.toLowerCase()}` : 'I’m a parent'), role: PARENT, page: /\b(parents?|families)\b/i, text: /\b(parents?|guardians?)\b/gi, say: (c) => `Parents can set up an account, link to their ${c.worker ? c.worker.toLowerCase() : 'child'} and keep an eye on everything.` },
+  { id: 'quote', label: 'Get a quote', page: /\b(quote|estimate|enquir)/i, text: /\b(free quote|get a quote|request a quote|estimate)\b/gi, industries: /build|trade|service/i, say: 'Tell us about your job and we’ll get back to you with a quote.' },
+  { id: 'book', label: 'Book a time', page: /\b(book|booking|appointment|schedule|reserve)/i, text: /\b(book (now|online|a)|make a booking|appointment)\b/gi, say: 'You can book a time that suits you online.' },
+  { id: 'homes', label: 'See our work', page: /\b(projects?|portfolio|gallery|our-homes|homes|designs)\b/i, text: /\b(our (projects|homes|designs|work)|portfolio|gallery)\b/gi, industries: /build|trade/i, say: 'Have a look at some of the work we’ve done.' },
+  { id: 'buy', label: 'Buy a home', page: /\b(buy|for-sale|listings|properties)\b/i, text: /\b(homes? for sale|buy(ing)? a (home|house|property))\b/gi, say: 'See the homes we have for sale right now.' },
+  { id: 'sell', label: 'Sell my home', page: /\b(sell|appraisal)\b/i, text: /\b(sell(ing)? your (home|house|property)|appraisal)\b/gi, say: 'Get a free appraisal and find out what your home is worth.' },
+  { id: 'rent', label: 'Rent a place', page: /\b(rent|lease|rentals)\b/i, text: /\b(for rent|rental properties|lease)\b/gi, say: 'See the places we have for rent.' },
+  { id: 'shop', label: 'Shop products', page: /\b(shop|store|products|collections)\b/i, text: /\b(shop now|add to cart|our products)\b/gi, industries: /retail/i, say: 'Have a look through our products.' },
+  { id: 'menu', label: 'See the menu', page: /\b(menu|food|drinks)\b/i, text: /\b(our menu|see the menu)\b/gi, industries: /hospitality/i, say: 'Here’s what’s on the menu.' },
+  { id: 'prices', label: 'See prices', page: /\b(pricing|prices|plans|fees|rates)\b/i, text: /\b(pricing|prices|how much|fees|per hour)\b/gi, say: 'Here’s how our prices work.' },
+  { id: 'services', label: 'Our services', page: /\b(services?|what-we-do|solutions)\b/i, text: /\b(our services|what we do|we offer)\b/gi, say: 'Here’s what we can help you with.' },
+  { id: 'help', label: 'Get help', page: /\b(help|support|faq|faqs)\b/i, text: /\b(help cent(re|er)|faq|support)\b/gi, say: 'Our help page has answers to the most common questions.' },
+  { id: 'contact', label: 'Contact us', page: /\b(contact|get-in-touch|enquiry)\b/i, text: /\b(contact us|get in touch|call us|email us)\b/gi, say: 'You can reach our team any time. We usually reply quickly.' },
+  { id: 'about', label: 'Learn about us', page: /\b(about|our-story|how-it-works|who-we-are)\b/i, text: /\b(about us|how it works|our story)\b/gi, say: (c) => `Here’s a quick look at ${c.name || 'us'} and how it works.` },
+]
+
+/** Fallback choices per industry, when the website doesn't show enough. */
+const INDUSTRY: [RegExp, string[]][] = [
+  [/build/i, ['quote', 'homes', 'contact']],
+  [/trade|home services/i, ['quote', 'book', 'contact']],
+  [/platform|marketplace/i, ['about', 'help', 'contact']],
+  [/retail/i, ['shop', 'help', 'contact']],
+  [/hospitality/i, ['menu', 'book', 'contact']],
+  [/professional/i, ['services', 'book', 'prices']],
+  [/health/i, ['book', 'services', 'prices']],
+]
+
+const SIGNUP = /\b(sign-?up|register|join|get-started|create-account|login|log-in|signin|sign-in)\b/i
+
+const pathOf = (u: string) => { try { return new URL(u).pathname.toLowerCase() } catch { return u.toLowerCase() } }
+const words = (s: string) => s.replace(/[-_/]+/g, ' ')
+
+export function suggestConfig(input: SuggestInput, current?: PulseConfig): PulseConfig {
+  const b = input.business
+  const name = b?.name ?? ''
+  const pages: WebsitePage[] = b?.website?.pages ?? []
+  const types = input.types.filter((t) => t.name)
+  const typeNames = types.map((t) => t.name)
+  const allText = [b?.about ?? '', b?.website?.description ?? '', ...pages.map((p) => p.text), input.knowledge ?? ''].join('\n')
+  const signupPage = pages.find((p) => SIGNUP.test(pathOf(p.url)) || SIGNUP.test(words(p.title)))
+  const ctx: Ctx = {
+    name,
+    worker: typeNames.find((n) => WORKER.test(n)),
+    poster: typeNames.find((n) => POSTER.test(n)),
+    signup: signupPage?.url,
+  }
+
+  const scored = INTENTS.map((it) => {
+    let score = 0
+    const role = it.role ? types.find((t) => it.role!.test(t.name)) : undefined
+    if (role) score += 6
+    let page: WebsitePage | undefined
+    if (it.page) {
+      // Never the home page: they're usually already on it.
+      const inner = pages.filter((p) => pathOf(p.url).replace(/\/+$/, '') !== '')
+      page = inner.find((p) => it.page!.test(words(pathOf(p.url)))) ?? inner.find((p) => it.page!.test(p.title))
+      if (page) score += 3
+    }
+    if (it.text) score += Math.min(3, (allText.match(it.text) || []).length * 0.5)
+    if (it.industries && b?.industry && it.industries.test(b.industry)) score += 1
+    return { it, score, role, page }
+  })
+
+  // Role choices first (who they are tells the business the most), then the strongest page matches.
+  let picked = scored.filter((s) => s.score >= 2.5).sort((a, b) => (b.role ? 1 : 0) - (a.role ? 1 : 0) || b.score - a.score).slice(0, 3)
+  if (picked.length < 3 && b?.industry) {
+    const extra = INDUSTRY.find(([re]) => re.test(b.industry))?.[1] ?? ['about', 'contact']
+    for (const id of extra) {
+      if (picked.length >= 3) break
+      if (picked.some((p) => p.it.id === id)) continue
+      const s = scored.find((x) => x.it.id === id)
+      if (s) picked.push(s)
+    }
+  }
+  if (!picked.length) picked = scored.filter((s) => ['services', 'prices', 'contact'].includes(s.it.id))
+
+  const choices: Choice[] = picked.map(({ it, role, page }) => {
+    const label = typeof it.label === 'function' ? it.label(ctx) : it.label
+    const message = typeof it.say === 'function' ? it.say(ctx) : it.say
+    if (page) return { id: newId(), label, action: 'go', url: page.url, message: '' }
+    // Types of users start by signing up, so link to the sign-up page when there is one.
+    return { id: newId(), label, action: 'say', url: role ? ctx.signup ?? '' : '', message }
+  })
+  if (choices.length < 4) choices.push({ id: newId(), label: 'Just looking', action: 'say', url: '', message: `No worries, have a look around! If you need anything, we’re here to help.` })
+
+  const base = current ?? blankConfig()
+  return { ...base, choices }
+}

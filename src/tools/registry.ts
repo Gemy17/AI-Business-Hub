@@ -2,6 +2,7 @@ import { BarChart3, Briefcase, Calculator, FileText, Hammer, Handshake, Inbox, M
 import type { ToolDef } from './types'
 import { supportTool } from './support'
 import { tutorialTool } from './tutorial'
+import { pulseTool } from './pulse'
 
 const soon = (t: Omit<ToolDef, 'status' | 'pages'>): ToolDef => ({ ...t, status: 'coming-soon', pages: [] })
 
@@ -9,6 +10,7 @@ const soon = (t: Omit<ToolDef, 'status' | 'pages'>): ToolDef => ({ ...t, status:
 export const TOOLS: ToolDef[] = [
   supportTool,
   tutorialTool,
+  pulseTool,
   soon({ id: 'bookkeeping', next: true, name: 'Bookkeeping AI', tagline: 'Invoices, payroll and BAS, kept up to date', icon: Calculator, description: 'Keeps your books up to date as you go: sorts transactions, chases overdue invoices, keeps staff details ready for pay, and tells you what to put aside for tax. Works with Xero and MYOB.' }),
   soon({ id: 'marketing', name: 'Marketing AI', tagline: 'Posts, reviews and ads from your finished jobs', icon: Megaphone, description: 'Turns finished jobs into social posts, asks happy clients for Google reviews, and writes simple ads in the way you talk.' }),
   soon({ id: 'sales', name: 'Sales AI', tagline: 'Follows up every lead so none go cold', icon: Handshake, description: 'Tracks every quote you send and follows up at the right time, so you win more jobs without chasing.' }),
