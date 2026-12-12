@@ -65,14 +65,14 @@ async function goApp(win, url, origin) {
 async function settleDom(wc, max = 6000) {
   let last = -1, same = 0
   const end = Date.now() + max
-  await sleep(500)
+  await sleep(200)
   while (Date.now() < end) {
     const r = await run(wc, '(() => { const b = document.body; if (!b) return [0, 0]; const t = b.innerText.replace(/\\s+/g, " ").trim(); return [t.length, document.querySelectorAll("*").length, !!document.querySelector("[aria-busy=true], [class*=skeleton i], [class*=spinner i], [class*=animate-spin]") && t.length < 400] })()', 3000).catch(() => [-1, 0, false])
     const n = r[0] + r[1]
     const loading = r[0] < 25 || r[2]
     if (n === last && n > 0 && !loading) { if (++same >= 2) break } else same = 0
     last = n
-    await sleep(350)
+    await sleep(200)
   }
 }
 // Help pop-ups that walk new users through the app ("Skip all tips", "Skip
@@ -198,7 +198,17 @@ const PRESS = (text) => `(() => {
 // a changing part like /jobs/:jobId (those are listed, not visited).
 const ROUTE_RE = /\b(?:path|to|href|navigate|push|replace|redirect|pathname)\s*[:=(]\s*\(?\s*["'`](\/[\w\-\/.:*]*)["'`]/g
 const CHUNK_RE = /["'`]((?:\.{1,2}\/|\/)?(?:[\w\-]+\/)*[\w\-.]+\.m?js)["'`]/g
+// Every user type of a site loads the same code, so its page addresses are found once and kept for a while.
+const routeCache = new Map()
 async function findRoutes(session, scripts, html, deadline) {
+  const ck = [...new Set(scripts)].sort().join('|')
+  const hit = routeCache.get(ck)
+  if (hit && Date.now() - hit.at < 15 * 60000) return hit.routes
+  const routes = await findRoutesNow(session, scripts, html, deadline)
+  if (routes.length) routeCache.set(ck, { at: Date.now(), routes })
+  return routes
+}
+async function findRoutesNow(session, scripts, html, deadline) {
   const out = new Set()
   const add = (p) => {
     p = p.replace(/\/+$/, '')
@@ -213,16 +223,23 @@ async function findRoutes(session, scripts, html, deadline) {
     if (session.fetch) { const r = await session.fetch(u); return r.ok ? r.text() : '' }
     const r = await fetch(u); return r.ok ? r.text() : ''
   }
-  for (let i = 0; i < urls.length && i < 160 && Date.now() < deadline; i++) {
+  // Eight files at a time.
+  let i = 0
+  const one = async (u) => {
     try {
-      const t = await Promise.race([get(urls[i]), sleep(10000).then(() => '')])
+      const t = await Promise.race([get(u), sleep(10000).then(() => '')])
       scan(t)
       // Code-split apps load each page from its own file: read those too.
       for (const m of t.matchAll(CHUNK_RE)) {
-        let x; try { x = new URL(m[1], urls[i]) } catch { continue }
+        let x; try { x = new URL(m[1], u) } catch { continue }
         if (hosts.has(x.host) && !urls.includes(x.href) && urls.length < 160) urls.push(x.href)
       }
     } catch {}
+  }
+  while (i < urls.length && i < 160 && Date.now() < deadline) {
+    const batch = urls.slice(i, Math.min(i + 8, 160))
+    i += batch.length
+    await Promise.all(batch.map(one))
   }
   return [...out].sort()
 }
@@ -260,8 +277,12 @@ async function explore({ session, start, origin, publicPages = [], max = 160, mi
     if (first) {
       const html = await run(win.webContents, '[...document.querySelectorAll("script:not([src])")].map((s) => s.textContent).join("\\n").slice(0, 400000)', 5000).catch(() => '')
       routes = await findRoutes(session, first.scripts, html, Date.now() + 45000).catch(() => [])
-      // Visit the fixed addresses (not ones with a changing part like :jobId).
-      for (const r of routes) if (!r.includes(':') && !RISKY_PATH.test(r) && !LOGIN_PATH.test(r) && !SETUP_PATH.test(r) && !pub.has(r)) queue.push(origin + r)
+      // Visit the fixed addresses (not ones with a changing part like :jobId). When this user's pages share a
+      // first part (/junior/...), only visit those: other types' pages just send them back, and cost time.
+      const startKey = keyOf(win.webContents.getURL() || start)
+      const part = startKey.split('/')[1] || ''
+      const mine = part && routes.filter((r) => r.split('/')[1] === part).length >= 3 ? part : ''
+      for (const r of routes) if ((!mine || r.split('/')[1] === mine) && !r.includes(':') && !RISKY_PATH.test(r) && !LOGIN_PATH.test(r) && !SETUP_PATH.test(r) && !pub.has(r)) queue.push(origin + r)
     }
     // 2. Visit pages, press their menus and tabs, follow links.
     while (queue.length && pages.length < max && Date.now() < deadline) {

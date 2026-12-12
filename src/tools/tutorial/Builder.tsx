@@ -11,7 +11,7 @@ import type { ScannedPage } from '@/lib/system'
 import { useSupport } from '@/tools/support/api'
 import { accessBridge, accessReady, useAccess } from '@/lib/access'
 import { readAllAgain } from '@/onboarding/readPages'
-import { findTypes, writeSteps, type Depth, type WritePage } from './autowrite'
+import { findTypes, fitSteps, SECONDS_PER_STEP, type Depth, type WritePage } from './autowrite'
 import { NOT_A_TOUR_PAGE, commonTitles, isJunkView, nameFromPath, pageName, typeOfRoute } from './pages'
 import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
 
@@ -414,10 +414,28 @@ function defaultChosen(draft: Draft, depth: Depth) {
   return chosen
 }
 const DEPTHS: { id: Depth; label: string; sub: string }[] = [
-  { id: 'simple', label: 'Simple', sub: 'Each main page' },
-  { id: 'normal', label: 'Normal', sub: 'Every page and tab, a line each' },
-  { id: 'deep', label: 'In-depth', sub: 'Every feature and button' },
+  { id: 'simple', label: 'Main pages only', sub: 'Home, Jobs, Money…' },
+  { id: 'normal', label: 'Every page and tab', sub: 'Including the tabs inside each page' },
 ]
+const fmtTime = (s: number) => (s < 60 ? `${s} sec` : s % 60 ? `${Math.floor(s / 60)} min ${s % 60} sec` : `${s / 60} min`)
+/** The pages one tutorial will walk through, in order. */
+function pagesFor(draft: Draft, key: string, type: UserType): WritePage[] {
+  const chosen = grouped(draft.chosen[key] ?? [], pathOfId)
+  const all = [...type.pages, ...draft.publicPages]
+  const cands = candidates(draft, type, key)
+  return chosen.map((cid) => {
+    const path = pathOfId(cid)
+    const p = all.find((x) => idOf(x.path, x.view) === cid) ?? all.find((x) => normPath(x.path) === path)
+    const sug = Object.values(draft.suggested).flat().find((x) => normPath(x.path) === path)
+    const cand = cands.find((c) => c.id === cid)
+    const named = cand?.title
+    return { path: p?.path ?? path, title: named || p?.view || sug?.title || p?.title || path, page: p, public: p ? !p.view && isPublic(draft, p) : !named, tap: cand?.tap, base: cand?.base }
+  })
+}
+/** Writes one tutorial's steps with the owner's choices (no AI, instant). */
+function stepsFor(draft: Draft, key: string, type: UserType) {
+  return fitSteps({ type: key, pages: pagesFor(draft, key, type), info: draft.info ?? '', siteName: siteNameOf(draft), startWhen: draft.startWhen, learned: useTa.getState().learned, others: draft.types.map((t) => t.name), depth: 'normal', perPage: draft.perPage ?? 2 }, draft.seconds ?? 120)
+}
 /** 5. Which pages, and when it starts. */
 function PagesStep({ draft, set }: StepProps) {
   const tuts = plan(draft)
@@ -434,13 +452,25 @@ function PagesStep({ draft, set }: StepProps) {
   }
   const ready = tuts.some(({ key }) => (draft.chosen[key] ?? []).length > 0)
   const [showPublic, setShowPublic] = useState(false)
+  // What the tour will come out as, updated as the owner changes things.
+  const estimates = useMemo(() => tuts.filter(({ key }) => (draft.chosen[key] ?? []).length).map(({ key, type }) => ({ key, steps: stepsFor(draft, key, type).length })), [draft]) // eslint-disable-line react-hooks/exhaustive-deps
   const anyPublicHidden = tuts.some(({ key, type }) => { const all = candidates(draft, type, key); return all.length > inApp(all).length && (inApp(all).length > 0 || !!draft.hasLogin || !!draft.shared) })
   return (
     <Q title="Which pages should the tutorial show?" sub={draft.shared ? `I already know your users (${draft.types.map((t) => t.name).join(', ')}). I’ve ticked the pages inside your app that they need most. Untick any you don’t want.` : 'I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.'}>
-      <p className="label mb-2">How much should it show?</p>
-      <div className="mb-6 grid grid-cols-3 gap-2">
+      <p className="label mb-2">How long should it take people?</p>
+      <div className="mb-5 flex items-center gap-4">
+        <input type="range" min={10} max={600} step={10} value={draft.seconds ?? 120} onChange={(e) => set({ seconds: +e.target.value })} className="flex-1 accent-accent" />
+        <span className="w-28 text-right text-[14px] font-medium tabular-nums">{fmtTime(draft.seconds ?? 120)}</span>
+      </div>
+      <p className="label mb-2">Things to point out on each page</p>
+      <div className="mb-5 flex items-center gap-4">
+        <input type="range" min={0} max={10} step={1} value={draft.perPage ?? 2} onChange={(e) => set({ perPage: +e.target.value })} className="flex-1 accent-accent" />
+        <span className="w-28 text-right text-[14px] font-medium tabular-nums">{(draft.perPage ?? 2) === 0 ? 'Just the page' : `Up to ${draft.perPage ?? 2}`}</span>
+      </div>
+      <p className="label mb-2">Which pages?</p>
+      <div className="mb-3 grid grid-cols-2 gap-2">
         {DEPTHS.map((d) => {
-          const on = (draft.depth ?? 'normal') === d.id
+          const on = ((draft.depth ?? 'normal') === 'simple' ? 'simple' : 'normal') === d.id
           return (
             <button key={d.id} onClick={() => set({ depth: d.id, chosen: defaultChosen(draft, d.id) })} className={cn('rounded-xl border px-3.5 py-2.5 text-left transition-colors', on ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')}>
               <span className="block text-[14px] font-medium">{d.label}</span>
@@ -449,6 +479,7 @@ function PagesStep({ draft, set }: StepProps) {
           )
         })}
       </div>
+      {estimates.length > 0 && <p className="mb-6 text-[13px] text-muted">{estimates.map((e) => `${tuts.length > 1 ? e.key + ': ' : ''}${e.steps} steps, about ${fmtTime(e.steps * SECONDS_PER_STEP)}`).join(' · ')}</p>}
       <div className="space-y-6">
         {tuts.map(({ key, type }) => {
           const all = candidates(draft, type, key)
@@ -513,17 +544,7 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
         if (done.includes(key)) continue
         const chosen = grouped(draft.chosen[key] ?? [], pathOfId)
         if (!chosen.length) continue // nothing picked for this type yet (e.g. its test account isn't set up)
-        const all = [...type.pages, ...draft.publicPages]
-        const cands = candidates(draft, type, key)
-        const pages: WritePage[] = chosen.map((cid) => {
-          const path = pathOfId(cid)
-          const p = all.find((x) => idOf(x.path, x.view) === cid) ?? all.find((x) => normPath(x.path) === path)
-          const sug = Object.values(draft.suggested).flat().find((x) => normPath(x.path) === path)
-          const cand = cands.find((c) => c.id === cid)
-          const named = cand?.title
-          return { path: p?.path ?? path, title: named || p?.view || sug?.title || p?.title || path, page: p, public: p ? !p.view && isPublic(draft, p) : !named, tap: cand?.tap, base: cand?.base }
-        })
-        const steps = writeSteps({ type: key, pages, info: draft.info ?? '', siteName: siteNameOf(draft), startWhen: draft.startWhen, learned: useTa.getState().learned, others: draft.types.map((t) => t.name), depth: draft.depth ?? 'normal' })
+        const steps = stepsFor(draft, key, type)
         const tutorial: Tutorial = {
           name: key === EVERYONE ? 'Welcome tour' : `${key} tour`,
           user_type: key === EVERYONE ? '' : key,

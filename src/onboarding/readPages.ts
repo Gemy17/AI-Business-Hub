@@ -50,12 +50,11 @@ export async function readType(t: AccessType, landed: string | undefined, onProg
 /** Reads every signed-in type again (Settings → Website sign-ins), then tells the tools. */
 export async function readAllAgain(onProgress?: (msg: string) => void) {
   const types = useAccess.getState().types.filter((t) => t.signedIn || t.setupPath)
-  let total = 0
-  for (const t of types) {
-    onProgress?.(`Reading ${t.name}…`)
-    const r = await readType(t, undefined, (n) => onProgress?.(`Reading ${t.name}… ${n} page${n === 1 ? '' : 's'}`))
-    total += r.found
-  }
+  // All user types at once (each has its own hidden window and sign-in), so it takes as long as the biggest one.
+  let seen = 0
+  onProgress?.(`Reading ${types.map((t) => t.name).join(', ')}…`)
+  const found = await Promise.all(types.map((t) => readType(t, undefined, () => { seen++; onProgress?.(`Reading your app… ${Math.ceil(seen / types.length)} screens`) }).then((r) => r.found).catch(() => 0)))
+  const total = found.reduce((a, b) => a + b, 0)
   await tellTools()
   return total
 }

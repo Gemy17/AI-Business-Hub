@@ -173,9 +173,25 @@ export type Depth = 'simple' | 'normal' | 'deep'
 export interface Phrase { title: string; text: string }
 
 /** Writes a tour for one type of user from the pages they'll see. */
-export function writeSteps({ type, pages, info, siteName, startWhen, learned = {}, others = [], depth = 'normal' }: { type: string; pages: WritePage[]; info: string; siteName: string; startWhen: string; learned?: Record<string, Phrase>; others?: string[]; depth?: Depth }): Step[] {
+export interface WriteArgs { type: string; pages: WritePage[]; info: string; siteName: string; startWhen: string; learned?: Record<string, Phrase>; others?: string[]; depth?: Depth; /** How many things to point out on each page. */ perPage?: number }
+/** Seconds a person spends on one step, on average (read it, tap). */
+export const SECONDS_PER_STEP = 6
+/** Writes a tour that takes about `seconds` to go through: fewer things per page first, then fewer pages. */
+export function fitSteps(args: WriteArgs, seconds: number): Step[] {
+  const budget = Math.max(3, Math.round(seconds / SECONDS_PER_STEP))
+  let pages = args.pages
+  for (;;) {
+    for (let per = args.perPage ?? 2; per >= 0; per--) {
+      const steps = writeSteps({ ...args, pages, perPage: per })
+      if (steps.length <= budget || (per === 0 && pages.length <= 1)) return steps.length > budget ? [...steps.slice(0, budget - 1), steps[steps.length - 1]] : steps
+      if (per === 0) break
+    }
+    pages = pages.slice(0, -1)
+  }
+}
+export function writeSteps({ type, pages, info, siteName, startWhen, learned = {}, others = [], depth = 'normal', perPage }: WriteArgs): Step[] {
   const deep = depth === 'deep'
-  const partsMax = deep ? 12 : depth === 'simple' ? 3 : 2
+  const partsMax = perPage ?? (deep ? 12 : depth === 'simple' ? 3 : 2)
   const pickMax = deep ? 12 : depth === 'simple' ? 3 : 1
   const lines = knownLines(info)
   const describeT = (label: string) => describe(label, type, lines, others)
@@ -222,7 +238,7 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
       const why = known2 || (purposeOf(part) ? `Here you can ${purposeOf(part)}` : `Here you’ll see your ${part}`)
       steps.push({ id: id(), path: wp.path, target: target(el, part), action: 'next', ...say(key(part), { title: cap(part), text: sentence(why) }) })
     }
-    const pick = [...new Map(els.map((e) => [key(e.text), e])).values()].sort((a, b) => scoreEl(b) - scoreEl(a)).filter((e) => scoreEl(e) > 0 || (deep && !used.has(key(e.text)))).slice(0, pickMax)
+    const pick = [...new Map(els.map((e) => [key(e.text), e])).values()].sort((a, b) => scoreEl(b) - scoreEl(a)).filter((e) => scoreEl(e) > 0 || ((deep || (perPage ?? 0) >= 4) && !used.has(key(e.text)))).slice(0, perPage !== undefined ? Math.max(0, perPage - shown) : pickMax)
     for (const e of pick) {
       const name = clean(e.text)
       used.add(key(name))
