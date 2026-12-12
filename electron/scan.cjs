@@ -341,4 +341,53 @@ async function fontByName(name) {
   return { family, data }
 }
 
-module.exports = { scanSite, fontByName }
+// The wide logo at the top of the website (e.g. the "JUNIOR JOBS" wordmark in the header), not the square app icon.
+const WORDMARK = `(() => {
+  const vw = innerWidth
+  const out = []
+  for (const i of document.querySelectorAll('img, svg')) {
+    const r = i.getBoundingClientRect()
+    if (r.width < 60 || r.height < 16 || r.top > 220 || r.left > vw * 0.6) continue
+    const isImg = i.tagName === 'IMG'
+    const w = isImg ? (i.naturalWidth || r.width) : r.width, h = isImg ? (i.naturalHeight || r.height) : r.height
+    if (w / h < 1.6) continue
+    const hint = /logo|brand/i.test((i.getAttribute('class') || '') + ' ' + (i.getAttribute('alt') || '') + ' ' + (i.id || '') + ' ' + (i.closest('a')?.getAttribute('href') || ''))
+    const home = !!i.closest('a[href="/"], a[href="./"], a[href="' + location.origin + '/"], header, nav')
+    let src = ''
+    if (isImg) src = i.currentSrc || i.src
+    else { const c = i.cloneNode(true); c.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); if (!c.getAttribute('width')) c.setAttribute('width', r.width); if (!c.getAttribute('height')) c.setAttribute('height', r.height); src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c.outerHTML) }
+    out.push({ src, score: (hint ? 100 : 0) + (home ? 60 : 0) - r.top / 4 - r.left / 20 + Math.min(r.width, 300) / 10 })
+  }
+  out.sort((a, b) => b.score - a.score)
+  return out.slice(0, 3).map((x) => x.src)
+})()`
+
+/** Reads just the wide header logo from a website's front page, as a data URL. */
+async function siteWordmark(rawUrl) {
+  let url = String(rawUrl || '').trim()
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url
+  const start = new URL(url)
+  if (!['http:', 'https:'].includes(start.protocol)) throw new Error('Only web addresses can be read')
+  const ses = session.fromPartition('logo-' + Date.now())
+  ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false))
+  ses.on('will-download', (e) => e.preventDefault())
+  const win = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.setAudioMuted(true)
+  try {
+    await load(win, start.origin + '/')
+    let srcs = []
+    for (let t = 0; t < 8 && !srcs.length; t++) { srcs = await win.webContents.executeJavaScript(WORDMARK); if (!srcs.length) await new Promise((r) => setTimeout(r, 700)) }
+    for (const src of srcs) {
+      if (src.startsWith('data:image/')) return src
+      const d = await fetchDataUrl(src, 900_000)
+      if (d && /^data:image\//.test(d)) return d
+    }
+    return null
+  } finally {
+    win.destroy()
+    ses.clearStorageData().catch(() => {})
+  }
+}
+
+module.exports = { scanSite, fontByName, siteWordmark }

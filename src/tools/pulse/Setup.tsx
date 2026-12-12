@@ -1,3 +1,4 @@
+import { desktop } from '@/lib/system'
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { CloudOff, Loader2 } from 'lucide-react'
@@ -45,11 +46,31 @@ function logoPng(dataUrl: string, maxW = 600): Promise<{ url: string; light: boo
         const d = g.getImageData(0, 0, c.width, c.height).data
         for (let i = 0; i < d.length; i += 16) if (d[i + 3]! > 160) { sum += (0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!) / 255; n++ }
       } catch { /* fine */ }
-      resolve({ url: c.toDataURL('image/png'), light: n > 0 && sum / n > 0.72 })
+      // The server keeps logos under 400 KB, so shrink a big one until it fits.
+      let url = c.toDataURL('image/png')
+      for (let i = 0; i < 4 && url.length > 380_000; i++) {
+        const d = document.createElement('canvas'); d.width = Math.round(c.width * 0.7); d.height = Math.round(c.height * 0.7)
+        d.getContext('2d')?.drawImage(c, 0, 0, d.width, d.height); c.width = d.width; c.height = d.height; c.getContext('2d')?.drawImage(d, 0, 0)
+        url = c.toDataURL('image/png')
+      }
+      resolve({ url, light: n > 0 && sum / n > 0.72 })
     }
     img.onerror = () => resolve(null)
     img.src = dataUrl
   })
+}
+
+/** The website's wide header logo, read once from the live front page and kept. */
+async function wordmark(url?: string): Promise<string> {
+  if (!url) return ''
+  const st = useVp.getState()
+  if (st.wordmark && st.wordmarkFor === url) return st.wordmark
+  if (!desktop?.siteWordmark) return ''
+  try {
+    const r = await desktop.siteWordmark(url)
+    if (r.ok && r.result) { useVp.getState().set({ wordmark: r.result, wordmarkFor: url }); return r.result }
+  } catch { /* use the saved logo */ }
+  return ''
 }
 
 /**
@@ -79,8 +100,11 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
   if (theme) s.radius = Math.min(20, Math.max(6, theme.radius))
   s.font = d?.bodyFont?.family || brand?.font?.family || ''
   s.head_font = brand?.headFont?.family || s.font
-  if (b?.logo) {
-    const l = await logoPng(b.logo)
+  // The pop-up shows the website's own wide header logo (like the top left of the site), not the square app icon.
+  const wide = await wordmark(b?.website?.url)
+  const logoSrc = wide || b?.logo
+  if (logoSrc) {
+    const l = await logoPng(logoSrc, 900)
     if (l) { s.logo = l.url; s.logo_bg = header || (l.light ? main : '') }
   } else s.logo_bg = header
   // The manager's design check keeps it readable and calm (white window, readable heading font).
@@ -88,7 +112,7 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
 }
 
 /** The current pop-up design: a clean centred window with icon cards. */
-const DESIGN = 4
+const DESIGN = 5
 const OLD_TEXT = new Set(['Hi there, I’m here to help.', 'What are you looking for today?', 'Thanks for letting us know!'])
 
 /**

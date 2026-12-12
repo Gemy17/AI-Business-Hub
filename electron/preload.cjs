@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('desktop', {
   setTheme: (dark, bar) => ipcRenderer.invoke('theme:set', dark, bar || null),
   scanWebsite: (url) => ipcRenderer.invoke('site:scan', url),
   getFont: (name) => ipcRenderer.invoke('font:get', name),
+  siteWordmark: (url) => ipcRenderer.invoke('site:wordmark', url),
   onScanProgress: (cb) => {
     const l = (_e, p) => cb(p)
     ipcRenderer.on('site:progress', l)
