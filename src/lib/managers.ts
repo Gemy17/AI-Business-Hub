@@ -10,7 +10,7 @@ import { persist } from 'zustand/middleware'
  * only where the tool allows AI at all. The owner turns each manager on or off in that tool's settings.
  */
 
-export type ManagedTool = 'support' | 'tutorial'
+export type ManagedTool = 'support' | 'tutorial' | 'pulse'
 
 /** What a manager decided about one item (a Q&A, a tutorial). */
 export type Verdict = 'good' | 'fixed' | 'unsure' | 'removed'
