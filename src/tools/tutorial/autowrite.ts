@@ -232,6 +232,12 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
         (p?.elements ?? []).find((e) => e.tag === 'link' && e.selector.includes(`"${next.path}"`))
       const what = describeT(nextLabel)
       const why = purposeOf(nextLabel)
+      if (!navEl && !next.page) {
+        // A page we know from the site's code but couldn't open: no button to point at, so the tour takes them there.
+        steps.push({ id: id(), path: wp.path, target: null, action: 'next', ...say('go:' + key(nextLabel), { title: `Next: ${nextLabel}`, text: sentence(`Now let’s look at ${nextLabel}${why ? `, where you ${why}` : ''}`) }) })
+        steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: nextLabel, text: sentence(what || (why ? `This is where you ${why}` : `This is your ${nextLabel} page`)) }) })
+        return
+      }
       steps.push({
         id: id(), path: wp.path, target: target(navEl, nextLabel), action: 'click',
         ...say('go:' + key(nextLabel), {

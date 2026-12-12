@@ -63,6 +63,8 @@ export interface UserType {
   scannedAt?: string
   /** The site sent this test account to a setup page (not finished signing up). */
   setupPath?: string
+  /** Page addresses from the site's own code, e.g. /jobs/:id. */
+  routes?: string[]
 }
 
 /** What the owner chose while building, kept so leaving the page loses nothing. */

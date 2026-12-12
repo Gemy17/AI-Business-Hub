@@ -11,6 +11,7 @@ import type { ScannedPage } from '@/lib/system'
 import { useSupport } from '@/tools/support/api'
 import { accessReady, useAccess } from '@/lib/access'
 import { findTypes, writeSteps, type WritePage } from './autowrite'
+import { NOT_A_TOUR_PAGE, commonTitles, isJunkView, nameFromPath, pageName, typeOfRoute } from './pages'
 import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
 
 /*
@@ -170,7 +171,7 @@ function ReadingStep({ draft, set }: StepProps) {
         // Already set up once for all tools: use those user types and sign-ins, and skip straight to the pages.
         const types: UserType[] = shared.types.map((t) => {
           const f = out.user_types.find((x) => x.name.toLowerCase() === t.name.toLowerCase())
-          return { name: t.name, description: t.description || f?.description || '', start_path: t.start_path || f?.start_path || '', email: '', password: '', signedIn: t.signedIn, pages: t.pages, scannedAt: t.scannedAt, setupPath: t.setupPath }
+          return { name: t.name, description: t.description || f?.description || '', start_path: t.start_path || f?.start_path || '', email: '', password: '', signedIn: t.signedIn, pages: t.pages, scannedAt: t.scannedAt, setupPath: t.setupPath, routes: routesOf(t, shared) }
         })
         const suggested: Draft['suggested'] = {}
         for (const p of out.pages) { const t = types.find((x) => x.name.toLowerCase() === p.user_type.toLowerCase()); if (t) (suggested[t.name] ||= []).push({ path: p.path, title: p.title }) }
@@ -321,6 +322,11 @@ function plan(draft: Draft) {
   if (draft.perType) return draft.types.map((t) => ({ key: t.name, type: t }))
   return [{ key: EVERYONE, type: { ...draft.types[0], name: EVERYONE, pages: draft.types.flatMap((t) => t.pages) } }]
 }
+/** Page addresses from the site's code, wherever the sign-in reader kept them. */
+function routesOf(t: object, shared: object): string[] {
+  const r = (x: object) => ((x as { routes?: unknown }).routes as string[] | undefined) ?? []
+  return [...new Set([...r(t), ...r(shared)].filter((x) => typeof x === 'string' && x.startsWith('/')))]
+}
 const normPath = (p: string) => p.replace(/[?#].*$/, '').replace(/\/$/, '') || '/'
 /** Is this page just the public website (same address and same content as when signed out)? */
 function isPublic(draft: Draft, page: { path: string; title?: string; text?: string }) {
@@ -335,14 +341,31 @@ const idOf = (path: string, view?: string) => normPath(path) + (view ? '#' + vie
 const pathOfId = (id: string) => id.split('#')[0]
 function candidates(draft: Draft, type: UserType, key: string): Cand[] {
   const out = new Map<string, Cand>()
-  const add = (path: string, title: string, read: boolean, pub: boolean, view?: string) => { const k = idOf(path, view); const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { id: k, path: normPath(path), title: view || title || old?.title || k, read: read || !!old?.read, public: old ? old.public && pub : pub }) }
+  const site = siteNameOf(draft)
+  const typeWords = draft.types.map((t) => t.name)
+  const common = commonTitles(draft.types.flatMap((t) => t.pages.map((p) => p.title)))
+  const add = (path: string, title: string, read: boolean, pub: boolean, view?: string) => { const k = idOf(path, view); const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { id: k, path: normPath(path), title: title || old?.title || k, read: read || !!old?.read, public: old ? old.public && pub : pub }) }
   const signedIn = type.signedIn || type.pages.some((p) => !isPublic(draft, p))
   // Pages read while signed in as this type come first: that's the real app.
-  for (const p of type.pages) add(p.path, p.title, true, !p.view && isPublic(draft, p), p.view)
+  for (const p of type.pages) {
+    if (isJunkView(p.view) || NOT_A_TOUR_PAGE.test(p.path)) continue
+    const name = pageName(p, site, typeWords, common)
+    // A "Home" tab on the Home page is the page itself.
+    if (p.view && out.get(idOf(p.path))?.title.toLowerCase() === name.toLowerCase()) continue
+    add(p.path, name, true, !p.view && isPublic(draft, p), p.view)
+  }
+  // Pages written in the site's own code for this type (including ones like /jobs/:id) that we didn't get to open.
+  if (key !== EVERYONE) {
+    for (const r of type.routes ?? []) {
+      if (NOT_A_TOUR_PAGE.test(r) || typeOfRoute(r, draft.types) !== type.name) continue
+      if (!out.has(idOf(r))) add(r, nameFromPath(r, typeWords), false, false)
+    }
+  }
   for (const p of draft.suggested[key] ?? (key === EVERYONE ? Object.values(draft.suggested).flat() : [])) {
     const pub = isPublic(draft, { path: p.path })
-    // Once signed in, only suggest pages we didn't see as public website pages.
-    if (!signedIn || !pub) add(p.path, p.title, false, pub)
+    // Once signed in, only suggest pages we didn't see as public website pages, and only this type's.
+    if (signedIn && (pub || (key !== EVERYONE && typeOfRoute(p.path, draft.types) && typeOfRoute(p.path, draft.types) !== type.name))) continue
+    add(p.path, p.title, false, pub)
   }
   for (const p of draft.publicPages) add(p.path, p.title, true, true)
   return [...out.values()]
@@ -360,8 +383,8 @@ function PagesStep({ draft, set }: StepProps) {
       const app = inApp(list)
       // Tick the pages inside the app (read ones first). Public website pages are never ticked for a site with sign-ins:
       // a tour made from them shows the front page, not the app.
-      const pool = app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read)] : draft.hasLogin || draft.shared ? [] : list
-      chosen[key] = pool.slice(0, 12).map((p) => p.id)
+      const pool = app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read && !c.path.includes(':'))] : draft.hasLogin || draft.shared ? [] : list
+      chosen[key] = pool.slice(0, 24).map((p) => p.id)
     }
     set({ chosen })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -389,7 +412,7 @@ function PagesStep({ draft, set }: StepProps) {
                     return (
                       <button key={p.id} onClick={() => toggle(key, p.id)} className={cn('flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors', on ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')}>
                         <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-md border', on ? 'border-accent bg-accent text-accent-ink' : 'border-line')}>{on && <Check className="h-3 w-3" strokeWidth={3} />}</span>
-                        <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{p.title}</span><span className="block truncate text-[12px] text-muted">{p.path}{p.id.includes('#') ? ' · tab' : ''}{p.public ? ' · public website' : p.read ? '' : ' · from what I know'}</span></span>
+                        <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{p.title}</span><span className="block truncate text-[12px] text-muted">{p.path}{p.id.includes('#') ? ' · tab' : ''}{p.public ? ' · public website' : p.read ? '' : p.path.includes(':') ? ' · opens from a list' : ' · from your site’s code'}</span></span>
                       </button>
                     )
                   })}
@@ -439,11 +462,13 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
         const chosen = draft.chosen[key] ?? []
         if (!chosen.length) continue // nothing picked for this type yet (e.g. its test account isn't set up)
         const all = [...type.pages, ...draft.publicPages]
+        const cands = candidates(draft, type, key)
         const pages: WritePage[] = chosen.map((cid) => {
           const path = pathOfId(cid)
           const p = all.find((x) => idOf(x.path, x.view) === cid) ?? all.find((x) => normPath(x.path) === path)
           const sug = Object.values(draft.suggested).flat().find((x) => normPath(x.path) === path)
-          return { path: p?.path ?? path, title: p?.view || sug?.title || p?.title || path, page: p, public: !p || (!p.view && isPublic(draft, p)) }
+          const named = cands.find((c) => c.id === cid)?.title
+          return { path: p?.path ?? path, title: named || p?.view || sug?.title || p?.title || path, page: p, public: p ? !p.view && isPublic(draft, p) : !named }
         })
         const steps = writeSteps({ type: key, pages, info: draft.info ?? '', siteName: siteNameOf(draft), startWhen: draft.startWhen, learned: useTa.getState().learned, others: draft.types.map((t) => t.name) })
         const tutorial: Tutorial = {
