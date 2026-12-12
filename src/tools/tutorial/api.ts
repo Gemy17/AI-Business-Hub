@@ -11,7 +11,7 @@ import { desktop, type ScannedPage } from '@/lib/system'
 
 export const API_URL: string = import.meta.env.VITE_TUTORIAL_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/tutorial'
 // ?v= skips copies browsers saved of an older script. Keep it in step with VERSION in widget/tutorial-ai.js.
-export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/tutorial-ai.js?v=7'
+export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/tutorial-ai.js?v=8'
 export const bridge = desktop?.tutorial
 
 export interface TaStyle {
@@ -178,12 +178,21 @@ export const START_LABEL: Record<StartWhen, string> = {
   manual: 'Only when they ask for it',
 }
 
-/** Stats shared by the tutorial list and the pinned widgets: one request every 30s. */
-const useListStore = create<{ list?: Tutorial[]; error?: string; users: number }>(() => ({ users: 0 }))
+/** Stats shared by the tutorial list and the pinned widgets: one request every 30s.
+ *  The last list is kept on this computer, so the page shows straight away and updates quietly. */
+const LIST_KEY = 'tai-list-cache'
+const cachedList = (): Tutorial[] | undefined => { try { const c = JSON.parse(localStorage.getItem(LIST_KEY) || 'null'); return c && c.secret === useTa.getState().secret ? c.list : undefined } catch { return undefined } }
+const useListStore = create<{ list?: Tutorial[]; error?: string; users: number }>(() => ({ users: 0, list: cachedList() }))
 let listTimer: ReturnType<typeof setInterval> | undefined
+/** Show a change right away (saved, switched on, deleted), before the server answers. */
+export function setTutorialList(fn: (list: Tutorial[]) => Tutorial[]) {
+  const list = fn(useListStore.getState().list ?? [])
+  useListStore.setState({ list })
+  try { localStorage.setItem(LIST_KEY, JSON.stringify({ secret: useTa.getState().secret, list })) } catch { /* full */ }
+}
 export async function refreshTutorials() {
   if (!useTa.getState().secret) return
-  try { useListStore.setState({ list: (await api<{ tutorials: Tutorial[] }>('owner.tutorials')).tutorials, error: undefined }) } catch (e) { useListStore.setState({ error: (e as Error).message }) }
+  try { const list = (await api<{ tutorials: Tutorial[] }>('owner.tutorials')).tutorials; setTutorialList(() => list); useListStore.setState({ error: undefined }) } catch (e) { useListStore.setState({ error: (e as Error).message }) }
 }
 export function useTutorials() {
   useEffect(() => {

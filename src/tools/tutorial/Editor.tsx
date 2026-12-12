@@ -7,7 +7,7 @@ import { Badge, Switch } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import scriptCode from '../../../widget/tutorial-ai.js?raw'
-import { api, bridge, newId, refreshTutorials, sessionKey, START_LABEL, styleOf, urlFor, useTa, type StartWhen, type Step, type Tutorial } from './api'
+import { api, bridge, newId, refreshTutorials, setTutorialList, sessionKey, START_LABEL, styleOf, urlFor, useTa, type StartWhen, type Step, type Tutorial } from './api'
 import { StepBubble } from './Look'
 import { learnFrom } from './autowrite'
 import { ManagerPanel } from './ManagerPanel'
@@ -41,6 +41,7 @@ export function Editor({ tutorial, onBack }: { tutorial: Tutorial; onBack: () =>
       const r = await api<{ tutorial: Tutorial }>('owner.save_tutorial', { tutorial: next })
       const merged = { ...next, ...r.tutorial, stats: t.stats }
       setT(merged); setSaved(JSON.stringify(merged))
+      setTutorialList((l) => l.map((x) => (x.id === merged.id ? merged : x)))
       // Learn the owner's wording for next time.
       useTa.getState().set({ learned: learnFrom(next.steps, useTa.getState().learned ?? {}) })
       refreshTutorials()
