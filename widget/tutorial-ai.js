@@ -9,7 +9,7 @@
  */
 (function () {
   'use strict'
-  var VERSION = 4
+  var VERSION = 5
   // The Hub's preview injects this script with window.__TUTORIAL_AI_PREVIEW set. That copy takes over;
   // a copy already on the page steps aside, and a copy that loads later does nothing.
   var PREVIEW = window.__TUTORIAL_AI_PREVIEW && !window.__TAI_PREVIEW_ON ? window.__TUTORIAL_AI_PREVIEW : null
@@ -240,26 +240,83 @@
 
   function onDocClick(e) {
     if (!run || !run.target) return
-    if (run.target === e.target || run.target.contains(e.target)) {
+    if (run.target === e.target || run.target.contains(e.target)) tapped(run.i)
+  }
+  // The highlighted thing was tapped (by them, or by us for them): move on once the app has reacted.
+  function tapped(at) {
+    if (!run || run.moving === at) return
+    run.moving = at
+    run.from = currentPath()
+    run.navWait = 0
+    // Save the next step now: if the tap loads a whole new page, the tour carries on there.
+    writeJson('s', 'tai:from', { path: run.from, step: at + 1, id: run.t.id || 'draft' })
+    if (run.preview) writeJson('s', 'tai:preview', { id: run.t.id || 'draft', i: at + 1 })
+    else saveLocal(run.t, 'started', at + 1)
+    if (ui.wrap) ui.wrap.innerHTML = ''
+    setTimeout(function () { if (run && run.i === at) go(at + 1) }, 150)
+  }
+  // Tapping anywhere (the dimmed background, or Next) moves on. On a "tap this" step we tap it for them,
+  // so the app opens the next page or tab by itself.
+  function advance() {
+    if (!run) return
+    var step = run.t.steps[run.i]
+    if (step && step.action === 'click' && run.target && run.target.isConnected) {
+      var t = run.target
+      var c = (t.closest && t.closest('a[href],button,[role="button"],[role="tab"],[role="link"],[role="menuitem"],[onclick],label,summary')) || t
       var at = run.i
-      run.from = currentPath()
-      // Save the next step now: if the tap loads a whole new page, the tour carries on there.
-      writeJson('s', 'tai:from', { path: run.from, step: at + 1, id: run.t.id || 'draft' })
-      if (run.preview) writeJson('s', 'tai:preview', { id: run.t.id || 'draft', i: at + 1 })
-      else saveLocal(run.t, 'started', at + 1)
-      setTimeout(function () { if (run && run.i === at) go(at + 1) }, 120)
+      try { c.click() } catch (e) {}
+      // Some apps react to pointer events rather than click.
+      if (run && run.i === at && run.moving !== at) tapped(at)
+      return
     }
+    go(run.i + 1)
+  }
+  // Open a page of the app ourselves: in-app first (no reload), a full load if the app doesn't react.
+  function openPage(path) {
+    if (!path || path.indexOf(':') >= 0 || path.indexOf('*') >= 0) return false
+    var before = document.body ? document.body.innerText.slice(0, 2000) : ''
+    if (run) { run.from = currentPath(); run.navWait = 0; writeJson('s', 'tai:from', { path: run.from, step: run.i, id: run.t.id || 'draft' }) }
+    try {
+      history.pushState(history.state, '', path)
+      dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+    } catch (e) { location.href = path; return true }
+    setTimeout(function () {
+      var now = document.body ? document.body.innerText.slice(0, 2000) : ''
+      if (now === before) location.href = path
+    }, 2500)
+    return true
   }
 
   // The page has finished loading: no spinner or skeleton showing, and the words on it stopped changing.
-  var lastLen = -1, sameFor = 0
-  function settled() {
-    var busy = document.querySelector('[aria-busy="true"],[role="progressbar"],[class*="skeleton" i],[class*="spinner" i],[class*="loading" i],[class*="shimmer" i],[class*="pulse" i]')
-    if (busy) { var r = busy.getBoundingClientRect(); if (r.width > 8 && r.height > 8 && getComputedStyle(busy).visibility !== 'hidden') { sameFor = 0; return false } }
+  var lastLen = -1, sameFor = 0, busySince = null
+  var BUSY = '[aria-busy="true"],[role="progressbar"],[class*="animate-spin"],[class*="spinner" i],[class*="skeleton" i],[class*="loading" i],[class*="loader" i],[class*="shimmer" i],[class*="animate-pulse"]'
+  function busyNow() {
+    var all = document.querySelectorAll(BUSY)
+    for (var i = 0; i < all.length && i < 200; i++) {
+      var e = all[i]
+      if (inUs(e) || /pulse-once/.test(e.getAttribute('class') || '')) continue
+      var r = e.getBoundingClientRect()
+      if (r.width < 12 || r.height < 12 || r.bottom < 0 || r.top > innerHeight) continue
+      var cs = getComputedStyle(e)
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue
+      // A small pulsing badge or dot is decoration, not a loading screen; spinners count at any size.
+      var spin = /spin|spinner|progressbar|loader/i.test((e.getAttribute('class') || '') + (e.getAttribute('role') || ''))
+      if (!spin && r.width * r.height < 2500) continue
+      return true
+    }
+    return false
+  }
+  function settled(since) {
+    if (busyNow()) {
+      // Something that keeps "loading" for over 6 seconds is part of the page (an animation), not a loading screen.
+      if (busySince === null) busySince = Date.now()
+      if (Date.now() - busySince < 6000) { sameFor = 0; return false }
+    } else busySince = null
     var len = document.body ? document.body.innerText.length : 0
     if (len === lastLen && len > 0) sameFor++; else sameFor = 0
     lastLen = len
-    return sameFor >= 3
+    // Words that keep changing (a clock, a slideshow) shouldn't hold the tour up for long.
+    return sameFor >= 3 || (since && Date.now() - since > 1500)
   }
 
   function show() {
@@ -272,21 +329,30 @@
     ui.wrap.innerHTML = ''
     run.target = null
     // Wait out loading screens (when the app opens and between pages) before showing anything.
-    if (!settled() && (run.waits = (run.waits || 0) + 1) < 60) { run.findTimer = setTimeout(show, 150); return }
+    if (!run.waits) run.waitFrom = Date.now()
+    if (!settled(run.waitFrom) && (run.waits = (run.waits || 0) + 1) < 60) { run.findTimer = setTimeout(show, 150); return }
     run.waits = 0
     var here = currentPath()
     run.alias = run.alias || readJson('s', 'tai:alias', {})
     var onPage = function (st) { return !st.path || pathMatches(st.path, here) || run.alias[st.path] === here }
     if (!onPage(step)) {
+      // A tap is still opening the next page: wait for the address to change (about 2 seconds).
+      if (run.from && here === run.from && (run.navWait = (run.navWait || 0) + 1) < 14) { run.findTimer = setTimeout(show, 150); return }
       // They went to another page (by the highlighted button or on their own): carry on with the first step for that page.
-      for (var j = run.i + 1; j < run.t.steps.length; j++) {
+      for (var j = run.i + 1; !run.back && j < run.t.steps.length; j++) {
         if (run.t.steps[j].path && pathMatches(run.t.steps[j].path, here)) { run.i = j; persist(); return show() }
       }
-      // A tap that took them to a new page no step names exactly: that page is this step's page.
-      if (run.from && here !== run.from && step.path) { run.alias[step.path] = here; writeJson('s', 'tai:alias', run.alias) }
-      else return paused(step)
+      var fixed = step.path && step.path.indexOf(':') < 0 && step.path.indexOf('*') < 0
+      if (run.from && here !== run.from && step.path && !fixed) {
+        // A tap opened one item of a list (e.g. /jobs/123 for /jobs/:id): this page is that step's page.
+        run.alias[step.path] = here; writeJson('s', 'tai:alias', run.alias)
+      } else if (fixed && !run.opened && (run.from || run.back)) {
+        // The step is on another page: take them there.
+        run.opened = step.path
+        if (openPage(step.path)) { run.findTimer = setTimeout(show, 200); return }
+      } else return paused(step)
     }
-    run.from = null
+    run.from = null; run.opened = null; run.navWait = 0; run.moving = null; run.back = false
     var tries = 0
     var look = function () {
       if (!run || run.t.steps[run.i] !== step) return
@@ -320,13 +386,13 @@
       var r0 = target.getBoundingClientRect()
       if (r0.top < 0 || r0.bottom > innerHeight) { try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }) } catch (e) { target.scrollIntoView() } }
       var hole = el('div', 'hole'); hole.appendChild(el('div', 'ring')); ui.wrap.appendChild(hole)
-      ui.blocks = [0, 1, 2, 3].map(function () { var b = el('div', 'block'); ui.wrap.appendChild(b); return b })
+      ui.blocks = [0, 1, 2, 3].map(function () { var b = el('div', 'block'); b.onclick = advance; ui.wrap.appendChild(b); return b })
       ui.hole = hole
       document.removeEventListener('click', onDocClick, true)
       document.addEventListener('click', onDocClick, true)
     } else {
       ui.wrap.appendChild(el('div', 'shade fade'))
-      var full = el('div', 'block'); full.style.inset = '0'; ui.wrap.appendChild(full)
+      var full = el('div', 'block'); full.style.inset = '0'; full.onclick = advance; ui.wrap.appendChild(full)
       ui.hole = null; ui.blocks = null
     }
     var hasWho = style.character !== 'none'
@@ -341,12 +407,12 @@
     card.appendChild(el('p', 'title', esc(step.title)))
     card.appendChild(el('p', 'text', esc(step.text)))
     var skipB = el('button', 'skip', 'Skip tour'); skipB.onclick = skip; card.appendChild(skipB)
-    if (step.action === 'click' && target) card.appendChild(el('p', 'hint', 'Tap the highlighted spot to keep going'))
+    card.onclick = function (e) { if (e.target === card || e.target.className === 'text' || e.target.className === 'title') advance() }
     var foot = el('div', 'foot')
     var n = run.t.steps.length
     foot.appendChild(el('span', 'count', (run.i + 1) + ' of ' + n))
-    if (run.i > 0) { var back = el('button', 'btn ghost', 'Back'); back.onclick = function () { go(run.i - 1) }; foot.appendChild(back) }
-    var next = el('button', 'btn', run.i === n - 1 ? 'Done' : 'Next'); next.onclick = function () { go(run.i + 1) }
+    if (run.i > 0) { var back = el('button', 'btn ghost', 'Back'); back.onclick = function () { var b = run.i - 1; if (b > 0 && run.t.steps[b].action === 'click' && run.t.steps[b].path !== run.t.steps[run.i].path) b--; run.back = true; go(b) }; foot.appendChild(back) }
+    var next = el('button', 'btn', run.i === n - 1 ? 'Done' : 'Next'); next.onclick = advance
     foot.appendChild(next)
     card.appendChild(foot)
     tip.appendChild(card)

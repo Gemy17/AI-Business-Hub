@@ -14,7 +14,7 @@ function serverKey() {
 }
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
 // The current script version (see VERSION in widget/tutorial-ai.js). Older cached copies reload themselves.
-const SCRIPT_VERSION = 4
+const SCRIPT_VERSION = 5
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
