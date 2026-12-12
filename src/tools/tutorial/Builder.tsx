@@ -481,7 +481,7 @@ function PagesStep({ draft, set }: StepProps) {
           )
         })}
       </div>
-      {estimates.length > 0 && <p className="mb-6 text-[13px] text-muted">{estimates.map((e) => `${tuts.length > 1 ? e.key + ': ' : ''}${e.steps} steps, about ${fmtTime(e.steps * SECONDS_PER_STEP)}`).join(' · ')}</p>}
+      {estimates.length > 0 && <p className="mb-6 text-[13px] text-muted">{estimates.map((e) => `${tuts.length > 1 ? e.key + ': ' : ''}${e.steps} steps, about ${fmtTime(e.steps * SECONDS_PER_STEP)}`).join(' · ')}{estimates.some((e) => e.steps * SECONDS_PER_STEP > (draft.seconds ?? 120) * 1.15) ? '. A bit longer than you picked, so it can show every page you ticked.' : ''}</p>}
       <div className="space-y-6">
         {tuts.map(({ key, type }) => {
           const all = candidates(draft, type, key)

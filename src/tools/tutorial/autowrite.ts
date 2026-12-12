@@ -176,18 +176,18 @@ export interface Phrase { title: string; text: string }
 export interface WriteArgs { type: string; pages: WritePage[]; info: string; siteName: string; startWhen: string; learned?: Record<string, Phrase>; others?: string[]; depth?: Depth; /** How many things to point out on each page. */ perPage?: number }
 /** Seconds a person spends on one step, on average (read it, tap). */
 export const SECONDS_PER_STEP = 6
-/** Writes a tour that takes about `seconds` to go through: fewer things per page first, then fewer pages. */
+/**
+ * Writes a tour that takes about `seconds` to go through, by pointing out fewer things on each page.
+ * It never leaves out a page the owner ticked: if every page can't fit, the tour runs a bit longer.
+ */
 export function fitSteps(args: WriteArgs, seconds: number): Step[] {
   const budget = Math.max(3, Math.round(seconds / SECONDS_PER_STEP))
-  let pages = args.pages
-  for (;;) {
-    for (let per = args.perPage ?? 2; per >= 0; per--) {
-      const steps = writeSteps({ ...args, pages, perPage: per })
-      if (steps.length <= budget || (per === 0 && pages.length <= 1)) return steps.length > budget ? [...steps.slice(0, budget - 1), steps[steps.length - 1]] : steps
-      if (per === 0) break
-    }
-    pages = pages.slice(0, -1)
+  let steps: Step[] = []
+  for (let per = args.perPage ?? 2; per >= 0; per--) {
+    steps = writeSteps({ ...args, perPage: per })
+    if (steps.length <= budget) return steps
   }
+  return steps
 }
 export function writeSteps({ type, pages, info, siteName, startWhen, learned = {}, others = [], depth = 'normal', perPage }: WriteArgs): Step[] {
   const deep = depth === 'deep'
@@ -321,7 +321,7 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
     text: help ? `That’s the tour. If you get stuck, tap ${clean(help.text)}.` : helpKnown ? `That’s the tour. If you get stuck, look for ${helpKnown}.` : 'That’s the tour. Have fun, and come back to it any time.',
   })
   // Long enough to cover every page they picked, short enough to finish.
-  const most = depth === 'deep' ? 250 : depth === 'normal' ? 120 : 45
+  const most = depth === 'deep' ? 250 : depth === 'normal' ? 400 : 45
   return steps.length > most ? [...steps.slice(0, most - 1), steps[steps.length - 1]] : steps
 }
 
