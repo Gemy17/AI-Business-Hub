@@ -73,12 +73,13 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
   const [busyAll, setBusyAll] = useState(false)
   // Generate new questions: the owner picks how many. Free: they come from the website and documents.
   const [genOpen, setGenOpen] = useState(false)
-  const [howMany, setHowMany] = useState<'25' | '50' | '100' | '200'>('50')
+  const [howMany, setHowMany] = useState<'25' | '50' | '100' | '200' | '500'>('50')
   const generate = async () => {
     setBusy(true)
     try {
-      const r = await api<{ added: number; total: number }>('owner.qa_generate', { count: Number(howMany) })
+      const r = await api<{ added: number; total: number; full?: boolean }>('owner.qa_generate', { count: Number(howMany) })
       if (r.added >= Number(howMany)) toast.success(`Added ${r.added} new questions to check.`)
+      else if (r.full) toast(`Added ${r.added} new questions. Your list is full (1,000 questions).`)
       else if (r.added) toast(`Added ${r.added} new questions. That's everything in your info for now. Add more FAQs, guides or documents in Knowledge to get more.`)
       else toast('No new questions left in your info. Add more FAQs, guides or documents in Knowledge, then try again.')
       setGenOpen(false)
@@ -102,7 +103,7 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
           {genOpen && (
             <div className="mt-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-line p-3 text-[13.5px] text-muted">
               <span>How many new questions?</span>
-              <Segmented id="qa-gen" value={howMany} onChange={setHowMany} options={(['25', '50', '100', '200'] as const).map((v) => ({ value: v, label: v }))} />
+              <Segmented id="qa-gen" value={howMany} onChange={setHowMany} options={(['25', '50', '100', '200', '500'] as const).map((v) => ({ value: v, label: v }))} />
               <Button size="sm" variant="accent" loading={busy} onClick={generate}><Wand2 className="h-4 w-4" /> Generate</Button>
               <button className="text-muted hover:text-ink" onClick={() => setGenOpen(false)}>Cancel</button>
             </div>
