@@ -41,7 +41,7 @@ export function LearnedPage() {
   const runManager = async (all = false) => {
     setMgr((m) => ({ ...m, busy: true, error: undefined }))
     try {
-      const last = await runSupportManager({ all, suggest: all || unchecked >= 20 ? 5 : 0 })
+      const last = await runSupportManager({ all })
       setMgr({ busy: false, last })
       if (last.fixed || last.removed || last.added) changed()
     } catch (e) { setMgr({ busy: false, error: (e as Error).message }) }

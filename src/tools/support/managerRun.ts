@@ -1,6 +1,6 @@
 import { useManagers, type Review } from '@/lib/managers'
 import { API_URL, api, useSupport, type LearnedAnswer } from './api'
-import { check, passages, priceFix, qaSig, type Check, type Tone } from './manager'
+import { check, groupByTopic, passages, priceFix, qaSig, type Check, type Tone } from './manager'
 
 /*
  * Runs the Support AI manager over the Q&A list: free checks first, then the AI only for the ones still unsure,
@@ -43,23 +43,11 @@ async function run({ all = false, suggest = 0 }: { all?: boolean; suggest?: numb
   const opts = { tone: (kn.tone || 'simple') as Tone, businessName: kn.business_name, userTypes: kn.user_types.split(',').map((x) => x.trim()).filter(Boolean) }
   const checks = check(items.map((a) => ({ id: a.id, question: a.question, answer: a.answer, status: a.status })), answers, ps, opts)
 
-  // The AI looks only at what the free checks couldn't settle.
-  const unsure = checks.filter((c) => c.verdict === 'unsure')
+  // Gemy's rule: the managers are FREE. No AI is ever called; what the code checks can't settle is left for the
+  // owner, with the reasons.
   const ai = new Map<string, { verdict: 'good' | 'fix' | 'remove'; question: string; answer: string; note: string }>()
-  let suggestions: { question: string; answer: string }[] = []
-  if (unsure.length || suggest) {
-    try {
-      const r = await refine<{ results: { id: string; verdict: 'good' | 'fix' | 'remove'; question: string; answer: string; note: string }[]; suggestions: typeof suggestions; cost: number }>('support.ai', {
-        items: unsure.map((c) => ({ id: c.id, question: c.question, answer: c.answer, concerns: c.concerns })),
-        questions: answers.map((a) => a.question),
-        suggest,
-      })
-      for (const x of r.results) ai.set(x.id, x)
-      suggestions = r.suggestions
-      sum.usedAI = true
-      sum.cost = r.cost
-    } catch { /* No AI right now: the unsure ones are left for the owner, with the reasons. */ }
-  }
+  const suggestions: { question: string; answer: string }[] = []
+  void suggest
 
   const now = new Date().toISOString()
   const changes: { id: string; question?: string; answer?: string; remove?: boolean; reopen?: boolean }[] = []
@@ -118,19 +106,8 @@ export async function approvePassed(answers: LearnedAnswer[]) {
   return ids.length
 }
 
-export interface InsightGroup { name: string; question_ids: string[]; top_question: string }
-const insightCache: { sig?: string; groups?: InsightGroup[] } = {}
-/**
- * The manager groups real customer questions by topic (for the Insights page). One small AI request, and only
- * when the questions changed since last time (cached for this session of the app). Throws if the AI can't run,
- * so the page can fall back to its free groups.
- */
-export async function groupQuestions(questions: { id: string; text: string; count: number }[]): Promise<InsightGroup[]> {
-  const list = questions.slice(0, 300)
-  const sig = qaSig(list.map((q) => q.id).sort().join(','), '')
-  if (insightCache.sig === sig && insightCache.groups) return insightCache.groups
-  const r = await refine<{ groups: InsightGroup[] }>('support.insights', { questions: list })
-  insightCache.sig = sig
-  insightCache.groups = r.groups
-  return r.groups
+export type { InsightGroup } from './manager'
+/** The manager groups real customer questions by topic for the Insights page. Free: plain code, no AI. */
+export async function groupQuestions(questions: { id: string; text: string; count: number }[]) {
+  return groupByTopic(questions)
 }
