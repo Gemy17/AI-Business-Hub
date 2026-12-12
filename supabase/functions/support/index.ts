@@ -411,7 +411,7 @@ function variantsOf(question: string) {
   const who = tag ? tag[1] : ''
   const q = question.replace(/\s*\([^)]*\)\s*$/, '').replace(/\?+$/, '').trim()
   const asWho = (t: string) => who ? `As a ${who}, ${t.charAt(0).toLowerCase()}${t.slice(1)}` : ''
-  const add = (...xs: string[]) => { for (const x of xs) if (x && x.length <= 160) out.push(/[?.!]$/.test(x) || /^(I want|I'd like|I need|I can't|Help|Tell me|Explain|Show me)\b/.test(x) ? x : x + '?') }
+  const add = (...xs: string[]) => { for (const x of xs) if (x && x.length <= 160) out.push(/[?.!]$/.test(x) || /^(I want|I'd like|I need|I can't|Help|Tell me|Explain|Show me|Give me)\b/.test(x) ? x : x + '?') }
   let m: RegExpMatchArray | null
   if ((m = q.match(/^How (?:do|can) I (.+)$/i))) { const x = m[1]; add(`How can I ${x}`, `Where do I ${x}`, `I want to ${x}`, `What are the steps to ${x}`, `Help me ${x}`, `Is there a way to ${x}`, asWho(`How do I ${x}`), `How would I ${x}`) }
   else if ((m = q.match(/^Can (I|my \w+|\w+s|a \w+|an \w+|the \w+) (.+)$/i))) { const [sub, x] = [m[1], m[2]]; const me = /^I$/i.test(sub); add(me ? `Am I able to ${x}` : `Are ${sub} able to ${x}`, me ? `Is it possible to ${x}` : `Is it possible for ${sub.toLowerCase()} to ${x}`, me ? `Is there a way to ${x}` : '', me ? `How do I ${x}` : `How can ${sub} ${x}`, me ? asWho(`Can I ${x}`) : '', me ? `Am I allowed to ${x}` : `Are ${sub} allowed to ${x}`) }
@@ -422,6 +422,11 @@ function variantsOf(question: string) {
   else if ((m = q.match(/^What happens if (.+)$/i))) { const x = m[1]; add(`What if ${x}`, `What do I do if ${x}`, `If ${x}, what happens`) }
   else if ((m = q.match(/^(?:Do|Does) (.+?) (?:need|have) to (.+)$/i))) { const [sub, x] = [m[1], m[2]]; add(`${/^I$/i.test(sub) ? 'Do I' : `Do ${sub}`} have to ${x}`, `Is it required to ${x}`, `${/^I$/i.test(sub) ? 'Must I' : `Must ${sub}`} ${x}`) }
   else if ((m = q.match(/^Why (?:can't|cannot|don't|doesn't) (I|my \w+) (.+)$/i))) { const [sub, x] = [m[1], m[2]]; add(`${sub} can't ${x}`, `Why am I not able to ${x}`, `Help, ${sub.toLowerCase() === 'i' ? 'I' : sub} can't ${x}`) }
+  else if ((m = q.match(/^How does (.+?) work$/i))) { const x = m[1]; add(`How do ${x} work`.replace(/^How do (the|a|an) /i, 'How does $1 '), `Explain how ${x} works`, `What is ${x}`, `Tell me how ${x} works`) }
+  else if ((m = q.match(/^What (types|kinds|sort) of (.+)$/i))) { const x = m[2]; add(`What kinds of ${x}`, `Which ${x}`, `What ${x}`.replace(/^What (\S+) can/, 'What $1 can'), `Give me examples of ${x.replace(/\s+(can|do|are|is)\b.*$/, '')}`) }
+  else if ((m = q.match(/^Who (can|is|are|do|does) (.+)$/i))) { add(`Which people ${m[1]} ${m[2]}`, `Who exactly ${m[1]} ${m[2]}`) }
+  else if ((m = q.match(/^How long (?:does|do|will) (.+?) take$/i))) { const x = m[1]; add(`How quickly ${/s$/.test(x) ? 'are' : 'is'} ${x} done`, `How much time does ${x} take`, `When will ${x} be done`) }
+  else if ((m = q.match(/^What (?:if|should I do if) (.+)$/i))) { const x = m[1]; add(`What happens if ${x}`, `What do I do if ${x}`) }
   else if ((m = q.match(/^Is (.+)$/i))) { add(`Is it true that ${m[1].replace(/^(\S+) (\S+)/, '$1 is $2')}`) }
   return out.filter((x) => normQ(x) !== normQ(question))
 }
@@ -989,7 +994,7 @@ async function handle(body: any) {
       const qa = await allRows<any>((f, t) => db.from('answers').select('id, question, topic').eq('bot_id', b.id).neq('status', 'rejected').order('id').range(f, t))
       const pairs = qa.map((x) => ({ q: x.question, a: x.topic || '', id: x.id }))
       const ignore = new Set(words(b.business_name ?? ''))
-      const SMALL = /^(hi+|hey+|hello|yo|sup|thanks?|thank you|ty|ok(ay)?|yes|yeah|yep|no|nope|cool|great|nice|bye|test(ing)?|lol|k)\b[\s!.?]*$/i
+      const SMALL = /^(hi+|hey+|hello|yo|sup|thanks?|thank you|ty|ok(ay)?|yes|yeah|yep|no|nope|cool|great|nice|bye|test(ing)?|lol|k)\b[\s!.?]*$|^(hi+|hey+|hello|yo)\b.{0,25}\b(going|you|up|doing|day)\b[\s!.?]*$/i
       type Q = { id: string; text: string; count: number; group: string; saved: number; ai: number; team: number }
       const byKey = new Map<string, Q>()
       const outcome = { saved: 0, ai: 0, team: 0 }
