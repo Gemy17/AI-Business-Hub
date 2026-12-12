@@ -100,6 +100,34 @@ function fitTone(a: string, tone: Tone) {
   return text.length >= 25 ? text : ''
 }
 
+const PRICE_Q = /\b(how much|cost|costs|price|prices|pay|pays|paid|charge|rate|rates|earn|fee)\b/i
+// The business's info says prices aren't fixed: they're suggested, or someone else sets them.
+const FLEXIBLE = /suggested|starting price|set the (final )?(pay|price)|set by the|depends on the job|prices? (can )?var(y|ies)|negotiable/i
+const HEDGED = /depend|set by|usually|from about|starts? (at|from)|around|between|\$\d+(\.\d+)? to \$\d+/i
+/** Who sets the price, from the info ("Posters set the final pay" -> "Poster"). */
+function priceSetter(knowledge: string) {
+  const m = /\b([A-Z][a-z]{2,20}?)s? (?:set|sets|choose|chooses|decide|decides) the (?:final )?(?:pay|price|rate)/.exec(knowledge) ?? /set by the ([A-Z][a-z]{2,20})/.exec(knowledge)
+  return m ? m[1] : ''
+}
+/**
+ * A price answer that states one fixed amount, when the info says prices aren't fixed, misleads customers
+ * (they won't actually pay exactly that). It becomes: "It depends on the job and is set by the Poster. It's usually
+ * $15 to $30 an hour." with the range from the info, or "It usually starts from about $15 for 45 mins." when the
+ * info only gives a starting price. Never a made-up range.
+ */
+export function priceFix(q: string, a: string, raw: string) {
+  if (!PRICE_Q.test(q) || !/\$\d/.test(a) || HEDGED.test(a) || !FLEXIBLE.test(raw)) return ''
+  const setter = priceSetter(raw)
+  const lead = setter ? `It depends on the job and is set by the ${setter}.` : 'It depends on the job.'
+  // The thing being asked about ("tech help"), to find its line in the info.
+  const subject = q.replace(/^(as an? \w+, )?/i, '').replace(/^(how much|what)\s+(is|are|does|do|for)?\s*(it|the|a|an)?\s*(cost|price|pay)?\s*(for|of)?\s*/i, '').replace(/\b(cost|costs|pay|pays|charge)\b.*$/i, '').replace(/[?.]+$/, '').trim().toLowerCase()
+  const lines = raw.split(/\n|(?<=\.)\s+/).filter((l) => subject && l.toLowerCase().includes(subject))
+  const range = lines.map((l) => /\$(\d+(?:\.\d+)?) to \$(\d+(?:\.\d+)?)([^.,;(]{0,20})/.exec(l)).find(Boolean)
+  if (range) return `${lead} It's usually $${range[1]} to $${range[2]}${range[3].trimEnd()}.`
+  const amt = /\$\d+(?:\.\d+)?(?:\s*(?:for \d+ ?(?:mins?|minutes|hours?|hrs?)|per hour|an hour|per job|each))?/i.exec(a)
+  return amt ? `${lead} It usually starts from about ${amt[0]}.` : ''
+}
+
 /**
  * Checks every Q&A that's waiting for the owner. `all` is the whole list (approved ones too), so repeats of
  * approved questions are caught. Returns what to do with each one.
@@ -111,7 +139,8 @@ export function check(items: QA[], all: QA[], ps: Passage[], o: { tone: Tone; bu
   const ignore = new Set(words(o.businessName).filter((w) => !typeWords.has(w)))
   const kw = (s: string) => words(s).filter((w) => !ignore.has(w))
   const single = (t: string) => t.replace(/ies$/i, 'y').replace(/s$/i, '')
-  const knowledgeText = ps.map((p) => p.text).join('\n').toLowerCase()
+  const rawKnowledge = ps.map((p) => p.text).join('\n')
+  const knowledgeText = rawKnowledge.toLowerCase()
   const seen: { id: string; ws: Set<string>; aws: Set<string>; approved: boolean }[] = all
     .filter((x) => x.status === 'approved')
     .map((x) => ({ id: x.id, ws: new Set(kw(x.question)), aws: new Set(words(x.answer)), approved: true }))
@@ -202,6 +231,10 @@ export function check(items: QA[], all: QA[], ps: Passage[], o: { tone: Tone; bu
       if (!knowledgeText.includes(bare.toLowerCase())) { concerns.push(`“${bare}” isn’t in your website or documents`); break }
     }
 
+    // (After the truth checks, which look at the answer's own facts.)
+    // Prices that aren't fixed: say it depends and who sets it, with the range (never one exact amount).
+    const pf = priceFix(q, a, rawKnowledge)
+    if (pf) { a = pf; notes.push('Prices aren’t fixed, so it now says it depends on the job, who sets it, and the usual price') }
     seen.push({ id: it.id, ws: qws, aws: new Set(words(a)), approved: false })
     const verdict: Check['verdict'] = remove ? 'removed' : concerns.length ? 'unsure' : notes.length ? 'fixed' : 'good'
     out.push({ id: it.id, verdict, question: q, answer: a, notes: remove ? [remove] : verdict === 'good' ? ['Checked: a real customer question, true to your info, right tone'] : notes, concerns: remove ? [] : concerns })

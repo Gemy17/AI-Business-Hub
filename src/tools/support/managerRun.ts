@@ -1,6 +1,6 @@
 import { useManagers, type Review } from '@/lib/managers'
 import { API_URL, api, useSupport, type LearnedAnswer } from './api'
-import { check, passages, qaSig, type Check, type Tone } from './manager'
+import { check, passages, priceFix, qaSig, type Check, type Tone } from './manager'
 
 /*
  * Runs the Support AI manager over the Q&A list: free checks first, then the AI only for the ones still unsure,
@@ -62,7 +62,7 @@ async function run({ all = false, suggest = 0 }: { all?: boolean; suggest?: numb
   }
 
   const now = new Date().toISOString()
-  const changes: { id: string; question?: string; answer?: string; remove?: boolean }[] = []
+  const changes: { id: string; question?: string; answer?: string; remove?: boolean; reopen?: boolean }[] = []
   const out: Record<string, Review> = {}
   const final = (c: Check) => {
     const x = ai.get(c.id)
@@ -80,6 +80,17 @@ async function run({ all = false, suggest = 0 }: { all?: boolean; suggest?: numb
     out[c.id] = { verdict: c.verdict, notes, by: c.by, at: now, sig: qaSig(c.question, c.answer) }
     sum.checked++
     sum[c.verdict === 'removed' ? 'removed' : c.verdict]++
+  }
+
+  // Approved answers that give one fixed price when prices aren't fixed: fixed and sent back to "to check".
+  const raw = ps.map((p) => p.text).join('\n')
+  for (const a of answers) {
+    if (a.status !== 'approved') continue
+    const fixed = priceFix(a.question, a.answer, raw)
+    if (!fixed) continue
+    changes.push({ id: a.id, question: a.question, answer: fixed, reopen: true })
+    out[a.id] = { verdict: 'fixed', notes: ['Prices aren’t fixed, so it now says it depends on the job, who sets it, and the usual price. Please approve it again'], by: 'code', at: now, sig: qaSig(a.question, fixed) }
+    sum.fixed++
   }
 
   // Missing questions the AI found: the free checks look at them too, and only clean ones go in.
