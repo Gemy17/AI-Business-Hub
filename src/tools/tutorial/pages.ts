@@ -10,7 +10,7 @@ const human = (seg: string) => { const w = seg.replace(/[-_]+/g, ' ').replace(/(
 
 /** Buttons from tips pop-ups and the like, which aren't real tabs or pages. */
 export const JUNK_VIEW = /\b(skip|tips?|got it|dismiss|close|next|previous|prev|back|done|ok|okay|cancel|later|maybe later|not now|continue|start tour|tour)\b/i
-export const isJunkView = (view?: string) => !!view && view.split('›').some((v) => JUNK_VIEW.test(clean(v)))
+export const isJunkView = (view?: string) => !!view && view.split(/[›>]/).some((v) => JUNK_VIEW.test(clean(v)))
 
 /** A readable name from an address: /junior/jobs/:jobId → "Job details", /poster/jobs/new → "New job". */
 export function nameFromPath(path: string, typeWords: string[] = []) {
@@ -35,7 +35,7 @@ export function nameFromPath(path: string, typeWords: string[] = []) {
 
 /** The best name for a page we read: the tab's words, a real heading, or the address. */
 export function pageName(p: { path: string; title?: string; view?: string }, siteName: string, typeWords: string[], commonTitles: Set<string>) {
-  if (p.view) return clean(p.view.split('›').pop() || p.view)
+  if (p.view) return clean(p.view.split(/[›>]/).pop() || p.view)
   const t = clean(p.title || '').split(' · ')[0]
   const generic = !t || commonTitles.has(t.toLowerCase()) || (siteName && t.toLowerCase() === siteName.toLowerCase()) || t.length > 40
   return generic ? nameFromPath(p.path, typeWords) : t
