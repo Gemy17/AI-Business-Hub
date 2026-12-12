@@ -121,6 +121,7 @@ ${visitorType ? `- This visitor is signed in as a ${visitorType}. Answer only fo
 ${page?.url ? `- The visitor is on this page now: ${page.url}${page.hint ? ` ("${page.hint}")` : ''}. Use it to work out what they mean.
 ` : ''}- When it fits naturally, end with one short, friendly tip that helps them get more out of ${name} or grow it (e.g. a feature that helps, a way to get more results, inviting someone who'd benefit). At most one line, only from the knowledge, and never on complaints, safety, refunds or when handing off.
 - For "how do I..." questions, give numbered steps naming the exact buttons and pages, as written in the knowledge.
+- Prices and pay: when the amount isn't fixed (it depends on the job, or someone else such as the customer or poster sets it), never give one exact amount as if it's what they'll pay. Say it depends on the job and who sets it, then give the usual range from the knowledge (e.g. "usually $15 to $30 an hour"), or "usually starts from about $X" when the knowledge only gives a starting or suggested price.
 - Never invent anything: no made-up prices, dates, policies, rules, contact details, or anything about a person's own account, payment or job. Every fact in your reply must come from the knowledge.
 - Plain text only: no markdown headings or tables. Simple numbered lists are fine.
 - If someone describes an emergency or immediate danger, tell them to call 000 first, and hand off.
@@ -414,11 +415,21 @@ function extractMore(text: string, topic: string, tidy: (t: string) => string, s
       }
       continue
     }
-    // Prices: "Label: $15 for 45 mins. Other label: $20." under a heading about prices.
-    if (/price|pricing|cost|rates|fees/i.test(heading) && /^[-*]\s/.test(line)) {
+    // Prices: "Label: $15 for 45 mins. Other label: $20." under a heading about prices. When they're only starting or
+    // suggested prices, the answer says "usually starts from about" and who sets the real price, never one fixed amount.
+    if (/price|pricing|cost|rates|fees|pay\b/i.test(heading) && /^[-*]\s/.test(line)) {
+      const loose = /start|suggest|from|base|guide|typical|usual|approx/i.test(heading)
+      let note = ''
+      if (loose) for (let j = i + 1; j < lines.length && !/^#/.test(lines[j]); j++) { const l = lines[j].trim(); if (l && !/^[-*]\s/.test(l) && /\b(set|sets|depend|quote|agree)/i.test(l)) { note = tidy(l); break } }
       for (const part of line.replace(/^[-*]\s+/, '').split(/(?<=\.)\s+(?=[A-Z])/)) {
         const m = part.match(/^([A-Z][\w /&'-]{2,40}):\s*(.*\$\d.*)$/)
-        if (m) { const what = m[1].split('/')[0].trim().toLowerCase(); out.push({ question: `How much ${/s$/.test(what) && !/ss$/.test(what) ? 'are' : 'is'} ${what}?`, answer: short(`${m[1]}: ${m[2]}`), topic: strip(heading).slice(0, 60) }) }
+        if (!m) continue
+        const what = m[1].split('/')[0].trim().toLowerCase()
+        const price = m[2].replace(/\.$/, '')
+        const who = (note.match(/^(?:the\s+)?([A-Z]\w*?)s?\s+(?:set|sets|decide|choose)\b/) || [])[1]
+        const many = /s$/.test(what) && !/ss$/.test(what)
+        const answer = loose && !/depend|usually|range|\bto\b \$/i.test(price) ? `It depends on the job${who ? ` and is set by the ${who}` : ''}. ${m[1].split('/')[0].trim()} usually ${many ? 'start' : 'starts'} from about ${price}.` : `${m[1]}: ${m[2]}`
+        out.push({ question: `How much ${/s$/.test(what) && !/ss$/.test(what) ? 'are' : 'is'} ${what}?`, answer: short(answer), topic: strip(heading).slice(0, 60) })
       }
       continue
     }
