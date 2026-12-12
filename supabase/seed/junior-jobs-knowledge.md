@@ -60,6 +60,7 @@ A: Junior Jobs (juniorjobs.au) is an Australian platform that connects teens age
 5. After the job, confirm it's complete, rate the Junior and optionally tip. Your saved card is charged then.
 
 ## Job types and base prices (AUD, suggested starting prices)
+Pay is never fixed: it depends on the job and is set by the Poster. These are suggested starting prices, so say "usually starts from about", not an exact amount.
 - Lawn mowing: $15 for 45 mins. Gardening: $15 for 45 mins.
 - Car washing: $15 for 30 mins (exterior); add interior cleaning for +$15.
 - Dog walking: $10 for 30 mins. Pet care / pet sitting: $10 for 30 mins.
