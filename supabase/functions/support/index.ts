@@ -328,7 +328,8 @@ function extractQA(sources: { title: string; content: string }[], keepCase = new
 // "To link a Junior, open Settings..." / "Tap Withdraw to cancel." -> "How do I link a Junior?" / "How do I cancel?"
 // "Kids Coins are points Juniors earn..." -> "What are Kids Coins?"
 const ME: Record<string, string> = { you: 'I', your: 'my', yours: 'mine', yourself: 'myself', "you're": "I'm", "you've": "I've", "you'll": "I'll", "you'd": "I'd" }
-const toMe = (t: string) => t.replace(/\b(you're|you've|you'll|you'd|yourself|yours|your|you)\b/gi, (w) => ME[w.toLowerCase()] ?? w)
+// "you" doing something becomes "I"; "you" after a verb or "for/to/with" becomes "me" ("works for you" -> "works for me").
+const toMe = (t: string) => t.replace(/\b(you're|you've|you'll|you'd|yourself|yours|your|you)\b/gi, (w, _x, i: number) => w.toLowerCase() === 'you' && i > 0 && !/(\b(if|when|once|before|after|until|unless|and|or|that|so|because)|,)\s+$/i.test(t.slice(0, i)) ? 'me' : ME[w.toLowerCase()] ?? w)
 const NOT_WHO = /^(it|this|that|these|those|there|they|we|he|she|which|what|who|here|everything|nothing|something|anything|one|all|some|most|many|each|both|if|when|once|after|before|then|so|and|but|or|also|please|only|just|yes|no)$/i
 // Who or what a sentence is about: "You", "Juniors", "Any active Junior", "The Safety Hub", "Kids Coins".
 const subjectOf = (t: string) => /^you$/i.test(t) || (/^(?:(?:a|an|the|any|all|each|every|your|our)\s+)?(?:[a-z]+\s+)?[A-Z][\w'-]*(?:\s+(?:&|[A-Z][\w'-]*)){0,2}$/.test(t) && !NOT_WHO.test(t.split(' ')[0]))
@@ -368,10 +369,10 @@ function extractSentences(text: string, topic: string, tidy: (t: string) => stri
       if (f && !/^(you have|you need|you want|needed|possible|so|any)\b/i.test(f[1]) && !/\b(for example|such as|e\.g)\b/i.test(f[2])) { q(`What happens if ${toMe(f[1])}?`); continue }
       // "To do something, ..."
       const t = body.match(/^To\s+([a-z][^,]{6,70}),\s+(.{8,})$/)
-      if (t) { q(`How do I ${toMe(t[1])}?`); continue }
+      if (t && !/^(the|a|an|be|any|all|some|our|your|its|their|date)\b/.test(t[1])) { q(`How do I ${toMe(t[1])}?`); continue }
       // "Tap / Click / Open / Go to X to do something"
       const tap = body.match(/^(?:Tap|Click|Press|Open|Go to|Use|Visit|Select|Choose)\s+.{2,50}?\s+to\s+([a-z][^,.]{6,70})$/)
-      if (tap && !/^(the|a|an)\s/.test(tap[1])) { q(`How do I ${toMe(tap[1])}?`); continue }
+      if (tap && !/^(the|a|an)\s/.test(tap[1]) && !/^\w+\s+(one|any)\b/i.test(body)) { q(`How do I ${toMe(tap[1])}?`); continue }
       // "Kids Coins are ..." / "The Safety Hub is ..."
       const d = body.match(/^(.{2,40}?)\s+(is|are)\s+(not\s+)?(.{6,110})$/)
       if (d && subjectOf(d[1]) && !/^you$/i.test(d[1])) {
