@@ -9,7 +9,7 @@ import { toast } from '@/components/ui/Toast'
 import { timeAgo } from '@/lib/cn'
 import { AddKnowledge } from './Knowledge'
 import { useManagerOn, useManagers, type Review } from '@/lib/managers'
-import { api, useLive, useStats, type KnowledgeItem, type LearnedAnswer, type QACounts } from './api'
+import { api, useLive, useStats, useSupport, type KnowledgeItem, type LearnedAnswer, type QACounts } from './api'
 import { approvePassed, reviewOf, runSupportManager, type ManagerSummary } from './managerRun'
 
 type Filter = 'to_check' | 'approved' | 'all'
@@ -24,6 +24,9 @@ const COUNTS: { value: Count; label: string }[] = [{ value: '50', label: '50' },
 export function LearnedPage() {
   const [filter, setFilter] = useState<Filter>('to_check')
   const [search, setSearch] = useState('')
+  // Long lists show 100 at a time.
+  const [shown, setShown] = useState(100)
+  useEffect(() => setShown(100), [filter, search])
   const { value, error, reload } = useLive<{ answers: LearnedAnswer[]; counts: QACounts }>('owner.answers', { filter }, 30000)
   const { refresh } = useStats()
   const changed = () => { reload(); refresh() }
@@ -77,8 +80,11 @@ export function LearnedPage() {
         <div className="card p-10"><Empty icon={<Sparkles className="h-5 w-5" />} title={search ? 'Nothing matches that' : filter === 'to_check' ? 'Nothing left to check' : 'Nothing here yet'} body={filter === 'to_check' && !search ? 'Every answer is checked. Add more info in Knowledge, then tap Find more questions.' : ''} /></div>
       )}
       <AnimatePresence initial={false}>
-        {list.map((a) => <AnswerCard key={a.id} a={a} review={managerOn ? reviewOf(a, reviews) : undefined} onChange={changed} />)}
+        {list.slice(0, shown).map((a) => <AnswerCard key={a.id} a={a} review={managerOn ? reviewOf(a, reviews) : undefined} onChange={changed} />)}
       </AnimatePresence>
+      {list.length > shown && (
+        <div className="flex justify-center"><Button variant="secondary" onClick={() => setShown(shown + 100)}>Show more ({list.length - shown} left)</Button></div>
+      )}
     </div>
   )
 }
@@ -91,14 +97,17 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
   const [busyAll, setBusyAll] = useState(false)
   // Generate new questions: the owner picks how many. Free: they come from the website and documents.
   const [genOpen, setGenOpen] = useState(false)
-  const [howMany, setHowMany] = useState<'25' | '50' | '100' | '200' | '500'>('50')
+  const [howMany, setHowMany] = useState<'100' | '250' | '500' | '1000' | '5000'>('100')
+  const bot = useSupport((s) => s.bot)
+  const live = !!bot?.site_seen_at && Date.now() - Date.parse(bot.site_seen_at) < 14 * 86400_000
   const generate = async () => {
     setBusy(true)
     try {
-      const r = await api<{ added: number; total: number; full?: boolean }>('owner.qa_generate', { count: Number(howMany) })
-      if (r.added >= Number(howMany)) toast.success(`Added ${r.added} new questions to check.`)
-      else if (r.full) toast(`Added ${r.added} new questions. Your list is full (1,000 questions).`)
-      else if (r.added) toast(`Added ${r.added} new questions. That's everything in your info for now. Add more FAQs, guides or documents in Knowledge to get more.`)
+      const r = await api<{ added: number; variants?: number; total: number; full?: boolean }>('owner.qa_generate', { count: Number(howMany) })
+      const ways = r.variants ? ` ${r.variants} of them are other ways customers might ask a question you already have, so the bot can answer more for free.` : ''
+      if (r.added >= Number(howMany)) toast.success(`Added ${r.added} new questions to check.${ways}`)
+      else if (r.full) toast(`Added ${r.added} new questions. Your list is full (5,000 questions).${ways}`)
+      else if (r.added) toast(`Added ${r.added} new questions.${ways} That's everything your info can make for now. Add more FAQs, guides or documents in Knowledge to get more.`)
       else toast('No new questions left in your info. Add more FAQs, guides or documents in Knowledge, then try again.')
       setGenOpen(false)
       onBuilt()
@@ -121,7 +130,7 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
           {genOpen && (
             <div className="mt-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-line p-3 text-[13.5px] text-muted">
               <span>How many new questions?</span>
-              <Segmented id="qa-gen" value={howMany} onChange={setHowMany} options={(['25', '50', '100', '200', '500'] as const).map((v) => ({ value: v, label: v }))} />
+              <Segmented id="qa-gen" value={howMany} onChange={setHowMany} options={(['100', '250', '500', '1000', '5000'] as const).map((v) => ({ value: v, label: v }))} />
               <Button size="sm" variant="accent" loading={busy} onClick={generate}><Wand2 className="h-4 w-4" /> Generate</Button>
               <button className="text-muted hover:text-ink" onClick={() => setGenOpen(false)}>Cancel</button>
             </div>
@@ -129,7 +138,9 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
           <div className="mt-4 h-2 overflow-hidden rounded-full bg-subtle"><motion.div className={`h-full rounded-full ${ready ? 'bg-emerald-500' : 'bg-accent'}`} initial={false} animate={{ width: `${pct}%` }} /></div>
         </div>
         <div className="flex shrink-0 flex-col gap-2">
-          {ready && <Button size="sm" variant="accent" onClick={() => nav('/tools/support/install')}>Put it on my website</Button>}
+          {live
+            ? <button onClick={() => nav('/tools/support/install')} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/10 px-3 text-[13.5px] font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" /> On your website</button>
+            : <Button size="sm" variant={ready ? 'accent' : 'secondary'} onClick={() => nav('/tools/support/install')}>Put it on my website</Button>}
           <Button size="sm" variant="secondary" onClick={() => setGenOpen(!genOpen)}><Wand2 className="h-4 w-4" /> Generate questions</Button>
           <Button size="sm" variant="ghost" loading={busyAll} onClick={redo}>Start the list again</Button>
         </div>

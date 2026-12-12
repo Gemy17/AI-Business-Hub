@@ -36,6 +36,10 @@ export interface Bot {
   user_types: string
   has_ai_key: boolean
   created_at: string
+  /** where the chat bubble was last seen running, e.g. juniorjobs.au */
+  site_host?: string | null
+  site_url?: string | null
+  site_seen_at?: string | null
 }
 
 export interface Stats {

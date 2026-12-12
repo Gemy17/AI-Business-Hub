@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Badge, Switch } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
-import { cn } from '@/lib/cn'
+import { cn, timeAgo } from '@/lib/cn'
 import { api, embedCode, useSupport, type Bot } from './api'
 import { TryChat } from './TryChat'
 
@@ -46,17 +46,32 @@ function EmbedCard({ bot }: { bot: Bot }) {
   const [copied, setCopied] = useState(false)
   const [trying, setTrying] = useState(false)
   const code = embedCode(bot.public_key)
-  const copy = async () => { await navigator.clipboard.writeText(code); setCopied(true); toast.success('Code copied'); setTimeout(() => setCopied(false), 2000) }
+  // The bubble tells us when it runs on a real website, so we can show "It's on your website".
+  const live = !!bot.site_seen_at && Date.now() - Date.parse(bot.site_seen_at) < 14 * 86400_000
+  const [open, setOpen] = useState(!live)
+  const copy = async () => { await navigator.clipboard.writeText(code); setCopied(true); toast.success('Code copied. Paste it into your website.'); setTimeout(() => setCopied(false), 2000) }
   return (
     <section className="card p-6">
       <div className="flex items-start gap-4">
         <div className="flex-1">
           <h3 className="text-[17px] font-semibold tracking-tightish">Put it on your website</h3>
-          <p className="mt-0.5 text-[14px] text-muted">Paste before <code className="rounded bg-subtle px-1 py-0.5 text-[13px]">&lt;/body&gt;</code>.</p>
+          {live
+            ? <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-[13.5px] font-semibold text-emerald-700 dark:text-emerald-400"><Check className="h-4 w-4" /> It’s on your website{bot.site_host ? `: ${bot.site_host}` : ''} · seen {timeAgo(bot.site_seen_at!)}</p>
+            : <p className="mt-0.5 text-[14px] text-muted">One line of code, pasted before <code className="rounded bg-subtle px-1 py-0.5 text-[13px]">&lt;/body&gt;</code>.</p>}
         </div>
         <Button size="sm" variant="secondary" onClick={() => setTrying(true)}><MessageCircle className="h-4 w-4" /> Try it first</Button>
       </div>
       <TryChat open={trying} onClose={() => setTrying(false)} />
+      {!open && (
+        <div className="mt-3 flex gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Show the code</Button>
+        </div>
+      )}
+      {open && !live && (
+        <div className="mt-3"><Button variant="accent" onClick={copy}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} Put it on my website</Button>
+          <p className="mt-2 text-[13px] text-muted">This copies your code. Paste it into your website (steps below). It shows “On your website” here once the bubble is live.</p></div>
+      )}
+      {open && <>
       <div className="relative mt-3 overflow-hidden rounded-xl bg-ink text-bg">
         <pre className="overflow-x-auto whitespace-pre-wrap break-all px-4 py-3 pr-28 font-mono text-[12.5px] leading-relaxed">{code}</pre>
         <div className="absolute right-3 top-3"><Button size="sm" variant="accent" onClick={copy}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Copied' : 'Copy'}</Button></div>
@@ -75,6 +90,7 @@ function EmbedCard({ bot }: { bot: Bot }) {
           ))}
         </div>
       </More>
+      </>}
     </section>
   )
 }
