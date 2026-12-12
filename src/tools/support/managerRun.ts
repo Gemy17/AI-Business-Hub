@@ -117,3 +117,20 @@ export async function approvePassed(answers: LearnedAnswer[]) {
   for (let i = 0; i < ids.length; i += 6) await Promise.all(ids.slice(i, i + 6).map((id) => api('owner.answer_update', { id, op: 'approve' })))
   return ids.length
 }
+
+export interface InsightGroup { name: string; question_ids: string[]; top_question: string }
+const insightCache: { sig?: string; groups?: InsightGroup[] } = {}
+/**
+ * The manager groups real customer questions by topic (for the Insights page). One small AI request, and only
+ * when the questions changed since last time (cached for this session of the app). Throws if the AI can't run,
+ * so the page can fall back to its free groups.
+ */
+export async function groupQuestions(questions: { id: string; text: string; count: number }[]): Promise<InsightGroup[]> {
+  const list = questions.slice(0, 300)
+  const sig = qaSig(list.map((q) => q.id).sort().join(','), '')
+  if (insightCache.sig === sig && insightCache.groups) return insightCache.groups
+  const r = await refine<{ groups: InsightGroup[] }>('support.insights', { questions: list })
+  insightCache.sig = sig
+  insightCache.groups = r.groups
+  return r.groups
+}
