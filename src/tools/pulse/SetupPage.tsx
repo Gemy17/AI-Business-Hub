@@ -12,6 +12,7 @@ import { configOf, newId, saveSite, styleOf, useVp, type Choice, type PulseConfi
 import { makeSuggestion, managerCtx } from './Setup'
 import { refine } from './manager'
 import { PulseFrame } from './Preview'
+import { ICONS, ICON_NAMES, pickIcon } from './icons'
 
 /** Pages the business has, for the "take them to" box. */
 export function useKnownPages() {
@@ -79,18 +80,18 @@ export function SetupPage() {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_400px] items-start gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(420px,0.9fr)] items-start gap-6">
       <div className="space-y-5">
         <section className="card space-y-4 p-6">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h3 className="text-[17px] font-semibold tracking-tightish">What it says</h3>
-              <p className="mt-0.5 text-[14px] text-muted">A friendly hello, then one question.</p>
+              <p className="mt-0.5 text-[14px] text-muted">A big friendly question, and a short line under it.</p>
             </div>
             <Button variant="secondary" size="sm" loading={busy === 'suggest'} onClick={suggest}><Sparkles className="h-4 w-4" />Suggest from my website</Button>
           </div>
-          <Input label="Greeting" value={c.greeting} onChange={(e) => up({ greeting: e.target.value })} maxLength={120} />
-          <Input label="Question" value={c.question} onChange={(e) => up({ question: e.target.value })} maxLength={160} />
+          <Input label="Heading" value={c.question} onChange={(e) => up({ question: e.target.value })} maxLength={160} placeholder="How can we help you today?" />
+          <Input label="Line under it" value={c.greeting} onChange={(e) => up({ greeting: e.target.value })} maxLength={120} />
         </section>
 
         <section className="card p-6">
@@ -101,13 +102,16 @@ export function SetupPage() {
               {c.choices.map((ch, i) => (
                 <motion.div key={ch.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} className="rounded-2xl border border-line p-4">
                   <div className="flex items-center gap-2">
-                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-subtle text-[13px] font-semibold text-muted">{i + 1}</span>
-                    <Input aria-label="Choice" value={ch.label} onChange={(e) => upChoice(ch.id, { label: e.target.value })} maxLength={60} placeholder="e.g. Get a quote" />
+                    <IconPick value={ch.icon || pickIcon(ch.label)} onChange={(icon) => upChoice(ch.id, { icon })} />
+                    <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+                      <Input aria-label="Choice" value={ch.label} onChange={(e) => upChoice(ch.id, { label: e.target.value })} maxLength={60} placeholder="e.g. Get a quote" />
+                      <Input aria-label="Small line under it" value={ch.sub} onChange={(e) => upChoice(ch.id, { sub: e.target.value })} maxLength={80} placeholder="e.g. Tell us about your job" />
+                    </div>
                     <button aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-subtle disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
                     <button aria-label="Move down" disabled={i === c.choices.length - 1} onClick={() => move(i, 1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-subtle disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
                     <button aria-label="Remove" onClick={() => setC((x) => ({ ...x, choices: x.choices.filter((y) => y.id !== ch.id) }))} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-subtle hover:text-bad"><Trash2 className="h-4 w-4" /></button>
                   </div>
-                  <div className="mt-3 pl-9">
+                  <div className="mt-3 pl-[52px]">
                     <Segmented id={'act-' + ch.id} value={ch.action} onChange={(v) => upChoice(ch.id, { action: v })} options={[{ value: 'go', label: 'Take them to a page' }, { value: 'say', label: 'Tell them about it' }]} />
                     <div className="mt-3 space-y-2.5">
                       <Input list="vp-pages" aria-label="Page" value={ch.url} onChange={(e) => upChoice(ch.id, { url: e.target.value })} placeholder={ch.action === 'go' ? 'Which page? e.g. /contact' : 'Optional: a page to link to'} />
@@ -118,17 +122,23 @@ export function SetupPage() {
               ))}
             </AnimatePresence>
             <datalist id="vp-pages">{pages.map((p) => <option key={p.url} value={p.url}>{p.title}</option>)}</datalist>
-            {c.choices.length < 5 && (
-              <button onClick={() => setC((x) => ({ ...x, choices: [...x.choices, { id: newId(), label: '', action: 'say', url: '', message: '' }] }))} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line py-3 text-[14px] font-medium text-muted hover:bg-subtle hover:text-ink">
+            {c.choices.length < 6 && (
+              <button onClick={() => setC((x) => ({ ...x, choices: [...x.choices, { id: newId(), label: '', sub: '', icon: '', action: 'say', url: '', message: '' }] }))} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line py-3 text-[14px] font-medium text-muted hover:bg-subtle hover:text-ink">
                 <Plus className="h-4 w-4" />Add a choice
               </button>
             )}
           </div>
           <div className="mt-5 flex items-center justify-between gap-4 rounded-2xl bg-subtle px-4 py-3.5">
-            <div><p className="text-[14.5px] font-medium">“Other” choice</p><p className="text-[13px] text-muted">Lets people type what they’re after.</p></div>
+            <div><p className="text-[14.5px] font-medium">“Not sure?” line</p><p className="text-[13px] text-muted">A line under the choices that lets people type what they’re after.</p></div>
             <Switch label="Other choice" checked={c.other} onChange={(v) => up({ other: v })} />
           </div>
-          {c.other && <div className="mt-3"><Input label="What it asks after “Other”" value={c.other_prompt} onChange={(e) => up({ other_prompt: e.target.value })} maxLength={120} /></div>}
+          {c.other && (
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div className="col-span-2"><Input label="The line" value={c.other_note} onChange={(e) => up({ other_note: e.target.value })} maxLength={140} /></div>
+              <Input label="Link text" value={c.other_label} onChange={(e) => up({ other_label: e.target.value })} maxLength={40} />
+              <Input label="What it asks next" value={c.other_prompt} onChange={(e) => up({ other_prompt: e.target.value })} maxLength={120} />
+            </div>
+          )}
           <div className="mt-3"><Input label="Thank-you message" value={c.thanks} onChange={(e) => up({ thanks: e.target.value })} maxLength={200} /></div>
         </section>
       </div>
@@ -144,3 +154,22 @@ export function SetupPage() {
     </div>
   )
 }
+
+function IconPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="relative shrink-0">
+      <button aria-label="Pick an icon" onClick={() => setOpen(!open)} className="grid h-11 w-11 place-items-center rounded-xl bg-accent/10 text-accent transition-colors hover:bg-accent/15">
+        <Svg name={value} />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-12 z-20 grid w-[264px] grid-cols-6 gap-1 rounded-2xl border border-line bg-surface p-2 shadow-pop">
+          {ICON_NAMES.map((n) => (
+            <button key={n.id} title={n.label} onClick={() => { onChange(n.id); setOpen(false) }} className={`grid h-10 w-10 place-items-center rounded-lg hover:bg-subtle ${n.id === value ? 'bg-accent/10 text-accent' : 'text-ink'}`}><Svg name={n.id} /></button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+const Svg = ({ name }: { name: string }) => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: ICONS[name] ?? ICONS.sparkle! }} />

@@ -11,12 +11,9 @@ import { PulseFrame } from './Preview'
 import { ManagerNote, saveWithManager, useKnownPages } from './SetupPage'
 
 const COLOURS: [keyof PulseStyle, string][] = [
-  ['accent', 'Top colour'],
-  ['accent_ink', 'Greeting text'],
-  ['bg', 'Card'],
+  ['accent', 'Brand colour'],
+  ['bg', 'Window'],
   ['ink', 'Text'],
-  ['button', 'Choice buttons'],
-  ['button_ink', 'Choice text'],
 ]
 
 /** How the pop-up looks and when it shows. Starts matched to the business's brand. */
@@ -44,7 +41,7 @@ export function DesignPage() {
   const match = async () => { setBusy('brand'); setSt(await brandStyle(business)); setBusy(''); toast.success('Matched to your brand. Save to use it.') }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_400px] items-start gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(420px,0.9fr)] items-start gap-6">
       <div className="space-y-5">
         <section className="card p-6">
           <div className="flex items-start justify-between gap-4">
@@ -70,13 +67,9 @@ export function DesignPage() {
             <div className="flex items-center justify-between"><span className="label">Corners</span><span className="text-[13px] text-muted">{st.radius < 6 ? 'Square' : st.radius < 16 ? 'Soft' : 'Round'}</span></div>
             <input type="range" min={0} max={24} value={st.radius} onChange={(e) => up({ radius: Number(e.target.value) })} className="mt-2 w-full accent-[rgb(var(--accent))]" />
           </div>
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
-            <div><p className="label">Where it shows</p></div>
-            <Segmented id="vp-pos" value={st.position} onChange={(v) => up({ position: v })} options={[{ value: 'bottom-left', label: 'Bottom left' }, { value: 'center', label: 'Middle' }, { value: 'bottom-right', label: 'Bottom right' }]} />
-          </div>
           {business?.logo && (
             <div className="mt-5 flex items-center justify-between gap-4 rounded-2xl bg-subtle px-4 py-3.5">
-              <div><p className="text-[14.5px] font-medium">Show my logo</p><p className="text-[13px] text-muted">A small logo next to the greeting.</p></div>
+              <div><p className="text-[14.5px] font-medium">Show my logo</p><p className="text-[13px] text-muted">Your logo at the top. When it’s off, your business name shows instead.</p></div>
               <Switch label="Show my logo" checked={!!st.logo} onChange={async (v) => up({ logo: v ? (await brandStyle(business)).logo : '' })} />
             </div>
           )}

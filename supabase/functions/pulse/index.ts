@@ -14,7 +14,7 @@ function serverKey() {
 }
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
 // The current pop-up script version (see VERSION in widget/visitor-pulse.js). Older cached copies reload themselves.
-const SCRIPT_VERSION = 1
+const SCRIPT_VERSION = 2
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -46,6 +46,8 @@ function cleanConfig(c: any) {
   const choices = (Array.isArray(c.choices) ? c.choices : []).slice(0, 8).map((x: any, i: number) => ({
     id: clean(x?.id, 40) || `c${i + 1}`,
     label: clean(x?.label, 60),
+    sub: clean(x?.sub, 80),
+    icon: clean(x?.icon, 20),
     action: x?.action === 'go' ? 'go' : 'say',
     url: clean(x?.url, 500),
     message: clean(x?.message, 400),
@@ -57,6 +59,8 @@ function cleanConfig(c: any) {
     choices,
     other: c.other !== false,
     other_prompt: clean(c.other_prompt, 120),
+    other_note: clean(c.other_note, 140),
+    other_label: clean(c.other_label, 40),
     thanks: clean(c.thanks, 200),
     when: {
       delay: Math.max(0, Math.min(120, Number(w.delay) || 0)),
@@ -80,7 +84,7 @@ function cleanStyle(st: any) {
     font: clean(st.font, 80),
     head_font: clean(st.head_font, 80),
     radius: Math.max(0, Math.min(28, Number(st.radius) || 0)),
-    position: ['bottom-left', 'bottom-right', 'center'].includes(st.position) ? st.position : 'bottom-left',
+    position: 'center',
     logo,
   }
 }
@@ -156,7 +160,7 @@ async function handle(body: any) {
     if (!body.preview && host && (!s.site_seen_at || Date.now() - +new Date(s.site_seen_at) > 10 * 60_000 || s.site_host !== host)) {
       await db.from('pulse_sites').update({ site_host: host, site_seen_at: new Date().toISOString() }).eq('id', s.id)
     }
-    return { script_version: SCRIPT_VERSION, live: s.live, config: s.config ?? {}, style: s.style ?? {} }
+    return { script_version: SCRIPT_VERSION, live: s.live, business_name: s.business_name, config: s.config ?? {}, style: s.style ?? {} }
   }
   if (a === 'widget.event') {
     if (body.preview) return { ok: true }
