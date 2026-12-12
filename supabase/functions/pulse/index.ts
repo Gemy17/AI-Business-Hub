@@ -14,7 +14,7 @@ function serverKey() {
 }
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
 // The current pop-up script version (see VERSION in widget/visitor-pulse.js). Older cached copies reload themselves.
-const SCRIPT_VERSION = 2
+const SCRIPT_VERSION = 3
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -64,7 +64,7 @@ function cleanConfig(c: any) {
     thanks: clean(c.thanks, 200),
     when: {
       delay: Math.max(0, Math.min(120, Number(w.delay) || 0)),
-      pages: w.pages === 'list' ? 'list' : 'all',
+      pages: ['home', 'all', 'list'].includes(w.pages) ? w.pages : 'home',
       paths: (Array.isArray(w.paths) ? w.paths : []).slice(0, 30).map((p: unknown) => clean(p, 200)).filter(Boolean),
       how_often: ['once', 'every_visit', 'always'].includes(w.how_often) ? w.how_often : 'once',
     },
@@ -72,7 +72,7 @@ function cleanConfig(c: any) {
 }
 function cleanStyle(st: any) {
   st = st && typeof st === 'object' ? st : {}
-  const logo = typeof st.logo === 'string' && /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/.test(st.logo) && st.logo.length < 200_000 ? st.logo : ''
+  const logo = typeof st.logo === 'string' && /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/.test(st.logo) && st.logo.length < 400_000 ? st.logo : ''
   return {
     accent: colour(st.accent, '#FF6B1A'),
     accent_ink: colour(st.accent_ink, '#FFFFFF'),
@@ -86,6 +86,7 @@ function cleanStyle(st: any) {
     radius: Math.max(0, Math.min(28, Number(st.radius) || 0)),
     position: 'center',
     logo,
+    logo_bg: /^#[\da-f]{6}$/i.test(st.logo_bg) ? st.logo_bg : '',
   }
 }
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return '' } }

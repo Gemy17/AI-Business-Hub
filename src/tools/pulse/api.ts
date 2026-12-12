@@ -10,7 +10,7 @@ import { persist } from 'zustand/middleware'
 
 export const API_URL: string = import.meta.env.VITE_PULSE_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
 // ?v= skips copies browsers saved of an older script. Keep it in step with VERSION in widget/visitor-pulse.js.
-export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=2'
+export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=3'
 
 export type ChoiceAction = 'go' | 'say'
 export interface Choice {
@@ -28,7 +28,8 @@ export interface Choice {
 export interface When {
   /** Seconds after the page opens. */
   delay: number
-  pages: 'all' | 'list'
+  /** 'home' = only the website's front page. */
+  pages: 'home' | 'all' | 'list'
   paths: string[]
   how_often: 'once' | 'every_visit' | 'always'
 }
@@ -60,6 +61,8 @@ export interface PulseStyle {
   position: 'bottom-left' | 'bottom-right' | 'center'
   /** Logo picture (data URL), '' for none (then the business name shows). */
   logo: string
+  /** A coloured band behind the logo (the website's header colour), '' for none. */
+  logo_bg?: string
   /** Business name, shown when there's no logo (preview only; the website gets it from the server). */
   name?: string
 }
@@ -88,7 +91,7 @@ export interface PulseStats {
   series: { date: string; shown: number; answered: number }[]
 }
 
-export const DEFAULT_WHEN: When = { delay: 4, pages: 'all', paths: [], how_often: 'once' }
+export const DEFAULT_WHEN: When = { delay: 3, pages: 'home', paths: [], how_often: 'once' }
 export const blankConfig = (): PulseConfig => ({
   greeting: 'Hi there! Choose what brings you here and we’ll take you to the right place.',
   question: 'How can we help you today?',
