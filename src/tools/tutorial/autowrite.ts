@@ -162,11 +162,21 @@ export function findTypes({ routes, pages, info, siteName, about }: { routes: st
 
 // ---------- steps ----------
 
-export interface WritePage { path: string; title: string; page?: ScannedPage; /** Seen signed out: may show things other user types do. */ public?: boolean }
+export interface WritePage {
+  path: string; title: string; page?: ScannedPage
+  /** Seen signed out: may show things other user types do. */ public?: boolean
+  /** A tab inside a page (same address): the words on its button, e.g. "Find". */ tap?: string
+  /** The page that tab belongs to, e.g. "Jobs". */ base?: string
+}
+/** simple: each main page. normal: every page and tab, one line each. deep: every feature on every page and tab. */
+export type Depth = 'simple' | 'normal' | 'deep'
 export interface Phrase { title: string; text: string }
 
 /** Writes a tour for one type of user from the pages they'll see. */
-export function writeSteps({ type, pages, info, siteName, startWhen, learned = {}, others = [] }: { type: string; pages: WritePage[]; info: string; siteName: string; startWhen: string; learned?: Record<string, Phrase>; others?: string[] }): Step[] {
+export function writeSteps({ type, pages, info, siteName, startWhen, learned = {}, others = [], depth = 'normal' }: { type: string; pages: WritePage[]; info: string; siteName: string; startWhen: string; learned?: Record<string, Phrase>; others?: string[]; depth?: Depth }): Step[] {
+  const deep = depth === 'deep'
+  const partsMax = deep ? 12 : depth === 'simple' ? 3 : 2
+  const pickMax = deep ? 12 : depth === 'simple' ? 3 : 1
   const lines = knownLines(info)
   const describeT = (label: string) => describe(label, type, lines, others)
   const everyone = !type || type === 'Everyone'
@@ -176,6 +186,8 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
   const menuWords = [...allMenus, ...knownMenu]
   const steps: Step[] = []
   const used = new Set<string>()
+  // Tabs get their own steps, so don't point them out as buttons too.
+  for (const wp of pages) if (wp.tap) used.add(key(wp.tap))
   const say = (k: string, fallback: Phrase): Phrase => learned[k] ?? fallback
   const target = (e: ScannedElement | undefined, text: string): Target => (e ? { selector: e.selector || undefined, text: clean(e.text) || text, tag: e.tag === 'link' ? 'a' : e.tag === 'heading' ? undefined : e.tag } : { text })
 
@@ -187,7 +199,7 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
 
   pages.forEach((wp, i) => {
     const p = wp.page
-    const label = pageLabel(wp.path, wp.title || p?.title || '', siteName, menuWords)
+    const label = wp.tap || pageLabel(wp.path, wp.title || p?.title || '', siteName, menuWords)
     used.add(key(label))
     // On the page: a couple of the most useful things (main buttons, tabs, a search box).
     // Never point a type at another type's job (e.g. "Post a Job" for Juniors), on pages anyone can see.
@@ -202,15 +214,15 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
     const parts = (known.replace(/^Here you’ll (see|find)\s*/i, '').replace(/^(your\s+)?tabs? for\s+/i, '').replace(/…$/, '').split(/,|\band\b/).map((x) => clean(x.replace(/^(your|the|a)\s+/i, '').replace(/\(.*?\)/g, '').replace(/\.$/, ''))).filter((x) => x.length > 2 && x.length < 40))
     let shown = 0
     for (const part of parts) {
-      if (shown >= 4 || used.has(key(part))) continue
-      const el = (p?.elements ?? []).find((e) => e.text && !notMine(e.text) && (key(e.text) === key(part) || (single(e.text).startsWith(single(part)) && e.text.length < part.length + 20)))
+      if (shown >= partsMax || used.has(key(part))) continue
+      const el = (p?.elements ?? []).find((e) => e.text && !notMine(e.text) && !used.has(key(e.text)) && (key(e.text) === key(part) || (single(e.text).startsWith(single(part)) && e.text.length < part.length + 20)))
       if (!el) continue
       used.add(key(part)); shown++
       const known2 = describeT(part)
       const why = known2 || (purposeOf(part) ? `Here you can ${purposeOf(part)}` : `Here you’ll see your ${part}`)
       steps.push({ id: id(), path: wp.path, target: target(el, part), action: 'next', ...say(key(part), { title: cap(part), text: sentence(why) }) })
     }
-    const pick = [...new Map(els.map((e) => [key(e.text), e])).values()].sort((a, b) => scoreEl(b) - scoreEl(a)).filter((e) => scoreEl(e) > 0).slice(0, 4)
+    const pick = [...new Map(els.map((e) => [key(e.text), e])).values()].sort((a, b) => scoreEl(b) - scoreEl(a)).filter((e) => scoreEl(e) > 0 || (deep && !used.has(key(e.text)))).slice(0, pickMax)
     for (const e of pick) {
       const name = clean(e.text)
       used.add(key(name))
@@ -224,14 +236,31 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
         }),
       })
     }
-    // Go to the next page through its menu item.
+    // Go to the next page through its menu item, or to the next tab through its button.
     const next = pages[i + 1]
     if (next) {
-      const nextLabel = pageLabel(next.path, next.title || next.page?.title || '', siteName, menuWords)
-      const navEl = (p?.elements ?? []).find((e) => /menu|top bar|header/.test(e.where) && (single(clean(e.text)) === single(nextLabel) || words(e.text).includes(key(nextLabel)))) ??
-        (p?.elements ?? []).find((e) => e.tag === 'link' && e.selector.includes(`"${next.path}"`))
+      const nextLabel = next.tap || pageLabel(next.path, next.title || next.page?.title || '', siteName, menuWords)
       const what = describeT(nextLabel)
       const why = purposeOf(nextLabel)
+      if (next.tap) {
+        const isTap = (e: ScannedElement) => e.tag !== 'heading' && !/footer/.test(e.where) && key(clean(e.text)) === key(next.tap!)
+        const tabEl = (p?.elements ?? []).find(isTap) ?? (next.page?.elements ?? []).find(isTap)
+        const base = next.base || 'this page'
+        steps.push({
+          id: id(), path: wp.path, target: target(tabEl, next.tap), action: 'click',
+          ...say('go:' + key(next.tap), { title: `Open ${next.tap}`, text: sentence(`Tap ${next.tap}${why ? ` to ${why}` : ` to see that part of ${base}`}`) }),
+        })
+        // What this tab is for: from what we know, or its own heading (e.g. "My Schedule").
+        const head = (next.page?.elements ?? []).find((e) => e.tag === 'heading' && key(e.text) !== key(base) && key(e.text) !== key(next.tap!) && e.text.length < 50)
+        // "Jobs: tabs for Find Jobs (jobs near you to apply for), ..." tells us what the Find tab shows.
+        const baseRaw = lines.find((l) => l.label === key(base) && (!l.context || !others.some((o) => single(o) !== single(type) && l.context.includes(single(o)))))?.text ?? ''
+        const inBase = new RegExp(`\\b${next.tap.replace(/[.*+?^${'$'}{}()|[\]\\]/g, '\\$&')}\\b[^,(]{0,25}\\(([^)]{3,80})\\)`, 'i').exec(baseRaw)?.[1]
+        const line = what || (inBase ? `Here you’ll see ${inBase}` : '') || (why ? `This is where you ${why}` : head ? `Here you’ll see ${clean(head.text).replace(/^(my|your)\s+/i, 'your ')}` : `This is the ${next.tap} part of ${base}`)
+        steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: next.tap, text: sentence(line) }) })
+        return
+      }
+      const navEl = (p?.elements ?? []).find((e) => /menu|top bar|header/.test(e.where) && (single(clean(e.text)) === single(nextLabel) || words(e.text).includes(key(nextLabel)))) ??
+        (p?.elements ?? []).find((e) => e.tag === 'link' && e.selector.includes(`"${next.path}"`))
       if (!navEl && !next.page) {
         // A page we know from the site's code but couldn't open: no button to point at, so the tour takes them there.
         steps.push({ id: id(), path: wp.path, target: null, action: 'next', ...say('go:' + key(nextLabel), { title: `Next: ${nextLabel}`, text: sentence(`Now let’s look at ${nextLabel}${why ? `, where you ${why}` : ''}`) }) })
@@ -245,7 +274,9 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
           text: sentence(`Tap ${nextLabel}${why ? ` to ${why}` : ''}`),
         }),
       })
-      if (what) steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: nextLabel, text: sentence(what) }) })
+      // Normal and in-depth tours say what every page is for, even when we only know its name.
+      const line = what || (depth !== 'simple' ? (why ? `This is where you ${why}` : `This is your ${nextLabel} page`) : '')
+      if (line) steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: nextLabel, text: sentence(line) }) })
     }
   })
 
@@ -274,7 +305,8 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
     text: help ? `That’s the tour. If you get stuck, tap ${clean(help.text)}.` : helpKnown ? `That’s the tour. If you get stuck, look for ${helpKnown}.` : 'That’s the tour. Have fun, and come back to it any time.',
   })
   // Long enough to cover every page they picked, short enough to finish.
-  return steps.length > 45 ? [...steps.slice(0, 44), steps[steps.length - 1]] : steps
+  const most = depth === 'deep' ? 250 : depth === 'normal' ? 120 : 45
+  return steps.length > most ? [...steps.slice(0, most - 1), steps[steps.length - 1]] : steps
 }
 
 /** Remembers the owner's own wording, so the next tour uses it. */

@@ -11,7 +11,7 @@ import type { ScannedPage } from '@/lib/system'
 import { useSupport } from '@/tools/support/api'
 import { accessBridge, accessReady, useAccess } from '@/lib/access'
 import { readAllAgain } from '@/onboarding/readPages'
-import { findTypes, writeSteps, type WritePage } from './autowrite'
+import { findTypes, writeSteps, type Depth, type WritePage } from './autowrite'
 import { NOT_A_TOUR_PAGE, commonTitles, isJunkView, nameFromPath, pageName, typeOfRoute } from './pages'
 import { api, bridge, hostOf, refreshTutorials, sessionKey, START_LABEL, urlFor, useTa, type Draft, type StartWhen, type Tutorial, type UserType } from './api'
 
@@ -336,9 +336,11 @@ function routesOf(t: object, shared: object): string[] {
   return [...new Set([...r(t), ...r(shared)].filter((x) => typeof x === 'string' && x.startsWith('/')))]
 }
 /** True when the shared sign-ins were read by an older reader (it kept no page addresses). */
-function staleRead(types: { signedIn: boolean; pages: ScannedPage[]; routes?: string[] }[]) {
+// Pages read before this time came from an older reader that missed tabs inside pages (e.g. Jobs › Find).
+const READER_FROM = '2026-12-12T07:00:00Z'
+function staleRead(types: { signedIn: boolean; pages: ScannedPage[]; routes?: string[]; scannedAt?: string }[]) {
   const signed = types.filter((t) => t.signedIn)
-  return !reReadOnce && signed.length > 0 && signed.every((t) => !t.routes?.length)
+  return !reReadOnce && signed.length > 0 && signed.every((t) => !t.routes?.length || (t.scannedAt ?? '') < READER_FROM)
 }
 let reReadOnce = false // read again by itself at most once each time the Hub is open
 const lastRead = () => useAccess.getState().types.map((t) => t.scannedAt ?? '').sort().pop() ?? ''
@@ -350,7 +352,9 @@ function isPublic(draft: Draft, page: { path: string; title?: string; text?: str
   if (page.text === undefined) return true
   return pub.title === page.title && pub.text.slice(0, 300) === page.text.slice(0, 300)
 }
-type Cand = { id: string; path: string; title: string; read: boolean; public: boolean }
+type Cand = { id: string; path: string; title: string; read: boolean; public: boolean; tap?: string; base?: string }
+/** The words on a tab's button: the last part of "Jobs › Find". */
+const tapOf = (view?: string) => (view ? view.split(/\s*[›>]\s*/).pop()!.trim() : undefined)
 /** One page, or one tab of a page (same address, different view). */
 const idOf = (path: string, view?: string) => normPath(path) + (view ? '#' + view : '')
 const pathOfId = (id: string) => id.split('#')[0]
@@ -359,7 +363,7 @@ function candidates(draft: Draft, type: UserType, key: string): Cand[] {
   const site = siteNameOf(draft)
   const typeWords = draft.types.map((t) => t.name)
   const common = commonTitles(draft.types.flatMap((t) => t.pages.map((p) => p.title)))
-  const add = (path: string, title: string, read: boolean, pub: boolean, view?: string) => { const k = idOf(path, view); const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { id: k, path: normPath(path), title: title || old?.title || k, read: read || !!old?.read, public: old ? old.public && pub : pub }) }
+  const add = (path: string, title: string, read: boolean, pub: boolean, view?: string, base?: string) => { const k = idOf(path, view); const old = out.get(k); if (!old || (read && !old.read)) out.set(k, { id: k, path: normPath(path), title: title || old?.title || k, read: read || !!old?.read, public: old ? old.public && pub : pub, tap: tapOf(view), base }) }
   const signedIn = type.signedIn || type.pages.some((p) => !isPublic(draft, p))
   // Pages read while signed in as this type come first: that's the real app.
   for (const p of type.pages) {
@@ -367,7 +371,11 @@ function candidates(draft: Draft, type: UserType, key: string): Cand[] {
     const name = pageName(p, site, typeWords, common)
     // A "Home" tab on the Home page is the page itself.
     if (p.view && out.get(idOf(p.path))?.title.toLowerCase() === name.toLowerCase()) continue
-    add(p.path, name, true, !p.view && isPublic(draft, p), p.view)
+    // A tab is named after its page too ("Jobs › Find"), so it can't be mixed up with another page.
+    const base = p.view ? out.get(idOf(p.path))?.title || nameFromPath(p.path, typeWords) : undefined
+    const tap = tapOf(p.view)
+    if (p.view && base && tap && base.toLowerCase() === tap.toLowerCase()) continue
+    add(p.path, p.view && base && tap ? `${base} › ${tap}` : name, true, !p.view && isPublic(draft, p), p.view, base)
   }
   // Pages written in the site's own code for this type (including ones like /jobs/:id) that we didn't get to open.
   if (key !== EVERYONE) {
@@ -386,6 +394,30 @@ function candidates(draft: Draft, type: UserType, key: string): Cand[] {
   return [...out.values()]
 }
 const inApp = (list: Cand[]) => list.filter((c) => !c.public)
+/** Tabs right after their own page, pages in the order first seen. */
+function grouped<T>(ids: T[], pathOf: (x: T) => string) {
+  const order: string[] = []
+  for (const x of ids) { const p = pathOf(x); if (!order.includes(p)) order.push(p) }
+  return order.flatMap((p) => ids.filter((x) => pathOf(x) === p))
+}
+/** The pages ticked to start with, for how much the tour should cover. */
+function defaultChosen(draft: Draft, depth: Depth) {
+  const chosen: Draft['chosen'] = {}
+  for (const { key, type } of plan(draft)) {
+    const list = candidates(draft, type, key)
+    const app = inApp(list).filter((c) => depth !== 'simple' || !c.tap)
+    // Tick the pages inside the app (read ones first). Public website pages are never ticked for a site with sign-ins:
+    // a tour made from them shows the front page, not the app.
+    const pool = app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read && !c.path.includes(':'))] : draft.hasLogin || draft.shared ? [] : list
+    chosen[key] = grouped(pool.slice(0, depth === 'simple' ? 24 : 120), (c) => c.path).map((p) => p.id)
+  }
+  return chosen
+}
+const DEPTHS: { id: Depth; label: string; sub: string }[] = [
+  { id: 'simple', label: 'Simple', sub: 'Each main page' },
+  { id: 'normal', label: 'Normal', sub: 'Every page and tab, a line each' },
+  { id: 'deep', label: 'In-depth', sub: 'Every feature and button' },
+]
 /** 5. Which pages, and when it starts. */
 function PagesStep({ draft, set }: StepProps) {
   const tuts = plan(draft)
@@ -394,16 +426,7 @@ function PagesStep({ draft, set }: StepProps) {
   // Tick the suggested pages the first time.
   useEffect(() => {
     if (Object.keys(draft.chosen).length) return
-    const chosen: Draft['chosen'] = {}
-    for (const { key, type } of tuts) {
-      const list = candidates(draft, type, key)
-      const app = inApp(list)
-      // Tick the pages inside the app (read ones first). Public website pages are never ticked for a site with sign-ins:
-      // a tour made from them shows the front page, not the app.
-      const pool = app.length ? [...app.filter((c) => c.read), ...app.filter((c) => !c.read && !c.path.includes(':'))] : draft.hasLogin || draft.shared ? [] : list
-      chosen[key] = pool.slice(0, 24).map((p) => p.id)
-    }
-    set({ chosen })
+    set({ chosen: defaultChosen(draft, draft.depth ?? 'normal') })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (key: string, path: string) => {
     const cur = draft.chosen[key] ?? []
@@ -414,6 +437,18 @@ function PagesStep({ draft, set }: StepProps) {
   const anyPublicHidden = tuts.some(({ key, type }) => { const all = candidates(draft, type, key); return all.length > inApp(all).length && (inApp(all).length > 0 || !!draft.hasLogin || !!draft.shared) })
   return (
     <Q title="Which pages should the tutorial show?" sub={draft.shared ? `I already know your users (${draft.types.map((t) => t.name).join(', ')}). I’ve ticked the pages inside your app that they need most. Untick any you don’t want.` : 'I’ve ticked the ones new users need most. Untick any you don’t want, or tick more.'}>
+      <p className="label mb-2">How much should it show?</p>
+      <div className="mb-6 grid grid-cols-3 gap-2">
+        {DEPTHS.map((d) => {
+          const on = (draft.depth ?? 'normal') === d.id
+          return (
+            <button key={d.id} onClick={() => set({ depth: d.id, chosen: defaultChosen(draft, d.id) })} className={cn('rounded-xl border px-3.5 py-2.5 text-left transition-colors', on ? 'border-ink bg-surface' : 'border-line hover:border-ink/25')}>
+              <span className="block text-[14px] font-medium">{d.label}</span>
+              <span className="block text-[12px] text-muted">{d.sub}</span>
+            </button>
+          )
+        })}
+      </div>
       <div className="space-y-6">
         {tuts.map(({ key, type }) => {
           const all = candidates(draft, type, key)
@@ -476,7 +511,7 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
       const made: string[] = []
       for (const { key, type } of tuts) {
         if (done.includes(key)) continue
-        const chosen = draft.chosen[key] ?? []
+        const chosen = grouped(draft.chosen[key] ?? [], pathOfId)
         if (!chosen.length) continue // nothing picked for this type yet (e.g. its test account isn't set up)
         const all = [...type.pages, ...draft.publicPages]
         const cands = candidates(draft, type, key)
@@ -484,10 +519,11 @@ function WritingStep({ draft, set, onDone }: StepProps & { onDone: (id?: string)
           const path = pathOfId(cid)
           const p = all.find((x) => idOf(x.path, x.view) === cid) ?? all.find((x) => normPath(x.path) === path)
           const sug = Object.values(draft.suggested).flat().find((x) => normPath(x.path) === path)
-          const named = cands.find((c) => c.id === cid)?.title
-          return { path: p?.path ?? path, title: named || p?.view || sug?.title || p?.title || path, page: p, public: p ? !p.view && isPublic(draft, p) : !named }
+          const cand = cands.find((c) => c.id === cid)
+          const named = cand?.title
+          return { path: p?.path ?? path, title: named || p?.view || sug?.title || p?.title || path, page: p, public: p ? !p.view && isPublic(draft, p) : !named, tap: cand?.tap, base: cand?.base }
         })
-        const steps = writeSteps({ type: key, pages, info: draft.info ?? '', siteName: siteNameOf(draft), startWhen: draft.startWhen, learned: useTa.getState().learned, others: draft.types.map((t) => t.name) })
+        const steps = writeSteps({ type: key, pages, info: draft.info ?? '', siteName: siteNameOf(draft), startWhen: draft.startWhen, learned: useTa.getState().learned, others: draft.types.map((t) => t.name), depth: draft.depth ?? 'normal' })
         const tutorial: Tutorial = {
           name: key === EVERYONE ? 'Welcome tour' : `${key} tour`,
           user_type: key === EVERYONE ? '' : key,

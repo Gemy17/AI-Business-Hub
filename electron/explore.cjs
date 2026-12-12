@@ -77,6 +77,14 @@ async function settleDom(wc, max = 6000) {
 }
 // Help pop-ups that walk new users through the app ("Skip all tips", "Skip
 // tour"). They cover the page, so close them once before reading.
+// Money words are never pressed, even on what looks like a tab: on a real signed-in account they could start a real payment.
+const MONEY = /\b(withdraw|donate|donation|invest|transfer|top ?up|cash ?out|payout|pay|send money|deposit|tip)\b/i
+// A tab called just "Tips" (e.g. Jobs: Schedule, Find, Tips) only shows tips, so it's read; "Skip all tips" never is.
+const skipMenu = (m, tabs = []) => {
+  const t = String(m).trim()
+  if ((tabs || []).includes(m) && /^tips$/i.test(t)) return false
+  return RISKY.test(t) || TIPS.test(t) || MONEY.test(t)
+}
 const TIPS = /^[^\w]*(skip|skip all|skip all tips|skip tips|skip tour|skip tutorial|got it|next|back|previous|prev|dismiss|done|ok|okay|later|not now|maybe later|continue|close tips|end tour)[^\w]*$|\b(tips?|tour|coach ?marks?|walkthrough)\b/i
 const CLEAR_TIPS = `(() => {
   const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
@@ -132,14 +140,34 @@ const READ = `(() => {
     const k = tag + '|' + text + '|' + where(el); if (seen.has(k)) continue; seen.add(k)
     out.push({ tag: /^h[1-3]$/.test(tag) ? 'heading' : el.getAttribute('role') || (tag === 'a' ? 'link' : tag), text, selector: sel(el), where: where(el) })
   }
+  // A row of 4 to 8 short buttons side by side (e.g. Schedule, Find, Tips, Messages, History): a tab bar,
+  // even when the site doesn't mark it as one.
+  const tabRow = (el) => {
+    const p = el.parentElement
+    if (!p || el.closest('[role=dialog]')) return false
+    const kids = [...p.children].filter(vis)
+    const btns = kids.filter((c) => c.tagName === 'BUTTON' || c.getAttribute('role') === 'tab' || (c.tagName === 'A' && !c.getAttribute('href')))
+    if (btns.length < (btns.some((b) => b.getAttribute('role') === 'tab') ? 2 : 4) || btns.length > 8 || btns.length < kids.length) return false
+    const tops = new Set(btns.map((b) => Math.round(b.getBoundingClientRect().top / 6)))
+    if (tops.size > 1) return false
+    if (!btns.every((b) => { const t = label(b); return t && t.length <= 20 && t.split(' ').length <= 3 })) return false
+    // Real tabs show which one is open: marked as selected, or one button styled differently from the rest.
+    // A row of plain action buttons (Save, Withdraw, Donate, Send) has neither.
+    const marked = btns.some((b) => b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-pressed') === 'true' || b.hasAttribute('aria-current') || b.getAttribute('data-state') === 'active')
+    const looks = btns.map((b) => b.className + '|' + getComputedStyle(b).backgroundColor + '|' + getComputedStyle(b).color)
+    const odd = looks.filter((l) => looks.filter((x) => x === l).length === 1).length
+    return marked || (odd === 1 && new Set(looks).size === 2) ? 'tabs' : 'row'
+  }
   // Menu and tab buttons worth pressing: in bars, menus and tab rows, never inside forms.
-  const menus = []
+  const menus = [], tabs = []
   for (const el of document.querySelectorAll('button, [role=tab], [role=button], [role=menuitem], a:not([href]), a[href="#"], a[href^="javascript"]')) {
-    if (menus.length >= 24 || !vis(el) || el.closest('form,#__abh_bar,[data-tutorial-ai],[data-support-ai]')) continue
+    if (menus.length >= 32 || !vis(el) || el.closest('form,#__abh_bar,[data-tutorial-ai],[data-support-ai]')) continue
     const w = where(el)
-    if (!/menu|bar|tabs|header/.test(w) && el.getAttribute('role') !== 'tab') continue
+    if (!/menu|bar|tabs|header/.test(w) && el.getAttribute('role') !== 'tab' && !tabRow(el)) continue
     const t = label(el)
-    if (!t || t.length > 40 || menus.includes(t) || TIPS_RE.test(t) || el.closest('[class*=coachmark i],[class*=tooltip i],[data-coachmark],[role=tooltip]')) continue
+    const row = tabRow(el)
+    if (row === 'tabs' && !tabs.includes(t)) tabs.push(t)
+    if (!t || t.length > 40 || menus.includes(t) || (TIPS_RE.test(t) && !(row === 'tabs' && /^tips?$/i.test(t))) || el.closest('[class*=coachmark i],[class*=tooltip i],[data-coachmark],[role=tooltip]')) continue
     menus.push(t)
   }
   const links = [...document.querySelectorAll('a[href]')].map((a) => { try { return new URL(a.getAttribute('href'), location.href).href } catch { return '' } }).filter(Boolean)
@@ -149,7 +177,7 @@ const READ = `(() => {
     path: location.hash.startsWith('#/') ? location.hash.slice(1).split('?')[0] : location.pathname,
     title: clean((document.querySelector('h1') || {}).innerText) || document.title,
     text: clean(main ? main.innerText : '').slice(0, 9000),
-    elements: out, links, menus,
+    elements: out, links, menus, tabs,
     scripts: [...[...document.scripts].map((s) => s.src), ...[...document.querySelectorAll('link[rel=modulepreload], link[rel=preload][as=script]')].map((l) => l.href)].filter(Boolean),
   }
 })()`
@@ -204,7 +232,7 @@ async function findRoutes(session, scripts, html, deadline) {
  * Returns { pages, setup, routes }: setup is set when the site sent this account to a
  * setup page; routes are all page addresses found in the site's code (e.g. /jobs/:jobId).
  */
-async function explore({ session, start, origin, publicPages = [], max = 60, minutes = 7 }, progress) {
+async function explore({ session, start, origin, publicPages = [], max = 160, minutes = 12 }, progress) {
   const win = new BrowserWindow({ show: false, width: 430, height: 900, webPreferences: { session, sandbox: true, contextIsolation: true } })
   win.webContents.setAudioMuted(true)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -258,7 +286,7 @@ async function explore({ session, start, origin, publicPages = [], max = 60, min
       // Menu and tab buttons (e.g. a bottom menu of buttons).
       const base = p.text
       for (const m of p.menus) {
-        if (RISKY.test(m) || TIPS.test(m) || pages.length >= max || Date.now() > deadline) continue
+        if (skipMenu(m, p.tabs) || pages.length >= max || Date.now() > deadline) continue
         if (views.has(k + '|' + m)) continue
         views.add(k + '|' + m)
         if (keyOf(win.webContents.getURL()) !== k) await goApp(win, now, origin)
@@ -274,7 +302,7 @@ async function explore({ session, start, origin, publicPages = [], max = 60, min
         if (!v || v.text === base || similar(v.text, base)) continue
         record(v, m)
         for (const sub of v.menus) {
-          if (p.menus.includes(sub) || RISKY.test(sub) || TIPS.test(sub) || views.has(k + '|' + m + '>' + sub) || pages.length >= max || Date.now() > deadline) continue
+          if (p.menus.includes(sub) || skipMenu(sub, v.tabs) || views.has(k + '|' + m + '>' + sub) || pages.length >= max || Date.now() > deadline) continue
           views.add(k + '|' + m + '>' + sub)
           const okSub = await run(win.webContents, PRESS(sub)).catch(() => false)
           if (!okSub) continue
