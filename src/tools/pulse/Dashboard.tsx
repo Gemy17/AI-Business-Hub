@@ -56,15 +56,17 @@ export function PulseDashboard() {
       </div>
 
       <div className="grid grid-cols-5 gap-5">
-        <section className="card col-span-3 p-6">
+        <section className={`card p-6 ${stats?.leads?.length ? 'col-span-3' : 'col-span-5'}`}>
           <h3 className="text-[15px] font-semibold tracking-tightish">What happened next</h3>
           <p className="mt-0.5 text-[13px] text-muted">Which choices turn into sign-ups and enquiries.</p>
           <NextSteps stats={stats} />
         </section>
-        <section className="card col-span-2 p-6">
-          <h3 className="text-[15px] font-semibold tracking-tightish">People who left their details</h3>
-          <Leads stats={stats} />
-        </section>
+        {!!stats?.leads?.length && (
+          <section className="card col-span-2 p-6">
+            <h3 className="text-[15px] font-semibold tracking-tightish">People who left their details</h3>
+            <Leads stats={stats} />
+          </section>
+        )}
       </div>
       <FollowUps stats={stats} />
 
@@ -104,7 +106,7 @@ function NextSteps({ stats }: { stats?: PulseStats }) {
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—')
   return (
     <table className="mt-4 w-full text-[14px]">
-      <thead><tr className="text-left text-[12.5px] text-muted"><th className="pb-2 font-medium">Choice</th><th className="pb-2 text-right font-medium">Picked</th><th className="pb-2 text-right font-medium">Went to the page</th><th className="pb-2 text-right font-medium">Took the next step</th><th className="pb-2 text-right font-medium">Left details</th></tr></thead>
+      <thead><tr className="text-left text-[12.5px] text-muted"><th className="pb-2 font-medium">Choice</th><th className="pb-2 text-right font-medium">Picked</th><th className="pb-2 text-right font-medium">Went to the page</th><th className="pb-2 text-right font-medium">Took the next step</th></tr></thead>
       <tbody className="divide-y divide-line">
         {rows.map((r) => (
           <tr key={r.id}>
@@ -112,7 +114,6 @@ function NextSteps({ stats }: { stats?: PulseStats }) {
             <td className="py-2 text-right tabular-nums">{r.s.picked}</td>
             <td className="py-2 text-right tabular-nums">{r.s.went} <span className="text-muted">{pct(r.s.went, r.s.picked)}</span></td>
             <td className="py-2 text-right tabular-nums">{r.s.acted} <span className="text-muted">{pct(r.s.acted, r.s.picked)}</span></td>
-            <td className="py-2 text-right tabular-nums">{r.s.leads}</td>
           </tr>
         ))}
       </tbody>

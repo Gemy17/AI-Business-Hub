@@ -101,9 +101,9 @@ export function checkConfig(c: PulseConfig, ctx: ManagerCtx): Checked<PulseConfi
     if (m && /\b(click here|kindly|utilise|leverage)\b/i.test(m)) { m = m.replace(/\bclick here\b/gi, 'tap below').replace(/\bkindly\b/gi, 'please').replace(/\butilise\b/gi, 'use').replace(/\bleverage\b/gi, 'use'); note('Made a reply sound more natural') }
     x.message = m
     // A reply with a link gets one clear button that shows them where to go.
-    if (x.action === 'say' && x.url) {
+    if (x.url) {
       let b = tidy(x.button ?? '').replace(/[.!]+$/, '')
-      if (!b) { b = /sign|join|register|welcome|login|start/i.test(x.url) ? 'Sign up' : 'Take a look'; note('Added a button that shows them where to go') }
+      if (!b) { b = /sign|join|register|welcome|login|start/i.test(x.url) ? 'Sign up now' : 'Take a look'; note('Added a button that shows them where to go') }
       x.button = cap(clip(b, 20))
     } else delete x.button
     // Follow-up questions: at most 3, each a short question with 2 to 6 answers to tap (or a typed answer).

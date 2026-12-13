@@ -94,9 +94,6 @@ export function SettingsPage() {
 }
 
 const EXTRAS: { key: keyof Features; title: string; text: string }[] = [
-  { key: 'questions', title: 'Follow-up questions', text: 'After a choice, ask up to 3 quick questions, like “What type of home?” or “How old is your child?”. Add them to a choice on the Setup page.' },
-  { key: 'autofill', title: 'Fill in their answers for them', text: 'When the pop-up sends someone to a form on your site, it fills in what they already told it.' },
-  { key: 'leads', title: 'Ask for their details', text: 'On choices you tick, ask for a name and phone or email so you can get back to them. You get a notification for each one.' },
   { key: 'handoff', title: 'Pass “Something else” to Support AI', text: 'If Support AI is on your site, it opens and answers what they typed straight away.' },
 ]
 
