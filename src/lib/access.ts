@@ -90,11 +90,18 @@ export function accessReady() {
 export const typeByName = (name: string) => useAccess.getState().types.find((t) => t.name.toLowerCase() === name.toLowerCase())
 
 /** The desktop app's sign-in helper (from version 0.9.0). */
-export interface AccessResult { same?: boolean; creating?: boolean; state: 'done' | 'need' | 'manual'; need?: SignInStep; boxes?: number; message?: string; error?: string; url?: string; already?: boolean; failed?: boolean }
+/** One question from the site's own "finish setting up" screen. */
+export interface SetupField { id: string; kind: 'text' | 'textarea' | 'email' | 'tel' | 'number' | 'date' | 'url' | 'password' | 'time' | 'month' | 'select' | 'choice' | 'checkbox'; label: string; options?: string[]; value?: string; checked?: boolean; required?: boolean; placeholder?: string; guess?: string; done?: boolean }
+export interface SetupAnswer { id: string; label: string; kind: SetupField['kind']; value?: string | boolean; option?: string }
+export interface AccessResult { heading?: string; intro?: string; fields?: SetupField[]; same?: boolean; creating?: boolean; state: 'done' | 'need' | 'manual' | 'setup'; need?: SignInStep; boxes?: number; message?: string; error?: string; url?: string; already?: boolean; failed?: boolean }
 type Res<T> = Promise<{ ok: true; result: T } | { ok: false; error: string }>
 export interface AccessBridge {
   probe: (url: string) => Res<{ found: boolean; loginUrl: string; first: '' | SignInStep; steps?: SignInStep[]; password: boolean; providers: string[] }>
-  start: (o: { key: string; url: string; loginUrl?: string; provider?: string; checkUrl?: string }) => Res<AccessResult>
+  start: (o: { key: string; url: string; loginUrl?: string; provider?: string; checkUrl?: string; typeName?: string }) => Res<AccessResult>
+  /** Answers the site's own setup questions (from 0.9.48). */
+  setup?: (o: { key: string; answers: SetupAnswer[] }) => Res<AccessResult>
+  /** Starts again with a different email (from 0.9.48). */
+  back?: (o: { key: string; url: string; loginUrl?: string; provider?: string; typeName?: string }) => Res<AccessResult>
   answer: (o: { key: string; kind: SignInStep; value: string; force?: boolean }) => Res<AccessResult>
   manual: (o: { key: string }) => Res<AccessResult>
   cancel: (key: string) => Res<boolean>

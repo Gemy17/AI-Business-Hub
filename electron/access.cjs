@@ -259,6 +259,32 @@ async function probe(url) {
 
 // ---------- signing in, one type of user at a time ----------
 // key -> { win (the main window), cur (the window in front: may be a Google pop-up), origin, loginUrl, tries, codeAsked, provider }
+const { READ_FORM, FILL_FORM, SETUP_PATH, guess } = require('./siteSetup.cjs')
+async function readForm(wc) { return run(wc, READ_FORM, 6000).catch(() => null) }
+const formSig = (f) => f.path + '|' + f.heading + '|' + f.fields.map((x) => x.kind + ':' + x.label).join(',')
+/** The site's own "finish setting up" screen, if this is one. Returns what to send the owner, or null. */
+async function setupStep(key, r, wc) {
+  const f = await readForm(wc)
+  if (!f || !f.setup || f.pinLike) return null
+  r.setupSteps = (r.setupSteps || 0) + 1
+  if (r.setupSteps > 14) return showManual(r, 'Your site has a lot of setup screens for this account. Please finish them in the window that just opened.')
+  if (f.payment) return showManual(r, 'Your site wants payment details to finish setting up this account. Please finish it yourself in the window that just opened.')
+  const sig = formSig(f)
+  const again = r.lastSetup === sig
+  // Nothing to fill in (a welcome or "you're all set" screen): just move on.
+  if (!f.fields.length && !again) {
+    const res = await run(wc, FILL_FORM({}, true)).catch(() => ({ ok: true }))
+    if (res && res.risky) return showManual(r, 'Your site wants this account to pay or subscribe before it can go on. Please finish it in the window that just opened.')
+    if (res && res.enter) { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }) }
+    r.lastSetup = sig
+    await sleep(1800)
+    return 'again'
+  }
+  if (!f.fields.length) return showManual(r, 'I couldn’t get past this setup screen. Please finish it in the window that just opened.')
+  r.form = guess(f, r.typeName)
+  return { state: 'setup', heading: f.heading, intro: f.intro, url: f.url, fields: r.form.fields, error: again ? (f.errors || 'The site didn’t take those answers. Check them and try again.') : undefined }
+}
+
 const runs = new Map()
 function closeRun(key) {
   const r = runs.get(cleanKey(key))
@@ -337,6 +363,10 @@ async function advance(key) {
       // Apps often show a loading screen first, then ask for one more thing (like a PIN). Make sure it stays signed in.
       const later = await steady(wc, r)
       if (later) { s = later } else {
+        // Signed in. Has this account finished the site's own setup (pick a role, profile, terms)?
+        const st = await setupStep(key, r, wc)
+        if (st === 'again') continue
+        if (st) return st
         closeRun(key)
         return { state: 'done', url: wc.getURL() }
       }
@@ -350,6 +380,15 @@ async function advance(key) {
       if (!ok) return showManual(r, 'Please choose the account in the window that just opened.')
       continue
     }
+    // A setup screen that happens to have an email or name box isn't the sign-in.
+    try {
+      const pth = new URL(s.url).pathname
+      if (new URL(s.url).origin === r.origin && SETUP_PATH.test(pth) && !LOGIN_PATH.test(pth) && s.kind !== 'pin' && s.kind !== 'code') {
+        const st = await setupStep(key, r, wc)
+        if (st === 'again') continue
+        if (st) return st
+      }
+    } catch {}
     const kind = s.kind
     if (!kind) {
       // Only a "Continue with Google" style button here.
@@ -401,19 +440,23 @@ function showManual(r, message) {
 }
 
 /** Starts signing in as one type of user. */
-async function start({ key, url, loginUrl, provider, checkUrl }) {
+async function start({ key, url, loginUrl, provider, checkUrl, typeName }) {
   key = cleanKey(key)
   closeRun(key)
   const win = makeWin(key, false)
   const origin = new URL(normUrl(url)).origin
-  const r = { win, cur: win, origin, loginUrl: loginUrl || '', tries: { provider: 0, link: 0 }, provider: provider || '' }
+  const r = { win, cur: win, origin, loginUrl: loginUrl || '', tries: { provider: 0, link: 0 }, provider: provider || '', typeName: typeName || key.replace(/^type-/, '') }
   runs.set(key, r)
   // Already signed in from last time? Look at this user's own start page (e.g. /junior/home) first.
   if (checkUrl) {
     await win.loadURL(normUrl(checkUrl)).catch(() => {})
     await settle(win.webContents)
     const s = await look(win.webContents)
-    if (looksSignedIn(s, origin, loginUrl)) { closeRun(key); return { state: 'done', url: s.url, already: true } }
+    if (looksSignedIn(s, origin, loginUrl)) {
+      const f = await readForm(win.webContents)
+      if (f && f.setup && !f.pinLike) return advance(key)
+      closeRun(key); return { state: 'done', url: s.url, already: true }
+    }
     // Still signed in, but the site wants a PIN or code first: carry on from here.
     if (s && s.kind && s.kind !== 'email' && new URL(s.url).origin === origin) return advance(key)
   }
@@ -422,7 +465,11 @@ async function start({ key, url, loginUrl, provider, checkUrl }) {
     await settle(win.webContents)
     const s = await look(win.webContents)
     // Sites often send signed-in people straight past the sign-in page.
-    if (looksSignedIn(s, origin, loginUrl)) { closeRun(key); return { state: 'done', url: s.url, already: true } }
+    if (looksSignedIn(s, origin, loginUrl)) {
+      const f = await readForm(win.webContents)
+      if (f && f.setup && !f.pinLike) return advance(key)
+      closeRun(key); return { state: 'done', url: s.url, already: true }
+    }
   } else {
     const f = await findLogin(win, url)
     r.loginUrl = f.loginUrl
@@ -446,6 +493,63 @@ async function answer({ key, kind, value, force }) {
   if (kind === 'code') r.code = v.replace(/\s+/g, '')
   else setSecret(key, { [kind]: kind === 'email' ? v.toLowerCase() : v })
   return advance(key)
+}
+
+/**
+ * The owner answered the site's setup questions. `answers` is a list of
+ * { id, label, value } (or { id, label, option } for a choice). We type them in,
+ * press Next and carry on. Nothing here is saved.
+ */
+async function setupAnswer({ key, answers }) {
+  key = cleanKey(key)
+  const r = runs.get(key)
+  if (!r) throw new Error('Start signing in again')
+  const w = r.cur && !r.cur.isDestroyed() ? r.cur : r.win
+  const wc = w.webContents
+  const list = Array.isArray(answers) ? answers : []
+  const byId = (fields) => {
+    const out = {}
+    for (const a of list) {
+      const f = fields.find((x) => x.id === a.id && x.label === a.label) || fields.find((x) => x.label === a.label && x.kind === a.kind)
+      if (!f) continue
+      if (a.option != null) { const i = (f.options || []).indexOf(a.option); if (i >= 0) out[f.id] = { option: i } } else out[f.id] = a.value
+    }
+    return out
+  }
+  let res = await run(wc, FILL_FORM(byId((r.form && r.form.fields) || []), false)).catch(() => ({ ok: false }))
+  if (!res || !res.ok || res.missing) {
+    // The page redrew since we read it: read it again and match the answers by their questions.
+    const f = await readForm(wc)
+    if (f) { r.form = f; res = await run(wc, FILL_FORM(byId(f.fields), false)).catch(() => ({ ok: false })) }
+  }
+  // Some choices open more questions: if so, ask those first.
+  await sleep(500)
+  const now = await readForm(wc)
+  if (now && r.form && now.fields.length > r.form.fields.length && formSig(now) !== formSig(r.form)) {
+    // Keep what was just filled in, and ask only for the new ones.
+    const answered = new Set(list.map((a) => a.label))
+    r.form = guess(now, r.typeName)
+    return { state: 'setup', heading: now.heading, intro: now.intro, url: now.url, fields: r.form.fields.map((x) => (answered.has(x.label) ? { ...x, done: true } : x)) }
+  }
+  const pressed = await run(wc, FILL_FORM({}, true)).catch(() => ({ ok: true }))
+  if (pressed && pressed.risky) return showManual(r, 'Your site wants this account to pay or subscribe before it can go on. Please finish it in the window that just opened.')
+  if (pressed && pressed.enter) { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }) }
+  r.lastSetup = r.form ? formSig(r.form) : ''
+  await sleep(1800)
+  return advance(key)
+}
+
+/**
+ * Goes back to the start of signing in, to use a different email (for example
+ * when the first one was typed wrong). Forgets this type's email and password
+ * and anything the site remembered from the half-done sign-in.
+ */
+async function back({ key, url, loginUrl, provider, typeName }) {
+  key = cleanKey(key)
+  closeRun(key)
+  setSecret(key, { email: '', password: '', pin: '' })
+  await ses(key).clearStorageData().catch(() => {})
+  return start({ key, url, loginUrl, provider, typeName })
 }
 
 /** Shows the sign-in window so the owner can finish by hand. Resolves when they press Done or close it. */
@@ -493,4 +597,4 @@ async function read({ key, start, url, publicPages }, progress) {
   return explore({ session: ses(key), start: normUrl(start || url), origin, publicPages: publicPages || [] }, progress)
 }
 
-module.exports = { probe, start, answer, manual, cancel, hints, forget, canEncrypt, partition, read }
+module.exports = { probe, start, answer, setupAnswer, back, manual, cancel, hints, forget, canEncrypt, partition, read }
