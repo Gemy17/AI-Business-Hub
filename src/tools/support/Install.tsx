@@ -31,11 +31,11 @@ export function InstallPage() {
           'Leaves only the hard ones for you, with a note saying why.',
         ]} cost="Free: it’s all built-in checks, with no AI credits used." />
         <HistoryCard bot={bot} />
-        <ToneCard bot={bot} />
-        <LearningCard bot={bot} />
       </div>
       <div className="space-y-5">
         <EmbedCard bot={bot} />
+        <LearningCard bot={bot} />
+        <ToneCard bot={bot} />
         <PlacementCard bot={bot} />
       </div>
     </div>
