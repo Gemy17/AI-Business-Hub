@@ -14,7 +14,7 @@ function serverKey() {
 }
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
 // The current pop-up script version (see VERSION in widget/visitor-pulse.js). Older cached copies reload themselves.
-const SCRIPT_VERSION = 4
+const SCRIPT_VERSION = 5
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -52,7 +52,17 @@ function cleanConfig(c: any) {
     url: clean(x?.url, 500),
     message: clean(x?.message, 400),
     button: clean(x?.button, 30),
+    // Up to 3 short follow-up questions (e.g. "What type of home?") and whether to ask for their details.
+    questions: (Array.isArray(x?.questions) ? x.questions : []).slice(0, 3).map((q: any, j: number) => ({
+      id: clean(q?.id, 40) || `q${j + 1}`,
+      label: clean(q?.label, 100),
+      kind: q?.kind === 'text' ? 'text' : 'pick',
+      options: (Array.isArray(q?.options) ? q.options : []).slice(0, 8).map((o: unknown) => clean(o, 40)).filter(Boolean),
+      field: clean(q?.field, 60),
+    })).filter((q: any) => q.label && (q.kind === 'text' || q.options.length >= 2)),
+    lead: !!x?.lead,
   })).filter((x: any) => x.label)
+  const f = c.features && typeof c.features === 'object' ? c.features : {}
   const w = c.when && typeof c.when === 'object' ? c.when : {}
   return {
     greeting: clean(c.greeting, 120),
@@ -63,6 +73,9 @@ function cleanConfig(c: any) {
     other_note: clean(c.other_note, 140),
     other_label: clean(c.other_label, 40),
     thanks: clean(c.thanks, 200),
+    lead_note: clean(c.lead_note, 160),
+    // Extras the owner can switch on or off in Settings.
+    features: { questions: f.questions !== false, autofill: f.autofill === true, leads: f.leads === true, handoff: f.handoff !== false },
     when: {
       delay: Math.max(0, Math.min(120, Number(w.delay) || 0)),
       pages: ['home', 'all', 'list'].includes(w.pages) ? w.pages : 'home',
@@ -115,7 +128,7 @@ async function stats(s: Site, days: number) {
   const since = new Date(Date.now() - days * 864e5).toISOString()
   const rows: any[] = []
   for (let from = 0; from < 100_000; from += 1000) {
-    const { data } = await db.from('pulse_events').select('kind, choice_id, choice_label, other_text, page_path, visitor_id, created_at').eq('site_id', s.id).gte('created_at', since).order('created_at', { ascending: false }).range(from, from + 999)
+    const { data } = await db.from('pulse_events').select('kind, choice_id, choice_label, other_text, page_path, visitor_id, created_at, data').eq('site_id', s.id).gte('created_at', since).order('created_at', { ascending: false }).range(from, from + 999)
     rows.push(...(data ?? []))
     if (!data || data.length < 1000) break
   }
@@ -134,6 +147,20 @@ async function stats(s: Site, days: number) {
   const dayMap: Record<string, { date: string; shown: number; answered: number }> = {}
   for (let i = days - 1; i >= 0; i--) { const d = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); dayMap[d] = { date: d, shown: 0, answered: 0 } }
   for (const r of rows) { const d = dayMap[String(r.created_at).slice(0, 10)]; if (d) { if (r.kind === 'shown') d.shown++; if (r.kind === 'answered') d.answered++ } }
+  // What happened after each choice: went to the page, arrived, took the next step there, left details.
+  const steps: Record<string, { picked: number; went: number; acted: number; leads: number }> = {}
+  const step = (id: string) => (steps[id] ??= { picked: 0, went: 0, acted: 0, leads: 0 })
+  const once = (kind: string) => { const seen = new Set<string>(); return rows.filter((r) => r.kind === kind && !seen.has(r.visitor_id + '|' + r.choice_id) && seen.add(r.visitor_id + '|' + r.choice_id)) }
+  for (const r of answered) step(r.choice_id || 'other').picked++
+  for (const r of once('went')) step(r.choice_id || 'other').went++
+  for (const r of once('acted')) step(r.choice_id || 'other').acted++
+  const leadRows = rows.filter((r) => r.kind === 'lead')
+  for (const r of leadRows) step(r.choice_id || 'other').leads++
+  const answers: Record<string, Record<string, Record<string, number>>> = {}
+  for (const r of rows.filter((x) => x.kind === 'details' && x.data?.answers)) {
+    const byQ = (answers[r.choice_id || 'other'] ??= {})
+    for (const [q, v] of Object.entries(r.data.answers as Record<string, string>)) { const m = (byQ[q] ??= {}); const k = String(v).slice(0, 60); m[k] = (m[k] ?? 0) + 1 }
+  }
   const { count: total } = await db.from('pulse_events').select('id', { count: 'exact', head: true }).eq('site_id', s.id).eq('kind', 'answered')
   return {
     days,
@@ -146,6 +173,9 @@ async function stats(s: Site, days: number) {
     others: answered.filter((r) => r.other_text).slice(0, 300).map((r) => ({ text: r.other_text, page: r.page_path, at: r.created_at })),
     pages: Object.entries(pages).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([path, count]) => ({ path, count })),
     series: Object.values(dayMap),
+    steps,
+    answers,
+    leads: leadRows.slice(0, 200).map((r) => ({ choice: r.choice_label || 'Other', name: r.data?.name ?? '', contact: r.data?.contact ?? '', answers: r.data?.answers ?? {}, page: r.page_path, at: r.created_at })),
   }
 }
 
@@ -167,18 +197,31 @@ async function handle(body: any) {
   if (a === 'widget.event') {
     if (body.preview) return { ok: true }
     const s = await siteByKey(body.key)
-    const kind = ['shown', 'answered', 'closed'].includes(body.kind) ? body.kind : fail(400, 'Unknown event')
+    const kind = ['shown', 'answered', 'closed', 'details', 'went', 'arrived', 'acted', 'lead', 'handoff'].includes(body.kind) ? body.kind : fail(400, 'Unknown event')
     const visitor = clean(body.visitor_id, 120) || 'anon'
     // One of each per visitor every 10 minutes, so a reloading page can't fill the results.
-    const { count } = await db.from('pulse_events').select('id', { count: 'exact', head: true }).eq('site_id', s.id).eq('visitor_id', visitor).eq('kind', kind).gte('created_at', new Date(Date.now() - 10 * 60_000).toISOString())
+    let q = db.from('pulse_events').select('id', { count: 'exact', head: true }).eq('site_id', s.id).eq('visitor_id', visitor).eq('kind', kind)
+    if (kind !== 'answered' && kind !== 'shown' && kind !== 'closed') q = q.eq('choice_id', clean(body.choice_id, 40) || 'other')
+    const { count } = await q.gte('created_at', new Date(Date.now() - 10 * 60_000).toISOString())
     if (count) return { ok: true, repeat: true }
-    let choice_id: string | null = null, choice_label: string | null = null, other_text: string | null = null
-    if (kind === 'answered') {
+    let choice_id: string | null = null, choice_label: string | null = null, other_text: string | null = null, data: any = null
+    if (kind !== 'shown' && kind !== 'closed') {
       const id = clean(body.choice_id, 40)
       const c = (s.config?.choices ?? []).find((x: any) => x.id === id)
       if (c) { choice_id = c.id; choice_label = c.label } else { choice_id = 'other'; choice_label = 'Other'; other_text = clean(body.other, 300) || null }
+      // Follow-up answers, keyed by the question's words.
+      const qs = c?.questions ?? []
+      const ans: Record<string, string> = {}
+      for (const [k, v] of Object.entries(body.answers && typeof body.answers === 'object' ? body.answers : {}).slice(0, 5)) {
+        const q = qs.find((x: any) => x.id === k); if (q && clean(v, 100)) ans[q.label] = clean(v, 100)
+      }
+      if (kind === 'lead') {
+        const name = clean(body.name, 80), contact = clean(body.contact, 120)
+        if (!contact) fail(400, 'Missing contact')
+        data = { name, contact, answers: ans }
+      } else if (Object.keys(ans).length) data = { answers: ans }
     }
-    await db.from('pulse_events').insert({ site_id: s.id, kind, choice_id, choice_label, other_text, page_path: pathOf(body.page_url), visitor_id: visitor })
+    await db.from('pulse_events').insert({ site_id: s.id, kind, choice_id, choice_label, other_text, page_path: pathOf(body.page_url), visitor_id: visitor, data })
     return { ok: true }
   }
 
@@ -209,6 +252,12 @@ async function handle(body: any) {
     case 'owner.clear': {
       await db.from('pulse_events').delete().eq('site_id', s.id)
       return { ok: true }
+    }
+    case 'owner.leads': {
+      // New "leave your details" answers since the Hub last looked, for its notifications.
+      const since = new Date(Number(new Date(clean(body.since, 40))) || Date.now() - 7 * 864e5).toISOString()
+      const { data } = await db.from('pulse_events').select('choice_label, data, created_at').eq('site_id', s.id).eq('kind', 'lead').gt('created_at', since).order('created_at').limit(50)
+      return { leads: (data ?? []).map((r: any) => ({ choice: r.choice_label || 'Other', name: r.data?.name ?? '', contact: r.data?.contact ?? '', at: r.created_at })) }
     }
     case 'owner.known': return { text: await supportKnowledge(body.support_secret) }
   }

@@ -390,4 +390,50 @@ async function siteWordmark(rawUrl) {
   }
 }
 
-module.exports = { scanSite, fontByName, siteWordmark }
+// Where the website's own "Become a ..." / "Get started" / "Sign up" buttons take people (many have no link,
+// so each one is pressed in a hidden window and the page it opens is noted).
+const ENTRY_BUTTONS = `(() => {
+  const re = /^(become|join|sign ?up|get started|start (now|earning|here)|register|create (an )?account)/i
+  const seen = new Set(), out = []
+  for (const el of document.querySelectorAll('a, button, [role="button"]')) {
+    const t = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim()
+    if (!t || t.length > 40 || !re.test(t) || seen.has(t.toLowerCase())) continue
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue
+    seen.add(t.toLowerCase()); out.push(t)
+  }
+  return out.slice(0, 4)
+})()`
+async function siteEntries(rawUrl) {
+  let url = String(rawUrl || '').trim()
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url
+  const start = new URL(url)
+  if (!['http:', 'https:'].includes(start.protocol)) throw new Error('Only web addresses can be read')
+  const home = start.origin + '/'
+  const ses = session.fromPartition('entry-' + Date.now())
+  ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false))
+  ses.on('will-download', (e) => e.preventDefault())
+  const win = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.setAudioMuted(true)
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  try {
+    await load(win, home)
+    let labels = []
+    for (let t = 0; t < 8 && !labels.length; t++) { labels = await win.webContents.executeJavaScript(ENTRY_BUTTONS); if (!labels.length) await wait(700) }
+    const out = []
+    for (const label of labels) {
+      if (win.webContents.getURL().replace(/\/$/, '') !== home.replace(/\/$/, '')) { await load(win, home); await wait(1200) }
+      const clicked = await win.webContents.executeJavaScript(`(() => { const want = ${JSON.stringify(label)}.toLowerCase(); for (const el of document.querySelectorAll('a, button, [role="button"]')) { const t = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase(); if (t === want) { el.click(); return true } } return false })()`)
+      if (!clicked) continue
+      let to = ''
+      for (let t = 0; t < 10; t++) { await wait(400); const u = win.webContents.getURL(); if (u && u.replace(/\/$/, '') !== home.replace(/\/$/, '')) { to = u; break } }
+      try { if (to && new URL(to).origin === start.origin) out.push({ label, url: to.replace(/[?#].*$/, '') }) } catch {}
+    }
+    return out
+  } finally {
+    win.destroy()
+    ses.clearStorageData().catch(() => {})
+  }
+}
+
+module.exports = { scanSite, fontByName, siteWordmark, siteEntries }

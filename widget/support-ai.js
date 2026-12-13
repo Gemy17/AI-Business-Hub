@@ -368,6 +368,12 @@
       visitor = next; closeHist(); applyHistMode(); restore()
     },
     open: function () { open() },
+    // Opens the chat and asks this question for the visitor (used by Visitor Pulse's "Something else").
+    ask: function (text) {
+      open()
+      if (!text) return
+      setTimeout(function () { if (sending) return; input.value = String(text).slice(0, 1000); send() }, 350)
+    },
   }
   function upgrade(v) {
     if (!script.src || script.src.indexOf('v=' + v) !== -1) return false

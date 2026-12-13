@@ -3,7 +3,7 @@
 const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require('electron')
 const path = require('node:path')
 const { autoUpdater } = require('electron-updater')
-const { scanSite, fontByName, siteWordmark } = require('./scan.cjs')
+const { scanSite, fontByName, siteWordmark, siteEntries } = require('./scan.cjs')
 const tutorial = require('./tutorial.cjs')
 const access = require('./access.cjs')
 
@@ -62,6 +62,9 @@ ipcMain.handle('font:get', async (_e, name) => {
 })
 ipcMain.handle('site:wordmark', async (_e, url) => {
   try { return { ok: true, result: await siteWordmark(url) } } catch (err) { return { ok: false, error: String(err && err.message || err).slice(0, 200) } }
+})
+ipcMain.handle('site:entries', async (_e, url) => {
+  try { return { ok: true, result: await siteEntries(url) } } catch (err) { return { ok: false, error: String(err && err.message || err).slice(0, 200) } }
 })
 ipcMain.handle('site:scan', async (e, url) => {
   const progress = (p) => { if (!e.sender.isDestroyed()) e.sender.send('site:progress', p) }

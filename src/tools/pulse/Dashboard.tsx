@@ -57,6 +57,19 @@ export function PulseDashboard() {
 
       <div className="grid grid-cols-5 gap-5">
         <section className="card col-span-3 p-6">
+          <h3 className="text-[15px] font-semibold tracking-tightish">What happened next</h3>
+          <p className="mt-0.5 text-[13px] text-muted">Which choices turn into sign-ups and enquiries.</p>
+          <NextSteps stats={stats} />
+        </section>
+        <section className="card col-span-2 p-6">
+          <h3 className="text-[15px] font-semibold tracking-tightish">People who left their details</h3>
+          <Leads stats={stats} />
+        </section>
+      </div>
+      <FollowUps stats={stats} />
+
+      <div className="grid grid-cols-5 gap-5">
+        <section className="card col-span-3 p-6">
           <h3 className="text-[15px] font-semibold tracking-tightish">In their own words</h3>
           <p className="mt-0.5 text-[13px] text-muted">What people typed after picking “Other”.</p>
           {stats?.others.length ? (
@@ -81,6 +94,67 @@ export function PulseDashboard() {
         </section>
       </div>
     </div>
+  )
+}
+
+/** Per choice: picked it, went to the page, took the next step there (a form or sign-up button), left details. */
+function NextSteps({ stats }: { stats?: PulseStats }) {
+  const rows = (stats?.choices ?? []).filter((c) => c.id !== 'other').map((c) => ({ ...c, s: stats?.steps?.[c.id] ?? { picked: c.count, went: 0, acted: 0, leads: 0 } }))
+  if (!rows.length) return <p className="mt-4 text-[13.5px] text-muted">Nothing yet.</p>
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—')
+  return (
+    <table className="mt-4 w-full text-[14px]">
+      <thead><tr className="text-left text-[12.5px] text-muted"><th className="pb-2 font-medium">Choice</th><th className="pb-2 text-right font-medium">Picked</th><th className="pb-2 text-right font-medium">Went to the page</th><th className="pb-2 text-right font-medium">Took the next step</th><th className="pb-2 text-right font-medium">Left details</th></tr></thead>
+      <tbody className="divide-y divide-line">
+        {rows.map((r) => (
+          <tr key={r.id}>
+            <td className="py-2 pr-2">{r.label}</td>
+            <td className="py-2 text-right tabular-nums">{r.s.picked}</td>
+            <td className="py-2 text-right tabular-nums">{r.s.went} <span className="text-muted">{pct(r.s.went, r.s.picked)}</span></td>
+            <td className="py-2 text-right tabular-nums">{r.s.acted} <span className="text-muted">{pct(r.s.acted, r.s.picked)}</span></td>
+            <td className="py-2 text-right tabular-nums">{r.s.leads}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function Leads({ stats }: { stats?: PulseStats }) {
+  const on = useVp((s) => configOf(s.site).features.leads)
+  if (!stats?.leads?.length) return <p className="mt-4 text-[13.5px] text-muted">{on ? 'Nothing yet.' : 'Turn on “Ask for their details” in Settings to collect names and numbers.'}</p>
+  return (
+    <ul className="mt-4 max-h-80 space-y-2 overflow-y-auto pr-1">
+      {stats.leads.map((l, i) => (
+        <li key={i} className="rounded-xl bg-subtle px-3.5 py-2.5 text-[14px]">
+          <div className="flex justify-between gap-3"><span className="font-medium">{l.name || 'No name'}</span><span className="shrink-0 text-[12px] text-muted">{timeAgo(l.at)}</span></div>
+          <p className="select-text">{l.contact}</p>
+          <p className="text-[12.5px] text-muted">{[l.choice, ...Object.values(l.answers)].join(' · ')}</p>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The answers to follow-up questions, e.g. how many want a House vs an Apartment. */
+function FollowUps({ stats }: { stats?: PulseStats }) {
+  const entries = Object.entries(stats?.answers ?? {})
+  if (!entries.length) return null
+  const label = (id: string) => stats?.choices.find((c) => c.id === id)?.label ?? 'Other'
+  return (
+    <section className="card p-6">
+      <h3 className="text-[15px] font-semibold tracking-tightish">Their answers</h3>
+      <div className="mt-4 grid grid-cols-2 gap-5 xl:grid-cols-3">
+        {entries.flatMap(([id, qs]) => Object.entries(qs).map(([q, a]) => (
+          <div key={id + q}>
+            <p className="text-[13px] text-muted">{label(id)} · {q}</p>
+            <ul className="mt-1.5 space-y-1 text-[14px]">
+              {Object.entries(a).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, n]) => <li key={k} className="flex justify-between gap-3"><span className="truncate">{k}</span><span className="tabular-nums text-muted">{n}</span></li>)}
+            </ul>
+          </div>
+        )))}
+      </div>
+    </section>
   )
 }
 

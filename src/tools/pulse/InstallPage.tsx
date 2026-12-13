@@ -7,7 +7,7 @@ import { toast } from '@/components/ui/Toast'
 import { ManagerCard } from '@/components/ManagerCard'
 import { timeAgo } from '@/lib/cn'
 import { useEffect } from 'react'
-import { api, embedCode, hostOf, saveSite, useVp, type PulseSite } from './api'
+import { api, configOf, embedCode, hostOf, saveSite, useVp, type Features, type PulseSite } from './api'
 
 /** The one line to paste into the website. */
 export function InstallPage() {
@@ -68,6 +68,7 @@ export function SettingsPage() {
         </div>
         <Switch label="Show the pop-up" checked={site.live} onChange={setLive} />
       </section>
+      <Extras />
       <ManagerCard tool="pulse" does={[
         'Checks the greeting, question and choices before they go live: short, clear, no repeats, and every choice goes somewhere useful.',
         'Checks the design is easy to read in your colours, and that it waits a moment before showing.',
@@ -89,6 +90,38 @@ export function SettingsPage() {
         {confirm ? <><Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button><Button variant="danger" onClick={clear}>Clear everything</Button></> : <Button variant="danger" onClick={() => setConfirm(true)}>Clear</Button>}
       </section>
     </div>
+  )
+}
+
+const EXTRAS: { key: keyof Features; title: string; text: string }[] = [
+  { key: 'questions', title: 'Follow-up questions', text: 'After a choice, ask up to 3 quick questions, like “What type of home?” or “How old is your child?”. Add them to a choice on the Setup page.' },
+  { key: 'autofill', title: 'Fill in their answers for them', text: 'When the pop-up sends someone to a form on your site, it fills in what they already told it.' },
+  { key: 'leads', title: 'Ask for their details', text: 'On choices you tick, ask for a name and phone or email so you can get back to them. You get a notification for each one.' },
+  { key: 'handoff', title: 'Pass “Something else” to Support AI', text: 'If Support AI is on your site, it opens and answers what they typed straight away.' },
+]
+
+/** The optional extras, each with its own switch. */
+function Extras() {
+  const site = useVp((s) => s.site)!
+  const c = configOf(site)
+  const set = async (key: keyof Features, v: boolean) => {
+    try { await saveSite({ config: { ...c, features: { ...c.features, [key]: v } } }); toast.success(v ? 'Turned on' : 'Turned off') } catch (e) { toast.error((e as Error).message) }
+  }
+  return (
+    <section className="card p-6">
+      <h3 className="text-[17px] font-semibold tracking-tightish">Extras</h3>
+      <div className="mt-3 divide-y divide-line">
+        {EXTRAS.map((x) => (
+          <div key={x.key} className="flex items-center gap-4 py-3.5">
+            <div className="flex-1">
+              <p className="text-[15px] font-medium">{x.title}</p>
+              <p className="mt-0.5 text-[13.5px] text-muted">{x.text}</p>
+            </div>
+            <Switch label={x.title} checked={!!c.features[x.key]} onChange={(v) => set(x.key, v)} />
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 
