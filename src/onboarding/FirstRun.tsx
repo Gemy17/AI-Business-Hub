@@ -10,7 +10,7 @@ import { ToolIcon } from '@/components/ToolIcon'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 import { desktop } from '@/lib/system'
-import { accessBridge, keyFor, useAccess, type AccessResult, type AccessType, type SignInStep } from '@/lib/access'
+import { accessBridge, keyFor, useAccess, type AccessResult, type AccessType, type SetupAnswer, type SetupField, type SignInStep } from '@/lib/access'
 import type { ToolDef } from '@/tools/types'
 import { findTypes } from '@/tools/tutorial/autowrite'
 import { EnsureBot } from '@/tools/support/Setup'
@@ -32,6 +32,16 @@ const hostOf = (u: string) => { try { return new URL(/^https?:/i.test(u) ? u : '
 const urlFor = (site: string, p: string) => { try { return new URL(p || '/', /^https?:/i.test(site) ? site : 'https://' + site).href } catch { return site } }
 const ease = [0.22, 1, 0.36, 1] as const
 const one = (name: string) => name.replace(/ies$/, 'y').replace(/s$/, '')
+const oneType = (types: AccessType[]) => types.length === 1 && types[0].name === 'Everyone'
+/** Same site, counting its subdomains (www.monee.app and app.monee.app). */
+const sameSite = (u: string, site: string) => { const a = hostOf(u), b = hostOf(site); const base = (h: string) => h.split('.').slice(-2).join('.'); return a === b || a.endsWith('.' + b) || (base(a) === base(b) && !/^(lovable|vercel|netlify|github|web|pages|firebaseapp|herokuapp|onrender|zite|fillout|wixsite|squarespace|webflow|bubbleapps|glide|softr|framer)\./.test(base(a))) }
+/** The site itself shows this type: its own page addresses (/parent/home) or buttons like "I'm a Parent". */
+function shownBySite(name: string, pages: { path: string; elements: { text: string }[] }[]) {
+  const s = one(name).toLowerCase()
+  if (!s) return false
+  const word = new RegExp(`\\b(i'?m an?|i am an?|as an?|for)\\s+${s.replace(/[^a-z0-9]/g, '')}s?\\b`, 'i')
+  return pages.some((p) => p.path.toLowerCase().split('/').some((seg) => one(seg) === s) || p.elements.some((e) => word.test(e.text)))
+}
 
 export function FirstRun({ tool }: { tool: ToolDef }) {
   const a = useAccess()
@@ -56,9 +66,9 @@ export function FirstRun({ tool }: { tool: ToolDef }) {
         <motion.div key={stage} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.28, ease }}>
           {stage === 'welcome' && <Welcome tool={tool} onGo={() => go('site')} onSkip={() => { useAccess.getState().set({ businessId, status: 'skipped' }); afterShared() }} />}
           {stage === 'site' && <SiteStep onNext={() => go('reading')} onNoSite={() => { useAccess.getState().set({ businessId, status: 'skipped', siteUrl: '' }); afterShared() }} />}
-          {stage === 'reading' && <ReadingStep onDone={() => go('types')} onBack={() => go('site')} />}
+          {stage === 'reading' && <ReadingStep onDone={() => { const a = useAccess.getState(); go(oneType(a.types) ? (a.hasLogin ? 'permission' : 'signed') : 'types') }} onBack={() => go('site')} />}
           {stage === 'types' && <TypesStep onNext={() => go(useAccess.getState().hasLogin ? 'permission' : 'signed')} onBack={() => go('site')} />}
-          {stage === 'permission' && <PermissionStep onYes={() => go('signin')} onNo={afterShared} />}
+          {stage === 'permission' && <PermissionStep onYes={() => go('signin')} onNo={afterShared} onTypes={() => go('types')} />}
           {stage === 'signin' && <SignInStepView onDone={() => go('signed')} />}
           {stage === 'signed' && <SignedStep onNext={afterShared} />}
           {stage === 'tone' && <ToneStep onNext={() => go('qa')} />}
@@ -157,7 +167,8 @@ function ReadingStep({ onDone, onBack }: { onDone: () => void; onBack: () => voi
       const r = await tutorialBridge.scan({ key: 'public', urls: [a.siteUrl], max: 12 })
       off()
       if (!r.ok) throw new Error(r.error)
-      const pages = r.result.pages
+      // Only this site's own pages. Sites hosted on a builder (like Lovable) may send people to the builder's own sign-in first; its pages aren't ours.
+      const pages = r.result.pages.filter((p) => sameSite(p.url || a.siteUrl, a.siteUrl))
       setStatus('Finding how people sign in…')
       let method = a.method
       if (accessBridge) {
@@ -168,12 +179,14 @@ function ReadingStep({ onDone, onBack }: { onDone: () => void; onBack: () => voi
       const info = await knownText()
       const business = useStore.getState().business
       const found = findTypes({ routes: [], pages, info, siteName: business?.name || hostOf(a.siteUrl), about: business?.website?.description || business?.about || '' })
-      const names = found.types.filter((t) => t.name !== 'Everyone')
+      // Keep only types the site itself shows (its own page addresses like /parent/..., or "I'm a Parent" buttons).
+      // Guesses from text alone were often wrong, and many sites have just one kind of user.
+      const names = found.types.filter((t) => t.name !== 'Everyone' && shownBySite(t.name, pages))
       const types: AccessType[] = (names.length ? names : [{ name: 'Everyone', description: '', start_path: '' }]).map((t) => {
         const old = a.types.find((o) => o.name.toLowerCase() === t.name.toLowerCase())
         return old ? { ...old, description: t.description || old.description, start_path: t.start_path || old.start_path } : { name: t.name, description: t.description, start_path: t.start_path, key: keyFor(t.name), signedIn: false, pages: [] }
       })
-      useAccess.getState().set({ publicPages: pages, method, summary: found.summary, hasLogin: !!method || found.hasLogin, types })
+      useAccess.getState().set({ publicPages: pages, method, summary: found.summary, hasLogin: !!method || found.hasLogin || (r.result.pages.length > 0 && !pages.length), types })
       onDone()
     } catch (e) { setError((e as Error).message) }
   }
@@ -213,11 +226,11 @@ function TypesStep({ onNext, onBack }: { onNext: () => void; onBack: () => void 
   const several = types.length > 1 || types[0]?.name !== 'Everyone'
   return (
     <Card icon={<Users className="h-6 w-6" />} title={several ? `I found ${types.length} type${types.length === 1 ? '' : 's'} of users` : 'Who uses your site?'}
-      sub={several ? 'Each type sees different pages after signing in. Remove any that are wrong, or add one I missed.' : 'I couldn’t tell the types apart. If different people see different pages (like customers and staff), add them here.'}>
+      sub={several ? 'Each type sees different pages after signing in. Remove any that are wrong, or add one I missed. If everyone sees the same pages, choose “Just one type”.' : 'Most sites have just one kind of user. If different people see different pages (like customers and staff), add them here.'}>
       <div className="flex flex-wrap gap-2">
         {types.map((t, i) => (
           <motion.span key={t.name} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.05 }} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface py-1.5 pl-3.5 pr-1.5 text-[15px] font-medium" title={t.description}>
-            <Users className="h-4 w-4 text-accent" />{t.name === 'Everyone' ? 'Everyone (one type)' : t.name}
+            <Users className="h-4 w-4 text-accent" />{t.name === 'Everyone' ? 'Users (just one type)' : t.name}
             <button onClick={() => remove(t.name)} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-subtle hover:text-ink" aria-label={`Remove ${t.name}`}><X className="h-3.5 w-3.5" /></button>
           </motion.span>
         ))}
@@ -226,6 +239,11 @@ function TypesStep({ onNext, onBack }: { onNext: () => void; onBack: () => void 
           <button onClick={add} className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-subtle hover:text-ink" aria-label="Add"><Plus className="h-3.5 w-3.5" /></button>
         </span>
       </div>
+      {several && (
+        <button onClick={() => set([{ name: 'Everyone', description: '', start_path: '', key: keyFor('Everyone'), signedIn: false, pages: [] }])} className="mt-4 text-[14px] font-medium text-accent hover:underline">
+          Just one type: everyone sees the same pages
+        </button>
+      )}
       {!hasLogin && <p className="mt-5 rounded-xl bg-subtle px-4 py-3 text-[13.5px] text-muted">I couldn’t find a sign-in on your site, so there’s nothing to sign in to. If it does have one, you can add it later in Settings.</p>}
       <div className="mt-7 flex justify-between">
         <Button variant="ghost" onClick={onBack}>Back</Button>
@@ -246,14 +264,15 @@ function methodText(m?: { first: string; steps: SignInStep[]; providers: string[
 }
 
 /** 4. May I sign in? */
-function PermissionStep({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
+function PermissionStep({ onYes, onNo, onTypes }: { onYes: () => void; onNo: () => void; onTypes: () => void }) {
   const types = useAccess((s) => s.types)
   const method = useAccess((s) => s.method)
   const how = methodText(method)
   const google = !!method && !method.steps.length && method.providers.includes('google')
   return (
-    <Card icon={<KeyRound className="h-6 w-6" />} title="Can I sign in to a test account for each?"
-      sub={<>To see what {types.length > 1 ? types.map((t) => t.name).join(', ').replace(/, ([^,]*)$/, ' and $1') : 'your users'} see, I need to sign in as each one. I’ll do it myself, one at a time, and only stop to ask you for what the site wants.</>}>
+    <Card icon={<KeyRound className="h-6 w-6" />} title={types.length > 1 ? 'Can I sign in to a test account for each?' : 'Can I sign in to a test account?'}
+      sub={<>To see what {types.length > 1 ? types.map((t) => t.name).join(', ').replace(/, ([^,]*)$/, ' and $1') : 'your users'} see, I need to sign in{types.length > 1 ? ' as each one' : ''}. I’ll do it myself{types.length > 1 ? ', one at a time,' : ''} and only stop to ask you for what the site wants.{' '}
+        <button onClick={onTypes} className="font-medium text-accent hover:underline">{types.length > 1 ? 'Change the types' : 'Different people see different pages?'}</button></>}>
       <div className="space-y-3">
         {how && (
           <div className="flex items-start gap-3 rounded-2xl border border-line p-4">
@@ -268,7 +287,7 @@ function PermissionStep({ onYes, onNo }: { onYes: () => void; onNo: () => void }
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-subtle"><ShieldCheck className="h-[18px] w-[18px]" /></span>
           <div>
             <p className="text-[15px] font-semibold">Kept safe on this computer</p>
-            <p className="mt-0.5 text-[13.5px] text-muted">Passwords and PINs are locked with this computer’s own encryption and never shown again. Codes are used once and thrown away. I only look around: I never post, pay or change anything.</p>
+            <p className="mt-0.5 text-[13.5px] text-muted">Passwords and PINs are locked with this computer’s own encryption and never shown again. Codes are used once and thrown away. I only look around. If your site wants a new account to finish setting up first (pick a role, add a name), I’ll ask you the questions and fill them in. I never post or pay.</p>
           </div>
         </div>
         <p className="flex items-center gap-2 px-1 text-[13px] text-muted"><CircleHelp className="h-4 w-4" />Best to use test accounts, not real customers’ accounts.</p>
@@ -313,6 +332,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   const [err, setErr] = useState<string>()
   const started = useRef(false)
   const lastEmail = useRef('')
+  const typedEmail = useRef('')
   const extraTries = useRef(0)
   const [setup, setSetup] = useState('')
   const label = t.name === 'Everyone' ? 'your test account' : `a ${one(t.name)}`
@@ -330,7 +350,23 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   const start = async () => {
     if (!accessBridge) return
     setErr(undefined); setRes(undefined); setBusy(`Opening the sign-in for ${t.name}…`)
-    handle(await accessBridge.start({ key: t.key, url: siteUrl, loginUrl: method?.loginUrl, provider: method?.providers[0], checkUrl: t.start_path ? urlFor(siteUrl, t.start_path) : undefined }))
+    handle(await accessBridge.start({ key: t.key, url: siteUrl, loginUrl: method?.loginUrl, provider: method?.providers[0], checkUrl: t.start_path ? urlFor(siteUrl, t.start_path) : undefined, typeName: t.name }))
+  }
+  // Wrong email? Go back to the start, with the email they typed ready to fix.
+  const goBack = async () => {
+    if (!accessBridge?.back) return
+    setErr(undefined); setRes(undefined); setBusy('Going back to the email…')
+    const typed = typedEmail.current
+    lastEmail.current = ''
+    useAccess.getState().setType(t.name, { email: undefined })
+    await handle(await accessBridge.back({ key: t.key, url: siteUrl, loginUrl: method?.loginUrl, provider: method?.providers[0], typeName: t.name }))
+    setValue(typed)
+  }
+  // The site's own setup questions for a new account (pick a role, name, terms).
+  const sendSetup = async (answers: SetupAnswer[]) => {
+    if (!accessBridge?.setup) return
+    setErr(undefined); setBusy('Filling in your site’s setup…')
+    handle(await accessBridge.setup({ key: t.key, answers }))
   }
   const send = async () => {
     if (!accessBridge || !res?.need || !value.trim()) return
@@ -338,7 +374,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
     setErr(undefined); setBusy(kind === 'code' ? 'Checking the code…' : 'Signing in…')
     if (kind === 'email') useAccess.getState().setType(t.name, { email: maskEmail(value) })
     const force = kind === 'email' && !!res?.same && lastEmail.current === value.trim().toLowerCase()
-    if (kind === 'email') lastEmail.current = value.trim().toLowerCase()
+    if (kind === 'email') { lastEmail.current = value.trim().toLowerCase(); typedEmail.current = value.trim() }
     const r = await accessBridge.answer({ key: t.key, kind, value, force })
     handle(r)
   }
@@ -357,7 +393,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
         // The site wants one more thing before it lets this user in (like a PIN): go back and ask for it.
         extraTries.current++
         setBusy('The site wants one more thing…')
-        handle(await accessBridge.start({ key: t.key, url: siteUrl, loginUrl: method?.loginUrl, checkUrl: urlFor(siteUrl, r.setup) }))
+        handle(await accessBridge.start({ key: t.key, url: siteUrl, loginUrl: method?.loginUrl, checkUrl: urlFor(siteUrl, r.setup), typeName: t.name }))
         return
       }
       else if (r.setup) { setSetup(r.setup); setBusy(''); return }
@@ -389,7 +425,9 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
       </div>
     </Card>
   )
+  if (res?.state === 'setup' && !busy) return <SiteSetupCard t={t} n={n} of={of} res={res} onSend={sendSetup} onManual={manual} onSkip={skip} />
   const need = res?.state === 'need' ? res.need : undefined
+  const canBack = !!accessBridge?.back && (need === 'password' || need === 'code' || need === 'pin') && !!typedEmail.current
   const title = busy ? `Signing in as ${label}` : need === 'email' ? `What’s the email for ${label}?` : need === 'password' ? `What’s the password for ${label}?` : need === 'code' ? `Type the code for ${label}` : need === 'pin' ? (res?.creating ? `Choose a PIN for ${label}` : `What’s the PIN for ${label}?`) : res?.state === 'manual' ? 'I need a hand with this one' : `Signing in as ${label}`
   const sub = busy ? undefined : need === 'email' ? `The site asks for an email first. Use the ${one(t.name)} test account.` : need === 'code' ? `The site just emailed a code${t.email ? ` to ${t.email}` : ''}. Open that inbox, find the code and type it here.` : need === 'password' ? 'The site is asking for a password. I’ll keep it locked on this computer.' : need === 'pin' ? (res?.creating ? 'The site wants this account to make a PIN. Pick one, and I’ll type it in (twice if it asks) and keep it locked on this computer.' : 'The site is asking for this account’s PIN. I’ll keep it locked on this computer, so you won’t be asked again.') : res?.message
   return (
@@ -407,7 +445,10 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
             value={value} onChange={(e) => setValue(e.target.value)} error={res?.error} />
           {res?.error && <p className="mt-2 text-[13.5px] text-bad">{res.error}</p>}
           <div className="mt-6 flex items-center justify-between">
-            <Button type="button" variant="ghost" onClick={skip}>Skip {t.name}</Button>
+            <div className="flex gap-1">
+              {canBack && <Button type="button" variant="ghost" onClick={goBack}>Back: change email</Button>}
+              <Button type="button" variant="ghost" onClick={skip}>Skip {t.name}</Button>
+            </div>
             <Button type="submit" variant="accent" size="lg" disabled={!value.trim()}>Next <ArrowRight className="h-4 w-4" /></Button>
           </div>
         </form>
@@ -423,6 +464,58 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
           </div>
         </div>
       )}
+    </Card>
+  )
+}
+/** The site's own "finish setting up" screen, as simple questions. */
+function SiteSetupCard({ t, n, of, res, onSend, onManual, onSkip }: { t: AccessType; n: number; of: number; res: AccessResult; onSend: (a: SetupAnswer[]) => void; onManual: () => void; onSkip: () => void }) {
+  const fields = (res.fields ?? []).filter((f) => !f.done)
+  const start = () => Object.fromEntries(fields.map((f) => [f.id, f.kind === 'checkbox' ? !!f.checked : f.kind === 'choice' || f.kind === 'select' ? (f.value || f.guess || '') : (f.value || '')])) as Record<string, string | boolean>
+  const [vals, setVals] = useState<Record<string, string | boolean>>(start)
+  useEffect(() => { setVals(start()) }, [res]) // eslint-disable-line react-hooks/exhaustive-deps
+  const setV = (id: string, v: string | boolean) => setVals((x) => ({ ...x, [id]: v }))
+  const missing = fields.filter((f) => f.required && f.kind !== 'checkbox' && !vals[f.id])
+  const send = () => onSend(fields.map((f): SetupAnswer => (f.kind === 'choice' ? { id: f.id, label: f.label, kind: f.kind, option: String(vals[f.id] || '') || undefined } : { id: f.id, label: f.label, kind: f.kind, value: vals[f.id] })).filter((a) => a.option !== undefined || (a.value !== undefined && a.value !== '') || a.kind === 'checkbox'))
+  const inputType = (f: SetupField) => (f.kind === 'textarea' || f.kind === 'text' ? 'text' : f.kind)
+  return (
+    <Card icon={<ListChecks className="h-6 w-6" />} title={`Your site wants this ${one(t.name).toLowerCase()} account to finish setting up`}
+      sub={<>It’s asking{res.heading ? <> “<b>{res.heading}</b>”</> : ' a few questions'}. Answer for the test account and I’ll fill it in. Nothing here is saved.</>}>
+      <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>
+      {res.intro && <p className="-mt-2 mb-4 text-[13.5px] text-muted">{res.intro}</p>}
+      <form onSubmit={(e) => { e.preventDefault(); send() }} className="space-y-4">
+        {fields.map((f) => (
+          <div key={f.id}>
+            {f.kind === 'checkbox' ? (
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3.5 text-[14.5px]">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={!!vals[f.id]} onChange={(e) => setV(f.id, e.target.checked)} />
+                <span>{f.label}</span>
+              </label>
+            ) : (
+              <>
+                <p className="mb-1.5 text-[14px] font-medium">{f.label || 'Answer'}{f.required && <span className="text-bad"> *</span>}</p>
+                {f.kind === 'choice' || f.kind === 'select' ? (
+                  <div className="flex flex-wrap gap-2">
+                    {(f.options ?? []).map((o) => (
+                      <button type="button" key={o} onClick={() => setV(f.id, o)} className={cn('rounded-full border px-3.5 py-1.5 text-[14px] transition-colors', vals[f.id] === o ? 'border-accent bg-accent text-accent-ink' : 'border-line hover:bg-subtle')}>{o}</button>
+                    ))}
+                  </div>
+                ) : (
+                  <Input type={inputType(f)} placeholder={f.placeholder || ''} value={String(vals[f.id] ?? '')} onChange={(e) => setV(f.id, e.target.value)} />
+                )}
+                {f.guess && vals[f.id] === f.guess && <p className="mt-1 text-[12.5px] text-muted">I picked this because you’re signing in as {t.name}.</p>}
+              </>
+            )}
+          </div>
+        ))}
+        {res.error && <p className="rounded-xl bg-bad/10 px-4 py-3 text-[14px] text-bad">{res.error}</p>}
+        <div className="flex items-center justify-between pt-3">
+          <div className="flex gap-1">
+            <Button type="button" variant="ghost" onClick={onSkip}>Skip {t.name}</Button>
+            <Button type="button" variant="ghost" onClick={onManual}>I’ll do it in the window</Button>
+          </div>
+          <Button type="submit" variant="accent" size="lg" disabled={missing.length > 0}>Next <ArrowRight className="h-4 w-4" /></Button>
+        </div>
+      </form>
     </Card>
   )
 }

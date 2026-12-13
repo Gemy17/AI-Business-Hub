@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld('desktop', {
     probe: (url) => ipcRenderer.invoke('access:probe', url),
     start: (o) => ipcRenderer.invoke('access:start', o),
     answer: (o) => ipcRenderer.invoke('access:answer', o),
+    setup: (o) => ipcRenderer.invoke('access:setup', o),
+    back: (o) => ipcRenderer.invoke('access:back', o),
     manual: (o) => ipcRenderer.invoke('access:manual', o),
     cancel: (key) => ipcRenderer.invoke('access:cancel', key),
     hints: () => ipcRenderer.invoke('access:hints'),
