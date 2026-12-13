@@ -828,7 +828,9 @@ async function handle(body: any) {
   // Set-up (called once by the hub when a business starts Support AI)
   if (a === 'bot.create') {
     const name = clean(body.business_name, 120)
-    const template = clean(body.template, 60)
+    // Pre-loaded knowledge only ever goes to its own business (the Junior Jobs pack only to Junior Jobs).
+    const wanted = clean(body.template, 60)
+    const template = wanted === 'junior-jobs' && /junior\s*jobs/i.test(name) ? wanted : ''
     const { data: bot, error } = await db.from('bots').insert({ business_name: name, human_topics: template === 'junior-jobs' ? JUNIOR_JOBS_TOPICS : '', bot_name: clean(body.bot_name, 60) || 'Support', greeting: `Hi! I’m the ${name || 'support'} assistant. How can I help?` }).select().single()
     if (error) throw error
     if (template) {
