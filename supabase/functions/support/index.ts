@@ -283,6 +283,10 @@ function personTopics(bot: Bot) {
 // their answer (common on websites and in documents).
 function extractQA(sources: { title: string; content: string }[], keepCase = new Set<string>()) {
   const out: { question: string; answer: string; topic: string }[] = []
+  sources = sources.map((x) => ({ title: x.title, content: stripJunk(String(x.content ?? '')) }))
+  const name = sources.map((x) => (x.content.match(/^Business:\s*(.+)$/m) || [])[1]).find(Boolean)?.trim() || ''
+  out.push(...extractProfile(sources.map((x) => x.content).join('\n'), name))
+  out.push(...extractCrawl(sources.map((x) => x.content).join('\n\n'), name, keepCase))
   const tidy = (t: string) => t.replace(/\*\*/g, '').replace(/^#+\s*/gm, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
   const short = (t: string, n = 900) => { const x = tidy(t); return x.length <= n ? x : x.slice(0, x.lastIndexOf(' ', n)) + '\u2026' }
   const asQuestion = (h: string) => {
@@ -322,18 +326,115 @@ function extractQA(sources: { title: string; content: string }[], keepCase = new
   return out
 }
 
+// Website pages that aren't real info for customers (design mock-ups, pitch decks, loading screens) and pages read
+// more than once (many app pages show the same sign-up screen) are dropped before any questions are made.
+function stripJunk(text: string) {
+  const parts = text.replace(/\r/g, '').split(/\n(?=#{2,4}\s)/)
+  const seen = new Set<string>()
+  return parts.filter((p) => {
+    const body = p.replace(/^#{2,4}\s[^\n]*\n?/, '').replace(/^Buttons and links:[^\n]*\n?/m, '').trim()
+    if (/^#{2,4}\s/.test(p) && (/design preview|not live data|mock-?ups?\b|confidential|^loading$|webmanifest/i.test(p.split('\n')[0] + ' ' + body.slice(0, 200)) || body.length < 3)) return false
+    const key = body.toLowerCase().replace(/\s+/g, ' ')
+    if (key.length > 40 && seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).join('\n')
+}
+// The business profile from the hub: "Business: X", "What it does: ...", "Based in: ...".
+function extractProfile(text: string, name: string) {
+  const out: { question: string; answer: string; topic: string }[] = []
+  if (!name) return out
+  const what = (text.match(/^What it does:\s*(.+)$/m) || [])[1]?.trim()
+  const where = (text.match(/^Based in:\s*(.+)$/m) || [])[1]?.trim()
+  if (what && what.length > 15) {
+    const a = `${name} ${what.charAt(0).toLowerCase()}${what.slice(1)}`.replace(/([^.!?])$/, '$1.')
+    out.push({ question: `What does ${name} do?`, answer: a, topic: 'About us' }, { question: `What is ${name}?`, answer: a, topic: 'About us' })
+  }
+  if (where && where.length > 2) {
+    const a = /wide|online|nationwide|everywhere|remote/i.test(where) ? `${name} works ${where.replace(/\.$/, '')}.` : `${name} is based in ${where.replace(/\.$/, '')}.`
+    out.push({ question: `Where is ${name} based?`, answer: a, topic: 'About us' })
+  }
+  return out
+}
+// Pages read off a website or app: "### Title (page /path)", then "Buttons and links: Home (top bar), Plan (bottom
+// menu)...", then the page's text. Gives questions about finding things ("Where is the Plan page?" -> "Tap Plan in the
+// bottom menu."), what a page shows, and a "Get started" flow with its numbered steps.
+function extractCrawl(text: string, name: string, keep: Set<string>) {
+  const out: { question: string; answer: string; topic: string }[] = []
+  const place = new Map<string, string>()
+  const sections = text.split(/\n(?=#{2,4}\s)/).filter((p) => /^#{2,4}\s.*\(page\s/.test(p))
+  const label = (t: string) => t.replace(/\s*[▼▲›»]\s*$/, '').trim()
+  const parse = (line: string) => {
+    const bits: string[] = []
+    for (const b of line.split(/,\s+/)) { if (/^\d+\s+unread\b/i.test(b) && bits.length) bits[bits.length - 1] += ' ' + b.replace(/^\d+\s+unread\s*/i, ''); else bits.push(b) }
+    return bits.map((b) => { const m = b.match(/^(.+?)\s*\(([^)]*(?:bar|menu|footer|header|nav)[^)]*)\)\s*$/i); return m ? { label: label(m[1]), where: m[2].trim() } : { label: label(b), where: '' } })
+  }
+  const pages: { title: string; buttons: { label: string; where: string }[]; body: string }[] = []
+  for (const sec of sections) {
+    const lines = sec.split('\n')
+    const title = lines[0].replace(/^#{2,4}\s+/, '').replace(/\s*\(page\s[^)]*\)\s*$/, '').split(/\s+[|·]\s+/).map((x) => x.trim()).find((x) => x && x !== name) || ''
+    const bl = lines.find((l) => /^Buttons and links:/.test(l))
+    const buttons = bl ? parse(bl.replace(/^Buttons and links:\s*/, '')) : []
+    const body = lines.slice(1).filter((l) => !/^Buttons and links:/.test(l)).join(' ').trim()
+    pages.push({ title, buttons, body })
+    for (const b of buttons) if (b.where && !place.has(b.label)) place.set(b.label, b.where)
+  }
+  const lf = (t: string) => lowerFirst(t, keep)
+  const add = (question: string, answer: string, topic = 'Finding your way around') => { if (question.length <= 100) out.push({ question, answer, topic }) }
+  const VERBS = /^(Ask|Book|Pause|Get|Find|Start|Add|Invite|Contact|Message|Post|Apply|Join|Sign|Log|Create|Share|Download|Upload|Search|View|See|Track|Set|Change|Edit|Manage|Switch|Check|Compare|Update|Review|Cancel|Withdraw|Top up|Connect|Link|Reset)\b\s*(.*)$/
+  if (place.has('Dark') && place.has('Light')) add('Can I use dark mode?', `Yes. Open the ${place.get('Dark')} and tap Dark. Tap Light to switch back.`)
+  for (const [l, where] of place) {
+    if (/^(Dark|Light|Terms|Privacy|Got it|OK|Okay|Close|Cancel|Next|Back|Skip|Done|Continue|More|Less|Show more|Show less|Learn more|More info|Yes|No)$/i.test(l) || l.length < 3 || /\d|[^\w\s'&-]/.test(l)) continue
+    const tap = `Tap ${l} in the ${where}.`
+    if (l === name || /\bhome$/i.test(l)) add('How do I get back to the home screen?', tap)
+    else if (/^open menu$/i.test(l)) add('Where is the menu?', `Tap the menu button in the ${where}.`)
+    else if (/^Open\s+/.test(l)) add(`How do I open ${lf(l.replace(/^Open\s+/, ''))}?`, tap)
+    else if (VERBS.test(l)) { const [, v, rest] = l.match(VERBS)!; add(`How do I ${v.toLowerCase()}${rest ? ' ' + toMe(rest) : ''}${v === 'Ask' ? ' a question' : ''}?`, tap) }
+    else if (/bottom|side|tab/i.test(where) && !/\s/.test(l)) add(`Where is the ${l} page?`, tap)
+    else add(`Where do I find ${lf(l)}?`, tap)
+  }
+  const doneTitles = new Set<string>()
+  for (const pg of pages) {
+    // "About emergency fund", "Open your housing position" on a page that's in a menu: what that page shows.
+    const where = place.get(pg.title)
+    const shows = pg.buttons.filter((b) => !b.where && /^(About|Open your)\s/i.test(b.label)).map((b) => b.label.replace(/^(About|Open)\s+(your\s+)?/i, '').replace(/\s*\/\s*month$/i, ' each month').replace(/\s+\/\s+/g, ' vs ').trim())
+    if (where && shows.length >= 2 && !doneTitles.has(pg.title)) {
+      doneTitles.add(pg.title)
+      const list = shows.slice(0, 12)
+      add(`What's on the ${pg.title} page?`, `Tap ${pg.title} in the ${where}. It shows your ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}.`, pg.title)
+      for (const x of shows) add(`Where can I see my ${x}?`, `Tap ${pg.title} in the ${where}. Your ${x} is there.`, pg.title)
+    }
+    // "It takes about five minutes. 1 Your life stage 2 About you 3 Money in ... Get started Your answers can be changed later."
+    for (const b of pg.buttons) {
+      if (!/^(get started|start|begin|sign up|join|let's go|continue)$/i.test(b.label)) continue
+      const esc = b.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const m = pg.body.match(new RegExp(`(?:^|\\s)1\\s+(.{3,70}?)\\s+2\\s+(.{3,70}?)\\s+3\\s+(.{3,70}?)(?:\\s+4\\s+(.{3,70}?))?(?:\\s+5\\s+(.{3,70}?))?(?:\\s+6\\s+(.{3,70}?))?\\s+${esc}\\b\\s*([^.]{0,120}\\.)?`))
+      if (!m) continue
+      const steps = m.slice(1, 7).filter(Boolean) as string[]
+      const takes = (pg.body.match(/\bIt takes (?:about |around )?[^.]{3,40}\./) || [])[0] || ''
+      const after = m[7] && /^[A-Z]/.test(m[7].trim()) ? ' ' + m[7].trim() : ''
+      const list = steps.map((x, i) => `${i + 1}. ${x}`).join(', ')
+      add('How do I get started?', `Tap ${b.label}. ${takes ? takes + ' ' : ''}You'll go through: ${list}.${after}`, 'Getting started')
+      if (takes) add('How long does it take to set up?', `${takes} You'll go through: ${list}.`, 'Getting started')
+      add('What will I be asked when I sign up?', `You'll go through: ${list}.${after}`, 'Getting started')
+    }
+  }
+  return out
+}
+
 // Even more questions, still free: plain sentences in the info turned round into the question they answer.
 // "You can withdraw your money any time." -> "Can I withdraw my money any time?"
 // "Parents can't post jobs from the Parent app." -> "Can Parents post jobs from the Parent app?" (answer starts "No.")
 // "If a Junior cancels late, a fee applies." -> "What happens if a Junior cancels late?"
 // "To link a Junior, open Settings..." / "Tap Withdraw to cancel." -> "How do I link a Junior?" / "How do I cancel?"
 // "Kids Coins are points Juniors earn..." -> "What are Kids Coins?"
-const ME: Record<string, string> = { you: 'I', your: 'my', yours: 'mine', yourself: 'myself', "you're": "I'm", "you've": "I've", "you'll": "I'll", "you'd": "I'd" }
+const ME: Record<string, string> = { you: 'I', your: 'my', yours: 'mine', yourself: 'myself', "you're": "I'm", "you've": "I've", "you'll": "I'll", "you'd": "I'd", us: 'you', our: 'your', ours: 'yours' }
 // "you" doing something becomes "I"; "you" after a verb or "for/to/with" becomes "me" ("works for you" -> "works for me").
-const toMe = (t: string) => t.replace(/\b(you're|you've|you'll|you'd|yourself|yours|your|you)\b/gi, (w, _x, i: number) => w.toLowerCase() === 'you' && i > 0 && !/(\b(if|when|once|before|after|until|unless|and|or|that|so|because)|,)\s+$/i.test(t.slice(0, i)) ? 'me' : ME[w.toLowerCase()] ?? w)
+const OBJ_BEFORE = /\b(for|to|with|from|at|by|of|about|than|like|let|lets|help|helps|give|gives|show|shows|tell|tells|send|sends|ask|asks|call|calls|pay|pays|charge|charges|email|emails|text|message|contact|contacts|notify|notifies|remind|reminds|keep|keeps|protect|protects|match|matches|connect|connects|thank|invite|invites|support|supports|guide|guides|teach|teaches|alert|alerts|suit|suits|suits|lets)\s+$/i
+const toMe = (t: string) => t.replace(/\b(you're|you've|you'll|you'd|yourself|yours|your|you|us|our|ours)\b/gi, (w, _x, i: number) => w === 'US' ? w : w.toLowerCase() === 'you' && i > 0 && OBJ_BEFORE.test(t.slice(0, i)) ? 'me' : ME[w.toLowerCase()] ?? w)
 const NOT_WHO = /^(it|this|that|these|those|there|they|we|he|she|which|what|who|here|everything|nothing|something|anything|one|all|some|most|many|each|both|if|when|once|after|before|then|so|and|but|or|also|please|only|just|yes|no)$/i
 // Who or what a sentence is about: "You", "Juniors", "Any active Junior", "The Safety Hub", "Kids Coins".
-const subjectOf = (t: string) => /^you$/i.test(t) || (/^(?:(?:a|an|the|any|all|each|every|your|our)\s+)?(?:[a-z]+\s+)?[A-Z][\w'-]*(?:\s+(?:&|[A-Z][\w'-]*)){0,2}$/.test(t) && !NOT_WHO.test(t.split(' ')[0]))
+const subjectOf = (t: string) => /^you$/i.test(t) || ((/^(?:(?:a|an|the|any|all|each|every|your|our)\s+)?(?:[a-z]+\s+)?[A-Z][\w'-]*(?:\s+(?:&|[A-Z][\w'-]*)){0,2}$/.test(t) || /^(?:(?:The|Your|All|Any|Each|Every)\s+)?[A-Z]?[a-z]+(?:\s[a-z]+){0,2}$/.test(t) && !/(ing|ed|ly)$/.test(t.split(' ')[0])) && !NOT_WHO.test(t.split(' ')[0]))
 // Keeps names in capitals ("Kids Coins", "Juniors") but lowers ordinary first words ("Payment", "Signing up").
 const lowerFirst = (t: string, keep: Set<string>) => { const w = t.split(' '); return w.length > 1 && /^[A-Z]/.test(w[1]) || keep.has(w[0].toLowerCase().replace(/s$/, '')) ? t : t.charAt(0).toLowerCase() + t.slice(1) }
 function extractSentences(text: string, topic: string, tidy: (t: string) => string, keep = new Set<string>()) {
@@ -347,46 +448,90 @@ function extractSentences(text: string, topic: string, tidy: (t: string) => stri
     const line = tidy(raw.replace(/^\s*([-*\u2022]|\d+[.)])\s+/, '').replace(/^\s*a:\s*/i, '').replace(/^\*?\*?[A-Z][\w &'/-]{1,30}:\*?\*?\s+(?=[A-Z])/, '').replace(/^(yes|no|sure|absolutely|of course)[!,.]\s+/i, ''))
     if (line.length < 25 || /\?$/.test(line)) continue
     for (const sen of line.split(SENT)) {
-      const s = sen.trim()
-      if (s.length < 25 || s.length > 260 || !/[.!]$/.test(s) || /["“”]$/.test(s.slice(0, -1)) || /\b(e\.g|i\.e)\.$/.test(s)) continue
+      const whole = sen.trim()
+      if (whole.length < 25 || whole.length > 400 || !/[.!]$/.test(whole) || /["“”]$/.test(whole.slice(0, -1)) || /\b(e\.g|i\.e)\.$/.test(whole)) continue
+      // Text read off a website often runs a heading into the sentence after it ("Your account You must be 18...").
+      // The whole sentence is tried first, then the sentence starting at each capital word after a short heading.
+      const tries = [whole]
+      const ws = whole.split(' ')
+      for (let i = 1; i < Math.min(ws.length - 3, 15); i++) {
+        const pre = ws.slice(0, i).join(' ')
+        if (/[,;:.!?)]$/.test(pre) || /[,;:]/.test(pre) || /\b(and|or|but|that|so|then|because|when|if|which|who|to|the|a|an|of|for|with|in|on|at|by|your|my|our)$/i.test(pre)) continue
+        if (/^[A-Z]/.test(ws[i]) && !/^(I|I'm|I've)$/.test(ws[i])) tries.push(ws.slice(i).join(' '))
+      }
+      for (const t of tries) if (t.length >= 25 && t.length <= 260 && sentenceQs(t)) break
+    }
+  }
+  return out
+  function sentenceQs(s: string) {
+      const before = out.length
       const body = s.replace(/[.!]+$/, '')
       // Sentences that lean on the one before ("Tap it again", "This means...") make no sense on their own.
-      if (/\b(it|this|these|those|they|them|there|that one|above|below|here)\b/i.test(body.replace(/\b(it's|there's|there are|there is)\b/gi, ''))) continue
+      if (/\b(it|this|these|those|they|them|there|that one|above|below|here)\b/i.test(body.replace(/\b(it's|there's|there are|there is)\b/gi, '')) || /\b(then|instead|again|too|as well)$/i.test(body)) return false
       const q = (question: string, answer = s) => { if (question.length <= 100 && !/[:;"“”]/.test(question)) out.push({ question: fix(question), answer: answer.charAt(0).toUpperCase() + answer.slice(1), topic: heading }) }
+      const lowSubj = (t: string) => { const x = lowerFirst(toMe(t), keep).replace(/^(A|An|The|My|All|Our|Any)\s/, (y) => y.toLowerCase()); return /^[a-z]+\s[a-z]+$/.test(x) && !/^(a|an|the|my|all|our|any|each|every|multiple|active|some|most|many)\s/.test(x) && !/s$/.test(x) ? 'the ' + x : x }
+      // "Munee is operated by Munee Pty Ltd" -> "Who runs Munee?"
+      const op = body.match(/^(.{2,40}?)\s+is\s+(?:operated|owned|run|managed)\s+by\s+(.{3,})$/)
+      if (op && subjectOf(op[1]) && !/^you$/i.test(op[1])) { q(`Who runs ${lowSubj(op[1])}?`); return true }
+      // "You are responsible for..." -> "Am I responsible for...?"
+      const ya = body.match(/^You\s+are\s+(not\s+)?(.{6,110})$/)
+      if (ya && !/[,;]/.test(ya[2])) { q(`Am I ${toMe(ya[2])}?`, ya[1] ? `No. ${s}` : s); return true }
+      // "We may change features" -> "Can you change features?"; "We never sell your data" -> "Do you sell my data?"
+      const we = body.match(/^We\s+(may|can|will|won't|never|don't|do not|always)\s+(.{8,110})$/)
+      if (we && !/\b(and|or) (will|can|may)\b/.test(we[2])) {
+        const x = toMe(we[2]), w = we[1].toLowerCase()
+        if (w === 'may' || w === 'can') q(`Can you ${x}?`)
+        else if (w === 'will') q(`Will you ${x}?`)
+        else if (w === 'always') q(`Do you always ${x}?`)
+        else q(`Do you ${x}?`, `No. ${s}`)
+        return out.length > before
+      }
+      // "Munee provides general information..." -> "What does Munee provide?"; "X helps people..." -> "How does X help me?"
+      const pv = body.match(/^(.{2,40}?)\s+(provides|offers|gives|helps|lets|shows|sends|tracks|connects|supports|covers|includes)\s+(.{6,140})$/)
+      if (pv && subjectOf(pv[1]) && !/^you$/i.test(pv[1])) {
+        const subj = lowSubj(pv[1]), v = pv[2].replace(/s$/, '')
+        if (v === 'help') q(`How does ${subj} help me?`)
+        else if (v === 'let') q(`What does ${subj} let me do?`)
+        else if (v === 'show') q(`What does ${subj} show me?`)
+        else q(`What does ${subj} ${v}${/^(give|offer|send)$/.test(v) && /^you\b/i.test(pv[3]) ? ' me' : ''}?`)
+        return true
+      }
+      // "Your answers can be changed later" -> "Can my answers be changed later?"
+      const pb = body.match(/^(Your|The|All|Any)\s+([a-z]+(?:\s[a-z]+)?)\s+can(not|'t|’t)?\s+be\s+(.{4,80})$/)
+      if (pb) { q(`Can ${toMe(pb[1].toLowerCase())} ${pb[2]} be ${toMe(pb[4])}?`, pb[3] ? `No. ${s}` : s); return true }
       // "X can / can't / must / need to ..."
       const m = body.match(/^(.{2,40}?)\s+(can(?:not|'t|’t)?|must|need to|needs to|have to|has to|should)\s+(not\s+)?(?:also\s+)?(.{8,120})$/)
       if (m && subjectOf(m[1]) && !/[,;:]/.test(m[4])) {
         const who = m[1], low = who.toLowerCase(), vp = toMe(m[4])
-        const subj = low === 'you' ? 'I' : lowerFirst(toMe(who.replace(/^(each|every|any)\s/i, 'a ')), keep).replace(/^(A|An|The|My|All|Our)\s/, (x) => x.toLowerCase())
+        const subj = low === 'you' ? 'I' : lowSubj(who.replace(/^(each|every|any)\s/i, 'a '))
         const many = !/^(a|an|the|my|our)\s/i.test(subj) || (/s$/.test(subj) && !/^(a|an)\s/i.test(subj))
         const neg = /not|'t|’t/.test(m[2]) || !!m[3]
         if (/^can/.test(m[2])) q(`Can ${subj} ${vp}?`, neg ? `No. ${s}` : s)
         else if (/must|need|have|has/.test(m[2])) q(`${subj === 'I' || many ? 'Do' : 'Does'} ${subj} ${neg ? 'have to' : 'need to'} ${vp}?`, s)
         else if (m[2] === 'should' && !neg) q(`Should ${subj} ${vp}?`, s)
-        continue
+        return out.length > before
       }
       // "If ..., ..."
       const f = body.match(/^If\s+(.{8,90}?),\s+(.{8,})$/)
-      if (f && !/^(you have|you need|you want|needed|possible|so|any)\b/i.test(f[1]) && !/\b(for example|such as|e\.g)\b/i.test(f[2])) { q(`What happens if ${toMe(f[1])}?`); continue }
+      if (f && !/^(you have|you need|you want|needed|possible|so|any)\b/i.test(f[1]) && !/\b(for example|such as|e\.g)\b/i.test(f[2])) { q(`What happens if ${toMe(f[1])}?`); return out.length > before }
       // "To do something, ..."
       const t = body.match(/^To\s+([a-z][^,]{6,70}),\s+(.{8,})$/)
-      if (t && !/^(the|a|an|be|any|all|some|our|your|its|their|date)\b/.test(t[1])) { q(`How do I ${toMe(t[1])}?`); continue }
+      if (t && !/^(the|a|an|be|any|all|some|our|your|its|their|date)\b/.test(t[1])) { q(`How do I ${toMe(t[1])}?`); return out.length > before }
       // "Tap / Click / Open / Go to X to do something"
       const tap = body.match(/^(?:Tap|Click|Press|Open|Go to|Use|Visit|Select|Choose)\s+.{2,50}?\s+to\s+([a-z][^,.]{6,70})$/)
-      if (tap && !/^(the|a|an)\s/.test(tap[1]) && !/^\w+\s+(one|any)\b/i.test(body)) { q(`How do I ${toMe(tap[1])}?`); continue }
+      if (tap && !/^(the|a|an)\s/.test(tap[1]) && !/^\w+\s+(one|any)\b/i.test(body)) { q(`How do I ${toMe(tap[1])}?`); return out.length > before }
       // "Kids Coins are ..." / "The Safety Hub is ..."
       const d = body.match(/^(.{2,40}?)\s+(is|are)\s+(not\s+)?(.{6,110})$/)
       if (d && subjectOf(d[1]) && !/^you$/i.test(d[1])) {
-        const subj = lowerFirst(toMe(d[1]), keep).replace(/^(A|An|The|My|All|Our|Any)\s/, (x) => x.toLowerCase())
+        const subj = lowSubj(d[1])
         // "Kids Coins are points you earn..." -> "What are Kids Coins?"; "Signing up is free" -> "Is signing up free?"
-        const yesNo = /^(\w+(ed|en)|free|available|safe|open|required|optional|only|always|never|also|paid|held|sent|shown|made|done|kept|set|by|via|for|from|in|on|at|within|between|automatically|now|usually|visible|private|public|secure|able|allowed|charged|refundable|included)\b/i.test(d[4])
-        if (!d[3] && !yesNo) q(`What ${d[2]} ${subj}?`)
+        const yesNo = /^(\w+(ed|en|ly)|non-\w+|free|available|safe|open|required|optional|only|always|never|also|paid|held|sent|shown|made|done|kept|set|by|via|for|from|in|on|at|within|between|automatically|now|usually|visible|private|public|secure|able|allowed|charged|refundable|included)\b/i.test(d[4])
+        if (!d[3] && !yesNo) { if (/^(a|an|the|one)\s|^[a-z]+s\s/i.test(d[4]) && !/^(our|your|my|its|their)\b/i.test(d[4])) q(`What ${d[2]} ${subj}?`) }
         else if (!/[,;]/.test(d[4])) q(`${d[2] === 'is' ? 'Is' : 'Are'} ${subj} ${toMe(d[4])}?`, d[3] ? `No. ${s}` : s)
-        continue
+        return out.length > before
       }
-    }
+      return out.length > before
   }
-  return out
 }
 
 // The Q&A list holds at most this many questions.
@@ -415,7 +560,7 @@ function variantsOf(question: string) {
   let m: RegExpMatchArray | null
   if ((m = q.match(/^How (?:do|can) I (.+)$/i))) { const x = m[1]; add(`How can I ${x}`, `Where do I ${x}`, `I want to ${x}`, `What are the steps to ${x}`, `Help me ${x}`, `Is there a way to ${x}`, asWho(`How do I ${x}`), `How would I ${x}`) }
   else if ((m = q.match(/^Can (I|my \w+|\w+s|a \w+|an \w+|the \w+) (.+)$/i))) { const [sub, x] = [m[1], m[2]]; const me = /^I$/i.test(sub); add(me ? `Am I able to ${x}` : `Are ${sub} able to ${x}`, me ? `Is it possible to ${x}` : `Is it possible for ${sub.toLowerCase()} to ${x}`, me ? `Is there a way to ${x}` : '', me ? `How do I ${x}` : `How can ${sub} ${x}`, me ? asWho(`Can I ${x}`) : '', me ? `Am I allowed to ${x}` : `Are ${sub} allowed to ${x}`) }
-  else if ((m = q.match(/^What (?:is|are) (.+)$/i))) { const x = m[1]; add(`What does ${x} mean`, `Tell me about ${x}`, `Explain ${x}`, `What's ${x}`, `How does ${x} work`) }
+  else if ((m = q.match(/^What (is|are) (.+)$/i))) { const x = m[2], are = m[1].toLowerCase() === 'are'; if (!/\s(and|or)\s+(how|what|where|when|why|can|do|does|is|are)\b/i.test(x)) add(are ? `What do ${x} mean` : `What does ${x} mean`, `Tell me about ${x}`, `Explain ${x}`, are ? `What exactly are ${x}` : `What's ${x}`, are ? `How do ${x} work` : `How does ${x} work`) }
   else if ((m = q.match(/^How much (?:is|are|does|do) (.+?)(?: cost| pay)?$/i))) { const x = m[1]; add(`What does ${x} cost`, `How much does ${x} pay`, `What's the price for ${x}`, `What do I get paid for ${x}`, `How much can I earn from ${x}`) }
   else if ((m = q.match(/^Where can I (?:see|find) (.+)$/i))) { const x = m[1]; add(`Where is ${x}`, `Where do I find ${x}`, `How do I get to ${x}`, `I can't find ${x}`, asWho(`Where is ${x}`)) }
   else if ((m = q.match(/^What's on the (.+?) page$/i))) { const x = m[1]; add(`What can I do on the ${x} page`, `What is the ${x} page for`, `What's in ${x}`, asWho(`What's on the ${x} page`)) }
@@ -427,7 +572,17 @@ function variantsOf(question: string) {
   else if ((m = q.match(/^Who (can|is|are|do|does) (.+)$/i))) { add(`Which people ${m[1]} ${m[2]}`, `Who exactly ${m[1]} ${m[2]}`) }
   else if ((m = q.match(/^How long (?:does|do|will) (.+?) take$/i))) { const x = m[1]; add(`How quickly ${/s$/.test(x) ? 'are' : 'is'} ${x} done`, `How much time does ${x} take`, `When will ${x} be done`) }
   else if ((m = q.match(/^What (?:if|should I do if) (.+)$/i))) { const x = m[1]; add(`What happens if ${x}`, `What do I do if ${x}`) }
-  else if ((m = q.match(/^Is (.+)$/i))) { add(`Is it true that ${m[1].replace(/^(\S+) (\S+)/, '$1 is $2')}`) }
+  else if ((m = q.match(/^Where is (.+?) based$/i))) { add(`Where are you located`, `Do you work in my area`, `What areas do you cover`, `Where are you based`) }
+  else if ((m = q.match(/^Where (?:is|do I find) (.+?)$/i))) { const x = m[1].replace(/^the (\S+) page$/i, 'the $1 page'); add(`Where can I find ${x}`, `How do I get to ${x}`, `I can't find ${x}`, `Where's ${x}`, `How do I find ${x}`) }
+  else if ((m = q.match(/^How do I open (.+)$/i))) { const x = m[1]; add(`Where is ${x}`, `How can I open ${x}`, `I can't find ${x}`, `Where do I find ${x}`) }
+  else if ((m = q.match(/^Am I responsible for (.+)$/i))) { const x = m[1]; add(`Who is responsible for ${x}`, `Is it up to me to check ${x}`, `Do I have to make sure of ${x}`) }
+  else if ((m = q.match(/^Who runs (.+)$/i))) { const x = m[1]; add(`Who owns ${x}`, `What company is behind ${x}`, `Who operates ${x}`, `Who is behind ${x}`) }
+  else if ((m = q.match(/^What does (.+?) (provide|offer|give me)$/i))) { const x = m[1]; add(`What does ${x} offer`, `What can ${x} do for me`, `What do I get with ${x}`, `What does ${x} provide`) }
+  else if ((m = q.match(/^What does (.+?) do$/i)) && !/\blet me$/i.test(m[1])) { const x = m[1]; add(`What is ${x}`, `Tell me about ${x}`, `What is ${x} for`, `How does ${x} work`, `What can ${x} help me with`) }
+  else if ((m = q.match(/^How does (.+?) help me$/i))) { const x = m[1]; add(`What can ${x} help me with`, `How can ${x} help me`, `Why should I use ${x}`) }
+  else if ((m = q.match(/^Can you (.+)$/i))) { const x = m[1]; add(`Will you ${x}`, `Do you ${x}`, `Are you able to ${x}`) }
+  else if ((m = q.match(/^Will you (.+)$/i))) { const x = m[1]; add(`Do you ${x}`, `Are you going to ${x}`) }
+  else if ((m = q.match(/^Can (my|the) (.+?) be (.+)$/i))) { add(`Is it possible for ${m[1]} ${m[2]} to be ${m[3]}`, `Are ${m[1]} ${m[2]} able to be ${m[3]}`) }
   return out.filter((x) => normQ(x) !== normQ(question))
 }
 
@@ -1093,8 +1248,12 @@ async function handle(body: any) {
       if (rows.length < room) {
         const base = await allRows<any>((f, t) => db.from('answers').select('question, answer, topic, status').eq('bot_id', b.id).eq('source', 'starter').in('status', ['approved', 'draft']).order('created_at').range(f, t))
         const seen = new Set((have ?? []).map((x) => normQ(x.question)).concat(rows.map((r) => normQ(r.question))))
-        const all = [...(base ?? []).sort((x, y) => (x.status === 'approved' ? 0 : 1) - (y.status === 'approved' ? 0 : 1)), ...rows.map((r) => ({ ...r }))]
-        const lists = all.map((x) => ({ x, vs: variantsOf(String(x.question)) }))
+        // Only the real questions get other wordings: a row with the same answer as an earlier one is already a
+        // wording of it, and wordings of wordings come out strange.
+        const firstByAnswer = new Map<string, any>()
+        for (const x of [...(base ?? []), ...rows.map((r) => ({ ...r }))]) { const k = normQ(String(x.answer)); if (!firstByAnswer.has(k)) firstByAnswer.set(k, x) }
+        const all = [...firstByAnswer.values()].sort((x, y) => (x.status === 'approved' ? 0 : 1) - (y.status === 'approved' ? 0 : 1))
+        const lists = all.map((x) => ({ x, vs: variantsOf(String(x.question)).slice(0, 8) }))
         // One new wording for every question first, then a second for each, and so on.
         for (let k = 0; rows.length < room; k++) {
           let any = false
