@@ -9,6 +9,7 @@ import { toast } from '@/components/ui/Toast'
 import { timeAgo } from '@/lib/cn'
 import { AddKnowledge } from './Knowledge'
 import { useManagerOn, useManagers, type Review } from '@/lib/managers'
+import { qaToast } from './qaToast'
 import { api, useLive, useStats, useSupport, type KnowledgeItem, type LearnedAnswer, type QACounts } from './api'
 import { approvePassed, reviewOf, runSupportManager, type ManagerSummary } from './managerRun'
 
@@ -52,7 +53,8 @@ export function LearnedPage() {
     const all = (value?.answers ?? []).filter((a) => a.source === 'starter')
     // Ones the owner flagged come first, so they get fixed, then the ones the manager wasn't sure about.
     const rank = (a: LearnedAnswer) => (a.feedback ? 2 : 0) + (managerOn && reviewOf(a, reviews)?.verdict === 'unsure' ? 1 : 0)
-    const sorted = [...all].sort((a, b) => rank(b) - rank(a))
+    // Newest first, so questions just generated are at the top.
+    const sorted = [...all].sort((a, b) => rank(b) - rank(a) || Date.parse(b.created_at) - Date.parse(a.created_at))
     return q ? sorted.filter((a) => (a.question + ' ' + a.answer + ' ' + (a.topic ?? '')).toLowerCase().includes(q)) : sorted
   }, [value, search, reviews, managerOn])
 
@@ -97,18 +99,15 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
   const [busyAll, setBusyAll] = useState(false)
   // Generate new questions: the owner picks how many. Free: they come from the website and documents.
   const [genOpen, setGenOpen] = useState(false)
+  const [started, setStarted] = useState(0)
   const [howMany, setHowMany] = useState<'100' | '250' | '500' | '1000' | '5000'>('100')
   const bot = useSupport((s) => s.bot)
   const live = !!bot?.site_seen_at && Date.now() - Date.parse(bot.site_seen_at) < 14 * 86400_000
   const generate = async () => {
-    setBusy(true)
+    setBusy(true); setStarted(Date.now())
     try {
       const r = await api<{ added: number; variants?: number; total: number; full?: boolean }>('owner.qa_generate', { count: Number(howMany) })
-      const ways = r.variants ? ` ${r.variants} of them are other ways customers might ask a question you already have, so the bot can answer more for free.` : ''
-      if (r.added >= Number(howMany)) toast.success(`Added ${r.added} new questions to check.${ways}`)
-      else if (r.full) toast(`Added ${r.added} new questions. Your list is full (5,000 questions).${ways}`)
-      else if (r.added) toast(`Added ${r.added} new questions.${ways} That's everything your info can make for now. Add more FAQs, guides or documents in Knowledge to get more.`)
-      else toast('No new questions left in your info. Add more FAQs, guides or documents in Knowledge, then try again.')
+      qaToast(r, Number(howMany))
       setGenOpen(false)
       onBuilt()
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
@@ -133,6 +132,7 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
               <Segmented id="qa-gen" value={howMany} onChange={setHowMany} options={(['100', '250', '500', '1000', '5000'] as const).map((v) => ({ value: v, label: v }))} />
               <Button size="sm" variant="accent" loading={busy} onClick={generate}><Wand2 className="h-4 w-4" /> Generate</Button>
               <button className="text-muted hover:text-ink" onClick={() => setGenOpen(false)}>Cancel</button>
+              {busy && <Working since={started} />}
             </div>
           )}
           <div className="mt-4 h-2 overflow-hidden rounded-full bg-subtle"><motion.div className={`h-full rounded-full ${ready ? 'bg-emerald-500' : 'bg-accent'}`} initial={false} animate={{ width: `${pct}%` }} /></div>
@@ -149,6 +149,19 @@ function Progress({ counts, onBuilt }: { counts: QACounts; onBuilt: () => void }
   )
 }
 
+/** A live "still working" line, as making a big list can take a minute. */
+function Working({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t) }, [])
+  const s = Math.max(0, Math.round((now - since) / 1000))
+  return (
+    <div className="w-full">
+      <p className="text-[13px]">Reading your info and writing questions… {s}s</p>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-subtle"><motion.div className="h-full w-1/3 rounded-full bg-accent" animate={{ x: ['-100%', '300%'] }} transition={{ repeat: Infinity, duration: 1.4, ease: 'easeInOut' }} /></div>
+    </div>
+  )
+}
+
 /** First time: add the website and documents, then build the starter list. */
 function BuildList({ onBuilt }: { onBuilt: () => void }) {
   const { value: kn, reload } = useLive<{ items: KnowledgeItem[] }>('owner.knowledge', {}, 0)
@@ -158,8 +171,8 @@ function BuildList({ onBuilt }: { onBuilt: () => void }) {
   const build = async () => {
     setBusy(true)
     try {
-      const r = await api<{ added: number }>('owner.qa_generate', { count: Number(count) })
-      if (r.added) toast.success(`Built your Q&A list: ${r.added} questions to check`)
+      const r = await api<{ added: number; variants?: number; total?: number }>('owner.qa_generate', { count: Number(count) })
+      if (r.added) qaToast(r, Number(count))
       else toast.error('Couldn’t find questions in your info yet. Add an FAQ page, a guide or a document with questions and answers.')
       onBuilt()
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }

@@ -15,6 +15,7 @@ import type { ToolDef } from '@/tools/types'
 import { findTypes } from '@/tools/tutorial/autowrite'
 import { EnsureBot } from '@/tools/support/Setup'
 import { api as supportApi, isJuniorJobs } from '@/tools/support/api'
+import { qaToast } from '@/tools/support/qaToast'
 import { knownText } from './shareWithTools'
 import { readType, tellTools } from './readPages'
 
@@ -619,9 +620,9 @@ function QaStep({ onDone }: { onDone: () => void }) {
     setBusy(true)
     try {
       await tellTools().catch(() => 0)
-      const r = await supportApi<{ added: number }>('owner.qa_generate', { count: Number(count) })
+      const r = await supportApi<{ added: number; variants?: number; total?: number }>('owner.qa_generate', { count: Number(count) })
       mark('qa-done')
-      toast.success(r.added ? `Made ${r.added} questions and answers. Tick the good ones.` : 'Your Q&A list is ready.')
+      if (r.added) qaToast(r, Number(count)); else toast.success('Your Q&A list is ready.')
       nav('/tools/support/learned')
     } catch (e) { toast.error((e as Error).message); setBusy(false) }
   }
