@@ -25,20 +25,20 @@ const ACTION = /^(post|find|search|create|add|new|start|apply|book|get|browse|ex
 
 /** What each common menu word is for, in plain words. */
 const PURPOSE: [RegExp, string][] = [
-  [/^(home|dashboard|overview)$/, 'get back to your home page any time'],
-  [/^(find )?jobs?$|^my jobs$|^gigs?$|^tasks?$/, 'find and manage jobs'],
+  [/^(home|dashboard)$/, 'get back to your home page any time'],
+  [/^(find )?jobs?$|^my jobs$|^gigs?$|^tasks?$/, 'find and keep track of jobs'],
   [/money|earnings|wallet|cash|balance|payouts?/, 'see your money and earnings'],
   [/rewards?|points|coins|badges/, 'see your rewards'],
   [/learn|courses?|training|academy|lessons?/, 'learn new skills'],
-  [/profile|account|me$/, 'see your profile and settings'],
+  [/^(my )?(profile|account|me)$/, 'see and update your profile and settings'],
   [/settings|preferences/, 'change your settings'],
-  [/messages?|inbox|chats?|conversations?/, 'read and send messages'],
-  [/notifications?|alerts|updates/, 'see your updates'],
+  [/^(messages?|inbox|chats?|conversations?|message cent(re|er))$/, 'chat with the people you’re working with'],
+  [/^(notifications?|alerts|updates)$/, 'see what’s new, like replies and changes to your jobs'],
   [/schedule|calendar|bookings?|appointments?/, 'see what’s booked'],
   [/help|support|faqs?|contact/, 'get help when you need it'],
-  [/search|explore|discover|browse/, 'find what you’re looking for'],
-  [/kids?|children|family/, 'see your kids'],
-  [/safety|security|parental/, 'manage safety settings'],
+  [/^(search|explore|discover|browse)$/, 'find what you’re looking for'],
+  [/^(my )?(kids?|children|family)$/, 'check how your kids are going and manage their accounts'],
+  [/^(safety|security|parental controls?)$/, 'choose how much you oversee and keep everyone safe'],
   [/orders?|purchases/, 'see your orders'],
   [/cart|basket/, 'see your cart'],
   [/billing|payments?|invoices?|subscriptions?/, 'see your payments'],
@@ -47,15 +47,16 @@ const PURPOSE: [RegExp, string][] = [
   [/projects?/, 'see your projects'],
   [/products?|shop|store/, 'browse the shop'],
   [/documents?|files/, 'find your files'],
-  [/juniors?/, 'see the Juniors you’ve worked with'],
+  [/^juniors?$/, 'see the Juniors you’ve worked with'],
 ]
-function purposeOf(label: string) {
+function purposeOfAll(label: string) {
   const k = key(label)
   for (const [re, p] of PURPOSE) if (re.test(k)) return p
   return ''
 }
 
-/** "- Jobs: tabs for Find Jobs, ..." style lines in what we know, per label. Lines near a user type win. */
+/** "- Jobs: tabs for Find Jobs, ..." style lines in what we know, per label. Lines near a user type win.
+ *  A line can hold several ("My Kids: your linked Juniors. Jobs: your kids' jobs. Safety: ..."). */
 function knownLines(info: string) {
   const out: { label: string; text: string; context: string }[] = []
   let context = ''
@@ -64,25 +65,100 @@ function knownLines(info: string) {
     if (!line) continue
     if (!/^[-*•]/.test(line)) context = line
     const m = /^[-*•]\s*\**([^:*]{2,40})\**\s*:\s*(.{8,})$/.exec(line)
-    if (m) out.push({ label: key(m[1]), text: m[2].trim(), context: key(context) })
+    if (!m) continue
+    // "Label: text. Label 2: text 2." Split where a short capitalised name is followed by a colon.
+    const body = m[1] + ': ' + m[2]
+    const re = /(?:^|(?<=[.!?]\s))([A-Z][\w'’ ]{1,30}?(?:\s*\([^)]{0,40}\))?(?:,[^:.]{0,30})?)\s*:\s*/g
+    const marks: { at: number; end: number; label: string }[] = []
+    for (let x; (x = re.exec(body));) marks.push({ at: x.index, end: x.index + x[0].length, label: x[1] })
+    if (marks.length <= 1) { out.push({ label: labelKey(m[1]), text: m[2].trim(), context: key(context) }); continue }
+    marks.forEach((mk, j) => out.push({ label: labelKey(mk.label), text: body.slice(mk.end, marks[j + 1]?.at ?? body.length).trim(), context: key(context) }))
   }
   return out
 }
+// "Switch View (two arrows, at the top)" and "Switch app view" are the same thing.
+const FILLER = new Set(['app', 'the', 'my', 'your', 'a', 'an', 'tab', 'page', 'button'])
+function labelKey(s: string) { return words(s.replace(/\([^)]*\)/g, ' ').split(',')[0]).filter((w) => !FILLER.has(w)).join(' ') }
+
+/** Sentences of what we know, cleaned of markdown, without questions. */
+function knownSentences(info: string) {
+  return info.split('\n').map((l) => l.replace(/^\s*(#+|[-*•]|\d+\.|A:)\s*/, '').replace(/\*\*/g, '')).filter((l) => l && !/^Q:/.test(l))
+    .flatMap((l) => l.split(/(?<=[.!?])\s+(?=[A-Z])/)).map((x) => x.trim()).filter((x) => x.length > 20 && !/\?$/.test(x))
+}
+/** Talk to the reader: "Parents can view their junior's messages" → "You can view your junior's messages". */
+function toYou(s: string, type: string) {
+  const t = single(type)
+  let out = s
+  if (t) out = out.replace(new RegExp(`^(the\\s+)?${t}s\\s+(?=[a-z])`, 'i'), 'You ').replace(new RegExp(`^(the\\s+)?${t}\\s+(can|will|may|must)\\b`, 'i'), (_m, _a, v) => `You ${v}`)
+  if (/^you\b/i.test(out)) out = out.replace(/\btheir\b/gi, 'your').replace(/\bthey\b/gi, 'you').replace(/\bthem\b/gi, 'you')
+  return out
+}
+/** A sentence or two from what we know that's about this thing, for this kind of user. */
+function aboutFrom(label: string, type: string, sentences: string[], others: string[]) {
+  const lk = labelKey(label)
+  if (!lk || lk.length < 3) return ''
+  const t = single(type)
+  const exact = new RegExp(`\\b${lk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+  const re = !lk.includes(' ') ? exact : new RegExp(`\\b${lk.split(' ').map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/s$/, '') + 's?').join('\\s+(?:\\w+\\s+)?')}\\b`, 'i')
+  const mentionsT = (x: string) => !!t && new RegExp(`\\b${t}s?\\b`, 'i').test(x)
+  const foreign = (x: string) => !mentionsT(x) && others.some((o) => single(o) !== t && new RegExp(`\\b${single(o)}s?\\b`, 'i').test(x))
+  const oneWord = !lk.includes(' ')
+  let best = '', bestScore = -1e9
+  for (const raw of sentences) {
+    // "Juniors and Posters: tap Rewards…" is for them: drop the "who" part, keep it only if it's for this user.
+    const lead = /^([A-Z][\w ]{0,30}?)(?:\s*\([^)]*\))?:\s+/.exec(raw)
+    if (lead && /menu/i.test(raw.slice(0, lead[0].length + 10))) continue // a list of menu items
+    if (lead && !mentionsT(lead[1]) && others.some((o) => new RegExp(`\\b${single(o)}s?\\b`, 'i').test(lead[1]))) continue
+    const x = (lead && others.some((o) => new RegExp(`\\b${single(o)}s?\\b`, 'i').test(lead[1])) ? raw.slice(lead[0].length) : raw).replace(/^(yes|no)[,!.]\s+/i, '')
+    if (lead && x === raw && lead[0].length < 30 && x.split(',').length > 2) continue // "Home: your Jobs summary, …" belongs to Home
+    if (!re.test(x) || foreign(x)) continue
+    if (/^(tap|open|go to|click|choose|select)\b/i.test(x)) continue // an instruction, not what it's for
+    // About another kind of user ("Juniors will find…").
+    if (others.some((o) => single(o) !== t && new RegExp(`^(the\\s+)?${single(o)}s?\\b`, 'i').test(x))) continue
+    if (re.exec(x)!.index > (oneWord ? 25 : 40)) continue // "Home" late in a sentence is rarely about the Home page
+    if (oneWord && t && !mentionsT(raw)) continue // "Jobs" is in half the sentences: only ones about this user
+    const w = x.split(/\s+/).length
+    const score = (mentionsT(raw) ? 4 : 0) + (re.exec(x)!.index < 30 ? 2 : 0) - Math.abs(w - 18) / 6 - (/^(tap|open|go to|click)\b/i.test(x) ? 3 : 0)
+    if (score > bestScore) { best = x; bestScore = score }
+  }
+  if (!best) return ''
+  let out = toYou(best, type).replace(/\s+/g, ' ').trim()
+  const w = out.split(' ')
+  if (w.length > 40) out = w.slice(0, 38).join(' ').replace(/[,;:]$/, '') + '…'
+  return cap(out)
+}
 function describe(label: string, type: string, lines: ReturnType<typeof knownLines>, others: string[] = []) {
   const k = key(label)
+  const lk = labelKey(label)
   const t = single(type)
-  const hits = lines.filter((l) => l.label === k)
+  const hits = lines.filter((l) => l.label === k || (lk && l.label === lk))
   // Never borrow another user type's description.
   const foreign = (c: string) => others.some((o) => single(o) !== t && c.includes(single(o)))
   const best = hits.find((l) => t && l.context.includes(t)) ?? hits.find((l) => !foreign(l.context))
   if (!best) return ''
-  // First sentence, short.
-  let s = best.text.split(/(?<=[.!?])\s/)[0].replace(/\s+/g, ' ').trim()
+  // Up to two sentences: enough to say what it's really for.
+  const parts = best.text.split(/(?<=[.!?])\s/)
+  let s = parts[0]
+  if (parts[1] && s.split(' ').length < 14) s += ' ' + parts[1]
+  s = s.replace(/\s+/g, ' ').trim()
   const w = s.split(' ')
-  if (w.length > 28) s = w.slice(0, 26).join(' ').replace(/[,;:]$/, '') + '…'
+  if (w.length > 40) s = w.slice(0, 38).join(' ').replace(/[,;:]$/, '') + '…'
   if (/^your\b/i.test(s)) return 'Here you’ll see ' + s.replace(/^your/i, 'your')
-  if (/^(tap|use|go|see|find|check|open|choose|pick|add|post|view|manage|set|track|keep|get|learn|earn)\b/i.test(s)) return cap(s)
-  return 'Here you’ll find ' + (/^[a-z]/.test(s) ? s : s)
+  if (/^(tap|use|go|see|find|check|open|choose|pick|add|post|view|manage|set|track|keep|get|learn|earn|switch|chat|link|search)\b/i.test(s)) return cap(s)
+  return 'Here you’ll find ' + s
+}
+/** What a button does, from its own words, when nothing we know says more. */
+export function fromVerb(name: string) {
+  const n = clean(name)
+  let m
+  if ((m = /^add (?:a |an |new |your )?(.+)$/i.exec(n))) return `Tap here to add ${/\b(info|details|number|address|photo|bio|card|bank)\b/i.test(m[1]) ? 'your' : /^[aeiou]/i.test(m[1]) ? 'an' : 'a'} ${/^[A-Z][a-z]+$/.test(m[1]) ? m[1] : m[1].toLowerCase()}`
+  if ((m = /^search(?: for)?\s*(.*)$/i.exec(n))) return `Type here to search${m[1] ? ' ' + m[1].toLowerCase() : ''}`
+  if ((m = /^(post|create|start|new)\s+(?:a |an )?(.+)$/i.exec(n))) return /^\w+(ing|ly)$/i.test(m[2]) ? '' : `Tap here to ${m[1].toLowerCase() === 'new' ? 'create' : m[1].toLowerCase()} a new ${m[2].replace(/^new /i, '').toLowerCase()}`
+  if ((m = /^(link|connect|invite|book|request|apply for|claim)\s+(.+)$/i.exec(n))) return `Tap here to ${m[1].toLowerCase()} ${m[2].replace(/^(another|a|an)\s/i, (x) => x.toLowerCase())}`
+  if ((m = /^(view all|see all|view|see)\s+(.+)$/i.exec(n))) return `Tap here to see ${m[1].toLowerCase().includes('all') ? 'all ' : ''}${m[2].toLowerCase()}`
+  if ((m = /^switch(?: app)?(?: view)?\b/i.exec(n))) return 'Tap here to switch to another part of the app'
+  if (n.split(' ').length <= 4 && !ACTION.test(n) && /s$/i.test(n) && !/^(about|overview)\b/i.test(n)) return `Here you’ll see your ${n.toLowerCase()}`
+  return ''
 }
 
 function sentence(s: string) { s = s.trim(); return s && !/[.!?…]$/.test(s) ? s + '.' : s }
@@ -232,7 +308,33 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
   const partsMax = perPage ?? (deep ? 12 : depth === 'simple' ? 3 : 2)
   const pickMax = deep ? 12 : depth === 'simple' ? 3 : 1
   const lines = knownLines(info)
-  const describeT = (label: string) => describe(label, type, lines, others)
+  const sentences = knownSentences(info)
+  let asType = type
+  const people = others.filter((o) => single(o) !== single(type) && single(o) !== 'everyone')
+  const peopleText = people.length ? people.join(people.length === 2 ? ' or ' : ', ').replace(/, ([^,]+)$/, ' or $1') : 'people'
+  const purposeOf = (label: string) => {
+    const ppl = asType === type ? peopleText : others.filter((o) => single(o) !== single(asType) && single(o) !== 'everyone').join(' or ')
+    return purposeOfAll(label).replace('the people you’re working with', `the ${ppl || 'people'} you’re working with`)
+  }
+  // A line about the page from what's on it ("You’ll also see Linked Juniors and Approval Mode here."), when what we know is short.
+  const onPage = (pg: ScannedPage | undefined, label: string, already: string) => {
+    if (!pg || already.split(' ').length >= 16) return ''
+    const seen = new Set([key(label), key(siteName), ...words(already)])
+    const heads = [...new Set((pg.elements ?? []).filter((e) => e.tag === 'heading' && !/menu|footer|top bar|header/.test(e.where)).map((e) => clean(e.text)))]
+      .filter((h) => h.length > 2 && h.length < 34 && h.length >= 5 && info.includes(h) && !seen.has(key(h)) && !key(already).includes(key(h)) && !RISKY.test(h) && !/^(welcome|hi|hello)\b/i.test(h)).slice(0, 3)
+    if (!heads.length) return ''
+    const list = heads.length === 1 ? heads[0] : heads.slice(0, -1).join(', ') + ' and ' + heads[heads.length - 1]
+    return ` You’ll also see ${list} here.`
+  }
+  const describeT = (label: string) => describe(label, asType, lines, others) || aboutFrom(label, asType, sentences, others)
+  // "Here you’ll see your linked Juniors" is short: say what it lets them do too.
+  const fuller = (desc: string, why: string) => {
+    if (!desc || !why || desc.split(' ').length >= 10) return desc
+    const dw = new Set(words(desc).map((w) => w.replace(/s$/, '')))
+    if (words(why).some((w) => w.length > 3 && !/^(your|their|with|what|from|here|this|that|they|them|when)$/.test(w) && dw.has(w.replace(/s$/, '')))) return desc
+    return desc.replace(/[.!]$/, '') + `, so you can ${why}`
+  }
+  const typeOfPath = (path: string) => { const a = single(path.split('/').filter(Boolean)[0] ?? ''); return others.find((o) => single(o) === a) ?? type }
   const everyone = !type || type === 'Everyone'
   const menuOf = (p?: ScannedPage) => (p?.elements ?? []).filter((e) => /menu|top bar|header/.test(e.where) && e.tag !== 'heading').map((e) => clean(e.text)).filter(Boolean)
   const allMenus = [...new Set(pages.flatMap((p) => menuOf(p.page)))]
@@ -252,6 +354,7 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
   })
 
   pages.forEach((wp, i) => {
+    asType = typeOfPath(wp.path)
     const p = wp.page
     const label = wp.tap || pageLabel(wp.path, wp.title || p?.title || '', siteName, menuWords)
     used.add(key(label))
@@ -280,13 +383,14 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
     for (const e of pick) {
       const name = clean(e.text)
       used.add(key(name))
-      const why = describeT(name) || purposeOf(name)
       const isTab = e.tag === 'tab'
+      const why = describeT(name) || purposeOf(name)
+      const verb = !why && !isTab ? fromVerb(name) : ''
       steps.push({
         id: id(), path: wp.path, target: target(e, name), action: 'next',
         ...say(key(name), {
           title: isTab ? `The ${name} tab` : name,
-          text: sentence(why ? (isTab ? `Use ${name} to ${why.charAt(0).toLowerCase() + why.slice(1)}` : `${cap(name)}: ${why}`) : isTab ? `Tap ${name} to see this part` : `Tap ${name} when you’re ready to use it`),
+          text: sentence(why ? (isTab ? `Use ${name} to ${why.charAt(0).toLowerCase() + why.slice(1)}` : /^[A-Z]/.test(why) && why.split(' ').length > 5 ? why : `${cap(name)}: ${why}`) : isTab ? `Tap ${name} to see this part` : verb || `Tap ${name} when you’re ready to use it`),
         }),
       })
     }
@@ -294,8 +398,9 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
     const next = pages[i + 1]
     if (next) {
       const nextLabel = next.tap || pageLabel(next.path, next.title || next.page?.title || '', siteName, menuWords)
-      const what = describeT(nextLabel)
+      asType = typeOfPath(next.path)
       const why = purposeOf(nextLabel)
+      const what = fuller(describeT(nextLabel), why)
       if (next.tap) {
         const isTap = (e: ScannedElement) => e.tag !== 'heading' && !/footer/.test(e.where) && key(clean(e.text)) === key(next.tap!)
         const tabEl = (p?.elements ?? []).find(isTap) ?? (next.page?.elements ?? []).find(isTap)
@@ -310,7 +415,7 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
         const baseRaw = lines.find((l) => l.label === key(base) && (!l.context || !others.some((o) => single(o) !== single(type) && l.context.includes(single(o)))))?.text ?? ''
         const inBase = new RegExp(`\\b${next.tap.replace(/[.*+?^${'$'}{}()|[\]\\]/g, '\\$&')}\\b[^,(]{0,25}\\(([^)]{3,80})\\)`, 'i').exec(baseRaw)?.[1]
         const line = what || (inBase ? `Here you’ll see ${inBase}` : '') || (why ? `This is where you ${why}` : head ? `Here you’ll see ${clean(head.text).replace(/^(my|your)\s+/i, 'your ')}` : `This is the ${next.tap} part of ${base}`)
-        steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: next.tap, text: sentence(line) }) })
+        steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: next.tap, text: sentence(line) + onPage(next.page, next.tap, line) }) })
         return
       }
       // Another part of the app (e.g. /parent/... to /poster/...): its menu has a button with the same name that goes somewhere else.
@@ -325,20 +430,26 @@ export function writeSteps({ type, pages, info, siteName, startWhen, learned = {
         const shown = crossArea && !key(nextLabel).includes(key(area(next.path))) ? `${cap(area(next.path))} ${nextLabel}` : nextLabel
         const why2 = crossArea && homeLike ? '' : why
         const what2 = crossArea && homeLike ? '' : what
-        steps.push({ id: id(), path: wp.path, target: null, action: 'next', ...say('go:' + key(shown), { title: `Next: ${shown}`, text: sentence(`Now let’s look at ${shown}${why2 ? `, where you ${why2}` : ''}`) }) })
-        steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(shown), { title: shown, text: sentence(what2 || (why2 ? `This is where you ${why2}` : crossArea && homeLike ? `This is the ${cap(area(next.path))} side of the app, with its own menu` : `This is your ${shown} page`)) }) })
+        // Going to another side of the app: say how they get there and what it's for ("Switch to the Poster App to post jobs yourself").
+        const sideWord = cap(area(next.path)).replace(/s$/, '')
+        asType = typeOfPath(wp.path)
+        const viaSwitch = crossArea ? (p?.elements ?? []).map((e) => clean(e.text)).filter((t) => /^switch\b/i.test(t)).map((t) => describeT(t)).find((d) => d && new RegExp(`\\b${sideWord}`, 'i').test(d)) ?? '' : ''
+        asType = typeOfPath(next.path)
+        steps.push({ id: id(), path: wp.path, target: null, action: 'next', ...say('go:' + key(shown), { title: `Next: ${shown}`, text: viaSwitch ? `${sentence(viaSwitch)} Let’s take a look at it now.` : sentence(`Now let’s look at ${shown}${why2 ? `, where you ${why2}` : ''}`) }) })
+        steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(shown), { title: shown, text: sentence(what2 || (why2 ? `This is where you ${why2}` : crossArea && homeLike ? `This is the ${cap(area(next.path))} side of the app, with its own menu` : `This is your ${shown} page`)) + onPage(next.page, shown, what2) }) })
         return
       }
       steps.push({
         id: id(), path: wp.path, target: target(navEl, nextLabel), action: 'click',
         ...say('go:' + key(nextLabel), {
           title: nextLabel === 'Home' ? 'Back home' : `Open ${nextLabel}`,
-          text: sentence(`Tap ${nextLabel}${why ? ` to ${why}` : ''}`),
+          text: sentence(why ? `Tap ${nextLabel} to ${why}` : (fromVerb(nextLabel).replace(/^Tap here to/, `Tap ${nextLabel} to`).replace(/^Here you’ll see your .*/, '') || `Tap ${nextLabel}`)),
         }),
       })
       // Normal and in-depth tours say what every page is for, even when we only know its name.
-      const line = what || (depth !== 'simple' ? (why ? `This is where you ${why}` : `This is your ${nextLabel} page`) : '')
-      if (line) steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: nextLabel, text: sentence(line) }) })
+      const verbLine = fromVerb(nextLabel).startsWith('Tap here to') ? fromVerb(nextLabel).replace('Tap here to', 'Here you can') : ''
+      const line = what || (depth !== 'simple' ? (why ? `This is where you ${why}` : verbLine || `This is your ${nextLabel} page`) : '')
+      if (line) steps.push({ id: id(), path: next.path, target: null, action: 'next', ...say(key(nextLabel), { title: nextLabel, text: sentence(line) + (depth !== 'simple' ? onPage(next.page, nextLabel, line) : '') }) })
     }
   })
 

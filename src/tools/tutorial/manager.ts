@@ -1,7 +1,8 @@
 import type { ScannedElement, ScannedPage } from '@/lib/system'
 import { sigOf, type TourReport } from '@/lib/managers'
 import type { Step } from './api'
-import { SECONDS_PER_STEP } from './autowrite'
+import { SECONDS_PER_STEP, fromVerb } from './autowrite'
+const sentence = (s: string) => { s = s.trim(); return s && !/[.!?…]$/.test(s) ? s + '.' : s }
 
 /*
  * The Tutorial AI manager (Refining AI for Tutorial AI). It only knows tutorials. It checks a tour against what
@@ -39,7 +40,9 @@ export function checkTour(input: { steps: Step[]; settings: TourSettings; pages:
   const fix = (m: string) => { if (!fixes.includes(m)) fixes.push(m) }
   let steps = input.steps.map((s) => ({ ...s, target: s.target ? { ...s.target } : null }))
   const pageAt = (path: string) => pages.find((p) => !p.view && norm(p.path) === norm(path)) ?? pages.find((p) => norm(p.path) === norm(path))
-  const onPage = (p: ScannedPage | undefined, text: string) => !p || !text || p.elements.some((e) => key(e.text) === key(text) || key(e.text).includes(key(text))) || key(p.text).includes(key(text))
+  // Tabs share an address (Parents: My Kids, Jobs, Safety on /parent/home): something on any of them counts as on the page.
+  const onOne = (p: ScannedPage, text: string) => p.elements.some((e) => key(e.text) === key(text) || key(e.text).includes(key(text))) || key(p.text).includes(key(text))
+  const onPage = (p: ScannedPage | undefined, text: string) => !p || !text || pages.filter((x) => norm(x.path) === norm(p.path)).some((x) => onOne(x, text))
 
   // ---- does it look nice? ----
   const before = steps.length
@@ -53,7 +56,7 @@ export function checkTour(input: { steps: Step[]; settings: TourSettings; pages:
     s.text = s.text.replace(/(^|\s)(\/[a-z][\w-]*(?:\/[\w:-]+)*)/gi, (_m, sp, p) => (key(s.text).includes(key(labelOf(p))) ? '' : `${sp}${labelOf(p)}`)).replace(/\s+([.,!?])/g, '$1').replace(/\b(undefined|null|NaN|\[object Object\])\b/g, '').replace(/\s+/g, ' ').trim()
     s.title = s.title.replace(/\b(undefined|null|NaN)\b/g, '').trim() || (s.target?.text ? cap(clean(s.target.text)) : labelOf(s.path))
     if (s.title.length > 48) s.title = s.title.slice(0, s.title.lastIndexOf(' ', 46)).replace(/[,:;]$/, '')
-    if (s.text.length > 200) { const cut = s.text.slice(0, 200); const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? ')); s.text = end > 60 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')) + '…' }
+    if (s.text.length > 260) { const cut = s.text.slice(0, 260); const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? ')); s.text = end > 60 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')) + '…' }
     s.title = cap(s.title)
     if (s.text) { s.text = cap(s.text); if (!/[.!?…]$/.test(s.text)) s.text += '.' }
     if (s.title !== t0 || s.text !== x0) fix('Tidied the wording so every step reads cleanly')
@@ -82,8 +85,10 @@ export function checkTour(input: { steps: Step[]; settings: TourSettings; pages:
   if (back) issues.push(`It goes back to ${labelOf(back)} after leaving it. Move those steps together.`)
 
   // ---- things per page, as the owner asked ----
+  // Counted per page part: tabs on one address (Parents: My Kids, Jobs, Safety on /parent/home) each get their own.
   const byPath = new Map<string, number[]>()
-  steps.forEach((s, i) => { if (isPointOut(s)) byPath.set(norm(s.path), [...(byPath.get(norm(s.path)) ?? []), i]) })
+  let part = 0
+  steps.forEach((s, i) => { if (!isPointOut(s)) { part++; return } const k = norm(s.path) + '#' + part; byPath.set(k, [...(byPath.get(k) ?? []), i]) })
   const drop = new Set<number>()
   for (const [, idx] of byPath) if (idx.length > settings.perPage) idx.slice(settings.perPage).forEach((i) => drop.add(i))
   if (drop.size) { steps = steps.filter((_, i) => !drop.has(i)); fix(settings.perPage ? `Kept it to ${settings.perPage} thing${settings.perPage === 1 ? '' : 's'} per page, as you asked` : 'Took out the extra things on each page, as you asked') }
@@ -101,7 +106,7 @@ export function checkTour(input: { steps: Step[]; settings: TourSettings; pages:
       if (best) {
         const name = clean(best.text)
         s.target = { selector: best.selector || undefined, text: name, tag: best.tag === 'link' ? 'a' : best.tag === 'heading' ? undefined : best.tag }
-        s.title = cap(name); s.text = `Tap ${name} when you’re ready to use it.`
+        s.title = cap(name); s.text = sentence(fromVerb(name) || `Tap ${name} when you’re ready to use it`)
         used.add(key(name))
         fix(`On ${labelOf(path)}, it pointed at something that isn’t on the page, so it points at “${name}” now`)
       } else issues.push(`On ${labelOf(path)}, a step points at something that isn’t on the page.`)
@@ -115,11 +120,11 @@ export function checkTour(input: { steps: Step[]; settings: TourSettings; pages:
       if (!main) {
         main = now[now.length - 1]
         main.target = { selector: top.selector || undefined, text: name, tag: top.tag === 'link' ? 'a' : top.tag }
-        main.title = cap(name); main.text = `Tap ${name} to get started.`
+        main.title = cap(name); main.text = sentence(fromVerb(name) || `Tap ${name} to get started`)
         used.add(key(name))
       }
       if (main !== now[0]) { steps = steps.filter((s) => s !== main); steps.splice(steps.indexOf(now[0]), 0, main) }
-      if (main !== now[0] || main.text === `Tap ${name} to get started.`) fix(`On ${labelOf(path)}, it now shows the main thing first: “${name}”`)
+      if (main !== now[0] || main.text === sentence(fromVerb(name) || `Tap ${name} to get started`)) fix(`On ${labelOf(path)}, it now shows the main thing first: “${name}”`)
     }
   }
   // Words that don't match what's highlighted confuse people.
@@ -132,9 +137,20 @@ export function checkTour(input: { steps: Step[]; settings: TourSettings; pages:
     const name = clean(s.target.text)
     s.title = cap(name)
     // The words were about something else too: say what this one is.
-    if (!tw.some((w) => words(s.text).includes(w))) s.text = s.target.tag === 'tab' ? `Tap ${name} to see this part.` : `Tap ${name} when you’re ready to use it.`
+    if (!tw.some((w) => words(s.text).includes(w))) s.text = s.target.tag === 'tab' ? `Tap ${name} to see this part.` : sentence(fromVerb(name) || `Tap ${name} when you’re ready to use it`)
     fix('Made steps match the button they point at')
   }
+  // Words that say nothing ("Tap X when you’re ready to use it", "This is your X page"): say what it's for.
+  // A point-out step that still says nothing is taken out, since it doesn't help anyone.
+  const VAGUE = /when you’re ready to use it|to get started\.$|^This is your .{1,30} page\.$|to see this part\.$/
+  const n3 = steps.length
+  steps = steps.filter((s) => {
+    if (!VAGUE.test(s.text)) return true
+    const better = fromVerb(s.target?.text || s.title)
+    if (better && !VAGUE.test(sentence(better))) { s.text = sentence(better.startsWith('Tap here') || s.target ? better : better.replace('Tap here to', 'Here you can')); fix('Made vague steps say what each thing is for'); return true }
+    return !isPointOut(s) || s.target?.tag === 'tab'
+  })
+  if (steps.length < n3) fix('Took out steps that didn’t say anything useful')
 
   // ---- length, as the owner asked ----
   const est = () => steps.length * SECONDS_PER_STEP
@@ -143,7 +159,8 @@ export function checkTour(input: { steps: Step[]; settings: TourSettings; pages:
     for (;;) {
       if (est() <= settings.seconds * 1.1) break
       const counts = new Map<string, number[]>()
-      steps.forEach((s, i) => { if (isPointOut(s)) counts.set(norm(s.path), [...(counts.get(norm(s.path)) ?? []), i]) })
+      let seg = 0
+      steps.forEach((s, i) => { if (!isPointOut(s)) { seg++; return } const k = norm(s.path) + '#' + seg; counts.set(k, [...(counts.get(k) ?? []), i]) })
       const busiest = [...counts.values()].filter((x) => x.length > 1).sort((a, b) => b.length - a.length)[0]
       if (!busiest) break
       steps.splice(busiest[busiest.length - 1], 1)
