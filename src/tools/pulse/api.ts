@@ -10,7 +10,7 @@ import { persist } from 'zustand/middleware'
 
 export const API_URL: string = import.meta.env.VITE_PULSE_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
 // ?v= skips copies browsers saved of an older script. Keep it in step with VERSION in widget/visitor-pulse.js.
-export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=5'
+export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=6'
 
 export type ChoiceAction = 'go' | 'say'
 export interface Choice {
@@ -50,7 +50,8 @@ export interface Features {
   /** Pass "Something else" questions to Support AI on the same site. */
   handoff: boolean
 }
-export const DEFAULT_FEATURES: Features = { questions: true, autofill: false, leads: false, handoff: true }
+// Gemy (2026-12-13): one simple pop-up. Follow-up questions, autofill and the details step stay off.
+export const DEFAULT_FEATURES: Features = { questions: false, autofill: false, leads: false, handoff: true }
 export interface When {
   /** Seconds after the page opens. */
   delay: number

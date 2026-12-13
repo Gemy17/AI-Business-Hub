@@ -112,7 +112,7 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
 }
 
 /** The current pop-up design: a clean centred window with icon cards. */
-const DESIGN = 6
+const DESIGN = 8
 const OLD_TEXT = new Set(['Hi there, I’m here to help.', 'What are you looking for today?', 'Thanks for letting us know!'])
 
 /**
@@ -125,12 +125,14 @@ async function upgradeDesign() {
   try {
     const b = useStore.getState().business
     const old = configOf(st.site)
+    // Read the website's sign-up page again (it now goes one step past a welcome page, to the sign-up).
+    if ((st.design ?? 1) < 7) useVp.getState().set({ entryFor: '' })
     const fresh = await makeSuggestion(old)
     const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '')
     // Matching choices take the new wording: a clear next step, a button showing where to go, and fixed names.
-    const choices = old.choices.map((c) => { const f = fresh.choices.find((x) => key(x.label) === key(c.label)); return f ? { ...c, label: f.label, sub: f.sub, icon: c.icon || f.icon, action: f.action, url: f.url || c.url, message: f.message, button: f.button, questions: c.questions?.length ? c.questions : f.questions, lead: c.lead ?? f.lead } : c })
+    const choices = old.choices.map((c) => { const f = fresh.choices.find((x) => key(x.label) === key(c.label)); return f ? { ...c, label: f.label, sub: f.sub, icon: c.icon || f.icon, action: 'go' as const, url: f.url || c.url, message: f.message, button: f.button, questions: [], lead: false } : { ...c, questions: [], lead: false } })
     // Gemy: show it on the front page only, once per computer.
-    const config: PulseConfig = { ...old, features: { ...DEFAULT_FEATURES, ...(old.features ?? {}) }, thanks: OLD_TEXT.has(old.thanks) ? blankConfig().thanks : old.thanks, when: { ...old.when, pages: 'home', how_often: 'once' }, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
+    const config: PulseConfig = { ...old, features: { ...DEFAULT_FEATURES, handoff: old.features?.handoff ?? true }, thanks: OLD_TEXT.has(old.thanks) ? blankConfig().thanks : old.thanks, when: { ...old.when, pages: 'home', how_often: 'once' }, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
     const r = refine(config, await brandStyle(b), managerCtx())
     await saveSite({ config: r.config, style: r.style })
     useVp.getState().set({ design: DESIGN })

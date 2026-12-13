@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import widgetCode from '../../../widget/visitor-pulse.js?raw'
+import { RotateCcw } from 'lucide-react'
 import { useStore } from '@/lib/store'
-import type { PulseConfig, PulseStyle } from './api'
+import { desktop } from '@/lib/system'
+import { useVp, type PulseConfig, type PulseStyle } from './api'
 
 const W = 1100, H = 760
 
@@ -10,6 +12,57 @@ const W = 1100, H = 760
  * The pop-up's code ships with the Hub, so it looks exactly like it will on the website.
  */
 export function PulseFrame({ config, style }: { config: PulseConfig; style: PulseStyle }) {
+  const site = useVp((s) => s.site?.site_url) || useStore.getState().business?.website?.url || ''
+  // In the desktop app, show the business's real website behind the pop-up.
+  if (desktop?.pulseFrame && desktop.pulseInject && site) return <LiveFrame config={config} style={style} url={site} />
+  return <SimpleFrame config={config} style={style} />
+}
+
+/**
+ * The business's real website (its front page) with the pop-up on top. Picking a choice really goes to
+ * that page, like a visitor would see it. Nothing is recorded.
+ */
+function LiveFrame({ config, style, url }: { config: PulseConfig; style: PulseStyle; url: string }) {
+  const name = useStore((s) => s.business?.name ?? '')
+  const [data, setData] = useState({ config, style: { ...style, name } })
+  useEffect(() => { const t = setTimeout(() => setData({ config, style: { ...style, name } }), 450); return () => clearTimeout(t) }, [config, style, name])
+  const box = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(0.5)
+  useEffect(() => {
+    const el = box.current; if (!el) return
+    const ro = new ResizeObserver(() => setScale(el.clientWidth / W))
+    ro.observe(el); return () => ro.disconnect()
+  }, [])
+  const home = useMemo(() => { try { return new URL(/^https?:/i.test(url) ? url : 'https://' + url).origin + '/' } catch { return '' } }, [url])
+  const [allowed, setAllowed] = useState(false)
+  useEffect(() => { desktop!.pulseFrame!(home).then((r) => setAllowed(r.ok)).catch(() => {}) }, [home])
+  const [run, setRun] = useState(0)
+  const loads = useRef(0)
+  const inject = (d = data) => {
+    const code = `window.__visitorPulse=false;document.querySelectorAll('[data-visitor-pulse]').forEach(function(e){e.remove()});window.__vpPreview=${JSON.stringify({ ...d, live: true })};\n${widgetCode}\n;0`
+    desktop!.pulseInject!(home, code).catch(() => {})
+  }
+  // New settings: show them again while the front page is still open.
+  useEffect(() => { if (loads.current === 1) inject() }, [data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onLoad = () => {
+    loads.current++
+    if (loads.current === 1) setTimeout(() => inject(), 1200)
+  }
+  return (
+    <div className="space-y-2">
+      <div ref={box} className="relative w-full overflow-hidden rounded-2xl border border-line bg-subtle" style={{ height: H * scale }}>
+        {allowed && home && <iframe key={run} title="Your website with the pop-up" src={home} onLoad={onLoad} style={{ width: W, height: H, transform: `scale(${scale})`, transformOrigin: '0 0', border: 0 }} />}
+      </div>
+      <div className="flex items-center justify-between gap-3 text-[13px] text-muted">
+        <span>Your real website. Pick a choice to see where it takes people. Nothing is recorded.</span>
+        <button onClick={() => { loads.current = 0; setRun((n) => n + 1) }} className="inline-flex shrink-0 items-center gap-1.5 font-medium text-ink hover:text-accent"><RotateCcw className="h-3.5 w-3.5" />Start again</button>
+      </div>
+    </div>
+  )
+}
+
+/** A plain page with the pop-up on it (used on the web, or before the website is known). */
+function SimpleFrame({ config, style }: { config: PulseConfig; style: PulseStyle }) {
   const hero = useStore((s) => s.business?.brand?.design?.heroImage)
   const name = useStore((s) => s.business?.name ?? 'Your website')
   // Wait for typing to pause before reloading the preview.

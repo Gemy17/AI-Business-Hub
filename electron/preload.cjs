@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('desktop', {
   getFont: (name) => ipcRenderer.invoke('font:get', name),
   siteWordmark: (url) => ipcRenderer.invoke('site:wordmark', url),
   siteEntries: (url) => ipcRenderer.invoke('site:entries', url),
+  pulseFrame: (url) => ipcRenderer.invoke('pulse:frame', url),
+  pulseInject: (url, code) => ipcRenderer.invoke('pulse:inject', { url, code }),
   onScanProgress: (cb) => {
     const l = (_e, p) => cb(p)
     ipcRenderer.on('site:progress', l)

@@ -1,10 +1,9 @@
 /*! Visitor Pulse pop-up, by AI Business Hub.
  * Add to any website with one tag:
- *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=5" data-site="YOUR_SITE_KEY" async></script>
+ *   <script src="https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=6" data-site="YOUR_SITE_KEY" async></script>
  * It asks visitors what they're looking for, sends them to the right page or explains what's there,
  * and records the answer for the business's Visitor Pulse dashboard. No AI is used.
- * Optional extras the owner switches on: a few follow-up questions, filling those answers into the
- * page's form, asking for a name and phone number, and passing "Something else" to Support AI.
+ * One pop-up only: each choice has its own button (e.g. "Sign up now") that goes straight to its page.
  * Show it again on any page by adding ?pulse=show to the address, or call window.VisitorPulse.open().
  */
 (function () {
@@ -12,15 +11,20 @@
   window.__visitorPulse = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one. Bump this together with SCRIPT_VERSION in the server.
-  var VERSION = 5
+  var VERSION = 6
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
   var script = document.currentScript || document.querySelector('script[data-site][src*="visitor-pulse"]')
+  // The Hub's "real website" preview runs this code straight into the page, without a script tag.
+  if (!script && window.__vpPreview) script = { src: '', getAttribute: function (n) { return n === 'data-preview' ? '1' : null } }
   if (!script) return
   var KEY = script.getAttribute('data-site')
   var API = script.getAttribute('data-api') || DEFAULT_API
   // The Hub's preview: shows straight away, records nothing, and takes its settings from the page.
   var PREVIEW = script.getAttribute('data-preview') === '1'
   if (!KEY && !PREVIEW) return
+  // In the Hub's real-website preview, choices really go to their pages so the owner sees the whole visit.
+  var LIVE = PREVIEW && !!(window.__vpPreview || {}).live
+  function nav(url) { return PREVIEW && !LIVE ? null : url }
 
   var store = {
     get: function (k) { try { return localStorage.getItem('vpulse:' + KEY + ':' + k) } catch (e) { return null } },
@@ -101,14 +105,18 @@
       'h2{font-family:' + head + ';font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.02em;text-align:center;text-wrap:balance;color:' + st.ink + '}' +
       '.sub{margin:10px auto 0;max-width:500px;font-size:16.5px;line-height:1.5;text-align:center;text-wrap:balance;color:' + st.muted + '}' +
       '.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:28px}' +
-      '.opt{display:flex;align-items:center;gap:14px;width:100%;min-height:78px;padding:16px 16px 16px 18px;background:' + st.bg + ';color:' + st.ink + ';border:1px solid ' + rgba(st.ink, .13) + ';border-radius:' + br + 'px;text-align:left;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04);opacity:0;transform:translateY(10px);transition:opacity .45s ' + ease + ',transform .45s ' + ease + ',border-color .2s,box-shadow .25s,background .2s}' +
+      '.opt{display:flex;flex-direction:column;align-items:stretch;gap:14px;width:100%;padding:16px 16px 14px 18px;background:' + st.bg + ';color:' + st.ink + ';border:1px solid ' + rgba(st.ink, .13) + ';border-radius:' + br + 'px;text-align:left;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04);opacity:0;transform:translateY(10px);transition:opacity .45s ' + ease + ',transform .45s ' + ease + ',border-color .2s,box-shadow .25s,background .2s}' +
       '.opt.in{opacity:1;transform:none}' +
       '.opt:hover{border-color:' + st.accent + ';box-shadow:0 8px 24px ' + rgba(st.ink, .09) + ';transform:translateY(-2px)}' +
       '.opt:active{transform:translateY(0) scale(.99)}' +
       '.opt.wide{grid-column:1 / -1}' +
       '.ic{flex:none;width:46px;height:46px;border-radius:' + Math.max(10, br) + 'px;display:grid;place-items:center;background:' + rgba(st.accent, .1) + ';color:' + st.accent + ';transition:transform .3s ' + ease + '}' +
       '.opt:hover .ic{transform:scale(1.06)}' +
+      '.top{display:flex;align-items:center;gap:14px}' +
       '.tx{flex:1;min-width:0}' +
+      '.go{margin-top:auto;display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 16px;border-radius:' + Math.max(8, br) + 'px;background:' + st.accent + ';color:' + st.accent_ink + ';font-size:15px;font-weight:600;transition:filter .2s}' +
+      '.go svg{transition:transform .2s}.opt:hover .go{filter:brightness(1.07)}.opt:hover .go svg{transform:translateX(3px)}' +
+      '.go.soft{background:' + rgba(st.ink, .06) + ';color:' + st.ink + '}' +
       '.tt{display:block;font-family:' + head + ';font-size:17px;font-weight:700;line-height:1.25;letter-spacing:-.01em}' +
       '.ts{display:block;margin-top:3px;font-size:14px;line-height:1.35;color:' + st.muted + '}' +
       '.ch{flex:none;color:' + st.muted + ';transition:transform .25s ' + ease + ',color .2s}' +
@@ -187,7 +195,9 @@
     choices.forEach(function (c, i) {
       var el = document.createElement('button')
       el.className = 'opt' + (choices.length % 2 === 1 && i === choices.length - 1 ? ' wide' : '')
-      el.innerHTML = '<span class="ic">' + svg(c.icon, 24) + '</span><span class="tx"><span class="tt"></span><span class="ts"></span></span><span class="ch">' + CHEVRON + '</span>'
+      var to = c.url && !samePage(c.url)
+      el.innerHTML = '<span class="top"><span class="ic">' + svg(c.icon, 24) + '</span><span class="tx"><span class="tt"></span><span class="ts"></span></span></span><span class="go' + (to ? '' : ' soft') + '"><span></span>' + (to ? ARROW : '') + '</span>'
+      el.querySelector('.go span').textContent = to ? (c.button || 'Take me there') : (c.button || 'Have a look around')
       el.querySelector('.tt').textContent = c.label
       if (c.sub) el.querySelector('.ts').textContent = c.sub; else el.querySelector('.ts').remove()
       el.onclick = function () { pick(c) }
@@ -206,109 +216,17 @@
     try { var u = new URL(url, location.href); return u.host === location.host && u.pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '') } catch (e) { return true }
   }
 
-  function header(icon, title, text) {
-    var v = view('<div class="big"><span class="badge">' + icon + '</span></div><h2 id="vp-h"></h2>' + (text ? '<p class="msg"></p>' : ''))
-    v.querySelector('h2').textContent = title
-    if (text) v.querySelector('.msg').textContent = text
-    return v
-  }
 
-  function on(name) { var f = cfg.features || {}; return name === 'autofill' || name === 'leads' ? f[name] === true : f[name] !== false }
+  function on(name) { var f = cfg.features || {}; return f[name] !== false }
 
-  // After a choice: a few short follow-up questions (if the owner added any), then what to do next
-  // (e.g. "Sign up now as a Junior to get your first job") with one button that shows them where to go,
-  // an optional "leave your details" step, and a quick thank-you before it closes.
+  // One tap: the button on each choice goes straight to its page. No second screen, no thank-you.
   function pick(c) {
     event('answered', { choice_id: c.id })
-    var qs = on('questions') ? (c.questions || []).filter(function (q) { return q && q.label }) : []
-    var answers = {}
-    function next(i) {
-      if (i >= qs.length) {
-        if (Object.keys(answers).length) event('details', { choice_id: c.id, answers: answers })
-        return finish(c, answers)
-      }
-      question(qs[i], i, qs.length, function (val) { if (val) answers[qs[i].id] = val; next(i + 1) }, i === 0 ? function () { ask(false) } : function () { next(i - 1) })
-    }
-    next(0)
-  }
-
-  function question(q, i, n, done, back) {
-    var v = view('<p class="step"></p><h2 id="vp-h" style="margin-top:6px"></h2>' + (q.kind === 'text' ? '<div class="fields"><input type="text" maxlength="100"></div><div class="row"><button class="btn alt">Back</button><button class="btn main" disabled>Next</button></div>' : '<div class="pills"></div><div class="row"><button class="btn alt">Back</button></div>') + '<button class="skip">Skip</button>')
-    v.querySelector('.step').textContent = n > 1 ? (i + 1) + ' of ' + n : ''
-    v.querySelector('h2').textContent = q.label
-    v.querySelector('.alt').onclick = back
-    v.querySelector('.skip').onclick = function () { done('') }
-    if (q.kind === 'text') {
-      var inp = v.querySelector('input'), go = v.querySelector('.main')
-      inp.setAttribute('aria-label', q.label)
-      inp.oninput = function () { go.disabled = !inp.value.trim() }
-      inp.onkeydown = function (e) { if (e.key === 'Enter' && inp.value.trim()) done(inp.value.trim()) }
-      go.onclick = function () { done(inp.value.trim()) }
-      setTimeout(function () { try { inp.focus({ preventScroll: true }) } catch (e) {} }, 80)
-    } else {
-      var box = v.querySelector('.pills')
-      ;(q.options || []).forEach(function (o, k) {
-        var b = document.createElement('button'); b.className = 'pill'; b.textContent = o
-        b.onclick = function () { done(o) }
-        box.appendChild(b)
-        setTimeout(function () { b.classList.add('in') }, 60 + k * 45)
-      })
-    }
-  }
-
-  function finish(c, answers) {
     var goTo = c.url && !samePage(c.url) ? c.url : ''
-    var after = function (url) {
-      if (url) remember(c, answers, url)
-      if (on('leads') && c.lead) return details(c, answers, url)
-      thanks(PREVIEW ? null : url)
-    }
-    if (c.action === 'go' && goTo && !(on('leads') && c.lead)) {
-      var v = header(svg(c.icon, 28), c.label, c.message || 'Taking you there now...')
-      v.insertAdjacentHTML('beforeend', '<div class="bar"><i></i></div>')
-      setTimeout(function () { after(goTo) }, 1000)
-      return
-    }
-    var v2 = header(svg(c.icon, 28), c.label, c.message || '')
-    var row = document.createElement('div'); row.className = 'row'
-    if (goTo) {
-      var g = document.createElement('button'); g.className = 'btn main'
-      g.innerHTML = '<span></span>' + ARROW
-      g.firstChild.textContent = c.button || 'Take me there'
-      g.onclick = function () { after(goTo) }
-      row.appendChild(g)
-    }
-    var done = document.createElement('button'); done.className = goTo ? 'btn alt' : 'btn main'; done.textContent = goTo ? 'Not now' : 'Got it'
-    done.onclick = function () { after(null) }
-    row.appendChild(done)
-    v2.appendChild(row)
-  }
-
-  // "Leave your details": a name and a phone number or email, so the business can get back to them.
-  function details(c, answers, goTo) {
-    var v = view('<h2 id="vp-h"></h2><p class="sub"></p><div class="fields"><input type="text" autocomplete="name" maxlength="80"><input type="text" autocomplete="tel" maxlength="120"></div><div class="row"><button class="btn main" disabled>Send</button></div><button class="skip">No thanks</button>')
-    v.querySelector('h2').textContent = 'Want us to get in touch?'
-    v.querySelector('.sub').textContent = cfg.lead_note || 'Leave your name and number and we\u2019ll get back to you soon.'
-    var ins = v.querySelectorAll('input'), send = v.querySelector('.main')
-    ins[0].placeholder = 'Your name'; ins[0].setAttribute('aria-label', 'Your name')
-    ins[1].placeholder = 'Phone or email'; ins[1].setAttribute('aria-label', 'Phone or email')
-    var ok = function () { var x = ins[1].value.trim(); return /@.+\./.test(x) || x.replace(/\D/g, '').length >= 8 }
-    ins[0].oninput = ins[1].oninput = function () { send.disabled = !ok() }
-    send.onclick = function () {
-      event('lead', { choice_id: c.id, answers: answers, name: ins[0].value.trim(), contact: ins[1].value.trim() })
-      thanks(PREVIEW ? null : goTo)
-    }
-    v.querySelector('.skip').onclick = function () { thanks(PREVIEW ? null : goTo) }
-    setTimeout(function () { try { ins[0].focus({ preventScroll: true }) } catch (e) {} }, 80)
-  }
-
-  // Remember where we sent them, so the next page can count the visit and (if switched on) fill in their answers.
-  function remember(c, answers, url) {
-    if (PREVIEW) return
-    event('went', { choice_id: c.id })
-    var fill = {}
-    if (on('autofill')) (c.questions || []).forEach(function (q) { if (answers[q.id]) fill[q.id] = { label: q.label, field: q.field || '', value: answers[q.id] } })
-    store.set('went', JSON.stringify({ id: c.id, url: url, at: Date.now(), fill: fill }))
+    if (!goTo) return close(false)
+    if (!PREVIEW) { event('went', { choice_id: c.id }); store.set('went', JSON.stringify({ id: c.id, url: goTo, at: Date.now() })) }
+    var url = nav(goTo)
+    if (url) { closing = true; setTimeout(function () { location.href = url }, 120) } else close(false)
   }
 
   function other() {
@@ -326,19 +244,14 @@
       var sa = window.SupportAI
       if (!PREVIEW && on('handoff') && sa && (sa.ask || sa.open)) {
         event('handoff', { choice_id: 'other' })
-        header(CHECK, cfg.thanks || 'Thanks for your answer!', 'Our helper will answer that for you now.')
-        setTimeout(function () { close(false); setTimeout(function () { try { sa.ask ? sa.ask(text) : sa.open() } catch (e) {} }, 420) }, 1300)
+        close(false)
+        setTimeout(function () { try { sa.ask ? sa.ask(text) : sa.open() } catch (e) {} }, 420)
         return
       }
-      thanks(null)
+      close(false)
     }
   }
 
-  function thanks(goTo) {
-    header(CHECK, cfg.thanks || 'Thanks for your answer!', '')
-    if (goTo) { setTimeout(function () { location.href = goTo }, 900); return }
-    setTimeout(function () { close(false) }, PREVIEW ? 2200 : 1800)
-  }
 
   function close(byVisitor) {
     if (closing || !card) return
@@ -348,7 +261,7 @@
     setTimeout(function () {
       if (host) host.remove(); host = null; card = null; closing = false
       try { if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true }) } catch (e) {}
-      if (PREVIEW) setTimeout(open, 1400)
+      if (PREVIEW && !LIVE) setTimeout(open, 1400)
     }, 380)
   }
 
@@ -383,7 +296,7 @@
   }
 
   // On the page we sent them to: count the visit, notice when they take the next step there (a form sent or a
-  // sign-up button pressed), and fill in their follow-up answers if the owner switched that on.
+  // sign-up button pressed).
   function arrived(c) {
     var w = null
     try { w = JSON.parse(store.get('went') || 'null') } catch (e) {}
@@ -400,41 +313,6 @@
       var b = e.target && e.target.closest && e.target.closest('button, a, [role="button"], input[type="submit"]')
       if (b && /sign ?up|sign ?in|log ?in|register|join|get started|continue|submit|send|book|enquir|apply|request|create/i.test(b.textContent || b.value || '')) act()
     }, true)
-    var f = (c.features || {}).autofill === true ? w.fill || {} : {}
-    var keys = Object.keys(f)
-    if (!keys.length) return
-    var tries = 0
-    var t = setInterval(function () {
-      tries++
-      keys = keys.filter(function (k) { return !fillOne(f[k]) })
-      if (!keys.length || tries > 20) clearInterval(t)
-    }, 500)
-  }
-  function words(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(' ').filter(function (w) { return w.length > 2 && !/^(the|what|your|you|are|for|and|which|how|many|much|looking|would|like)$/.test(w) }) }
-  function fillOne(a) {
-    var els = Array.prototype.slice.call(document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]), textarea, select'))
-    var want = words(a.label), best = null, score = 0
-    els.forEach(function (el) {
-      if (el.value) return
-      var lab = (el.labels && el.labels[0] ? el.labels[0].textContent : '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.placeholder || '') + ' ' + (el.name || '') + ' ' + (el.id || '')
-      var sc = a.field && (el.name === a.field || el.id === a.field) ? 100 : 0
-      var have = words(lab)
-      want.forEach(function (w) { if (have.some(function (h) { return h.indexOf(w) === 0 || w.indexOf(h) === 0 })) sc += 10 })
-      if (sc > score) { score = sc; best = el }
-    })
-    if (!best || score < 10) return false
-    if (best.tagName === 'SELECT') {
-      var o = Array.prototype.find.call(best.options, function (x) { return x.text.toLowerCase().indexOf(a.value.toLowerCase()) !== -1 || a.value.toLowerCase().indexOf(x.text.toLowerCase()) !== -1 && x.text.trim() })
-      if (!o) return false
-      best.value = o.value
-    } else {
-      var proto = best.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-      var set = Object.getOwnPropertyDescriptor(proto, 'value').set
-      set.call(best, a.value)
-    }
-    best.dispatchEvent(new Event('input', { bubbles: true }))
-    best.dispatchEvent(new Event('change', { bubbles: true }))
-    return true
   }
 
   function start(c, s) {

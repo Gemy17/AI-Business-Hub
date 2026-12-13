@@ -14,7 +14,7 @@ function serverKey() {
 }
 const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey() as string, { auth: { persistSession: false } })
 // The current pop-up script version (see VERSION in widget/visitor-pulse.js). Older cached copies reload themselves.
-const SCRIPT_VERSION = 5
+const SCRIPT_VERSION = 6
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -75,7 +75,7 @@ function cleanConfig(c: any) {
     thanks: clean(c.thanks, 200),
     lead_note: clean(c.lead_note, 160),
     // Extras the owner can switch on or off in Settings.
-    features: { questions: f.questions !== false, autofill: f.autofill === true, leads: f.leads === true, handoff: f.handoff !== false },
+    features: { questions: false, autofill: false, leads: false, handoff: f.handoff !== false },
     when: {
       delay: Math.max(0, Math.min(120, Number(w.delay) || 0)),
       pages: ['home', 'all', 'list'].includes(w.pages) ? w.pages : 'home',
