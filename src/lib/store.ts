@@ -21,6 +21,8 @@ export interface Subscription {
   status: 'trial' | 'active'
   startedAt: string
   trialEndsAt: string
+  /** Trial reminders already sent ('3days', 'ended'). */
+  reminded?: string[]
 }
 export interface Pin { toolId: string; widgetId: string }
 const TRIAL_DAYS = 14
@@ -49,6 +51,7 @@ interface State {
   updateUser: (patch: Partial<User>) => void
   toggleWaitlist: (toolId: string) => void
   startTrial: (toolId: string) => void
+  markReminded: (toolId: string, key: string) => void
   togglePin: (toolId: string, widgetId: string) => void
   /** Any tool can post to the dashboard with this. */
   notify: (n: Omit<Notification, 'id' | 'createdAt' | 'read'>) => void
@@ -125,6 +128,7 @@ export const useStore = create<State>()(
         const now = Date.now()
         set((s) => ({ subscriptions: [...s.subscriptions, { toolId, status: 'trial', startedAt: new Date(now).toISOString(), trialEndsAt: new Date(now + TRIAL_DAYS * 86_400_000).toISOString() }] }))
       },
+      markReminded: (toolId, key) => set((s) => ({ subscriptions: s.subscriptions.map((x) => (x.toolId === toolId ? { ...x, reminded: [...(x.reminded ?? []), key] } : x)) })),
       togglePin: (toolId, widgetId) =>
         set((s) => ({
           pinned: s.pinned.some((p) => p.toolId === toolId && p.widgetId === widgetId)

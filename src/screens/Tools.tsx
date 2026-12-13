@@ -11,12 +11,13 @@ import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { TOOLS } from '@/tools/registry'
 import type { ToolDef } from '@/tools/types'
-import { daysLeft } from '@/lib/cn'
+import { trialLabel, useNow } from '@/lib/trial'
 
 export function ToolsPage() {
   const nav = useNavigate()
   const waitlist = useStore((s) => s.waitlist)
   const subs = useStore((s) => s.subscriptions)
+  const now = useNow()
   const [detail, setDetail] = useState<ToolDef | null>(null)
   const available = TOOLS.filter((t) => t.status === 'available')
   const mine = available.filter((t) => subs.some((s) => s.toolId === t.id))
@@ -30,7 +31,7 @@ export function ToolsPage() {
         onClick={() => nav(`/tools/${t.id}`)} className="card group flex flex-col p-6 text-left transition-shadow hover:shadow-pop">
         <div className="flex items-start justify-between">
           <ToolIcon id={t.id} size={52} />
-          {sub?.status === 'trial' ? <Badge tone="accent">Trial · {daysLeft(sub.trialEndsAt)}d left</Badge> : sub ? <Badge tone="good">Active</Badge> : <Badge tone="accent">14-day free trial</Badge>}
+          {sub?.status === 'trial' ? <Badge tone="accent">{trialLabel(sub, now, true)}</Badge> : sub ? <Badge tone="good">Active</Badge> : <Badge tone="accent">14-day free trial</Badge>}
         </div>
         <p className="mt-5 text-[17px] font-semibold tracking-tightish">{t.name}</p>
         <p className="mt-1 text-[14px] text-muted">{t.tagline}</p>

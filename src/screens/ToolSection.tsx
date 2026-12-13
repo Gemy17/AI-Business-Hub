@@ -10,7 +10,8 @@ import { toast } from '@/components/ui/Toast'
 import { useStore, useSubscription } from '@/lib/store'
 import { getTool } from '@/tools/registry'
 import type { ToolDef } from '@/tools/types'
-import { cn, daysLeft } from '@/lib/cn'
+import { cn } from '@/lib/cn'
+import { trialLabel, useNow } from '@/lib/trial'
 import { needsSetup, useAccess } from '@/lib/access'
 import { FirstRun } from '@/onboarding/FirstRun'
 
@@ -19,6 +20,7 @@ export function ToolSection() {
   const { toolId = '', '*': rest = '' } = useParams()
   const tool = getTool(toolId)
   const sub = useSubscription(toolId)
+  const now = useNow()
   const access = useAccess()
   const businessId = useStore((s) => s.business?.id)
   if (!tool || tool.status !== 'available') return <Navigate to="/tools" replace />
@@ -38,7 +40,7 @@ export function ToolSection() {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-[30px] font-semibold leading-tight tracking-[-0.025em]">{tool.name}</h1>
-            {sub.status === 'trial' && <Badge tone="accent">Free trial · {daysLeft(sub.trialEndsAt)} days left</Badge>}
+            {sub.status === 'trial' && <Badge tone="accent">{trialLabel(sub, now)}</Badge>}
           </div>
           <p className="mt-0.5 text-[15px] text-muted">{tool.tagline}</p>
         </div>
