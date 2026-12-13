@@ -9,7 +9,7 @@ import { managerOn } from '@/lib/managers'
 import { buildTheme, textOn } from '@/lib/theme'
 import type { Business } from '@/lib/types'
 import { useSupport } from '@/tools/support/api'
-import { api, blankConfig, configOf, DEFAULT_STYLE, saveSite, useVp, type PulseConfig, type PulseSite, type PulseStyle } from './api'
+import { api, blankConfig, DEFAULT_FEATURES, configOf, DEFAULT_STYLE, saveSite, useVp, type PulseConfig, type PulseSite, type PulseStyle } from './api'
 import { suggestConfig } from './suggest'
 import { refine, type ManagerCtx } from './manager'
 
@@ -112,7 +112,7 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
 }
 
 /** The current pop-up design: a clean centred window with icon cards. */
-const DESIGN = 5
+const DESIGN = 6
 const OLD_TEXT = new Set(['Hi there, I’m here to help.', 'What are you looking for today?', 'Thanks for letting us know!'])
 
 /**
@@ -128,13 +128,26 @@ async function upgradeDesign() {
     const fresh = await makeSuggestion(old)
     const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '')
     // Matching choices take the new wording: a clear next step, a button showing where to go, and fixed names.
-    const choices = old.choices.map((c) => { const f = fresh.choices.find((x) => key(x.label) === key(c.label)); return f ? { ...c, label: f.label, sub: f.sub, icon: c.icon || f.icon, action: f.action, url: f.url || c.url, message: f.message, button: f.button } : c })
+    const choices = old.choices.map((c) => { const f = fresh.choices.find((x) => key(x.label) === key(c.label)); return f ? { ...c, label: f.label, sub: f.sub, icon: c.icon || f.icon, action: f.action, url: f.url || c.url, message: f.message, button: f.button, questions: c.questions?.length ? c.questions : f.questions, lead: c.lead ?? f.lead } : c })
     // Gemy: show it on the front page only, once per computer.
-    const config: PulseConfig = { ...old, thanks: OLD_TEXT.has(old.thanks) ? blankConfig().thanks : old.thanks, when: { ...old.when, pages: 'home', how_often: 'once' }, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
+    const config: PulseConfig = { ...old, features: { ...DEFAULT_FEATURES, ...(old.features ?? {}) }, thanks: OLD_TEXT.has(old.thanks) ? blankConfig().thanks : old.thanks, when: { ...old.when, pages: 'home', how_often: 'once' }, choices, other_note: fresh.other_note, question: OLD_TEXT.has(old.question) ? blankConfig().question : old.question, greeting: OLD_TEXT.has(old.greeting) ? blankConfig().greeting : old.greeting }
     const r = refine(config, await brandStyle(b), managerCtx())
     await saveSite({ config: r.config, style: r.style })
     useVp.getState().set({ design: DESIGN })
   } catch { /* tries again next time */ }
+}
+
+/** Where the website's own "Become a ..." / "Get started" button goes (read once from the live site and kept). */
+export async function entryUrl(url?: string): Promise<string> {
+  if (!url) return ''
+  const st = useVp.getState()
+  if (st.entryFor === url) return st.entry ?? ''
+  if (!desktop?.siteEntries) return ''
+  try {
+    const r = await desktop.siteEntries(url)
+    if (r.ok) { const e = r.result[0]?.url ?? ''; useVp.getState().set({ entry: e, entryFor: url }); return e }
+  } catch { /* fine without it */ }
+  return ''
 }
 
 /** What the manager needs to know about the business. */
@@ -153,7 +166,8 @@ export async function makeSuggestion(current?: PulseConfig) {
   if (supportSecret && useVp.getState().secret) {
     try { knowledge = (await api<{ text: string }>('owner.known', { support_secret: supportSecret })).text } catch { /* fine without it */ }
   }
-  return suggestConfig({ business: b, types: a.types.filter((t) => !t.skipped), knowledge, siteUrl: a.siteUrl || b?.website?.url, loginUrl: a.method?.loginUrl }, current)
+  const entry = await entryUrl(b?.website?.url || a.siteUrl)
+  return suggestConfig({ business: b, types: a.types.filter((t) => !t.skipped), knowledge, siteUrl: a.siteUrl || b?.website?.url, loginUrl: a.method?.loginUrl, entryUrl: entry }, current)
 }
 
 /**
@@ -169,7 +183,7 @@ export function EnsureSite({ children }: { children: React.ReactNode }) {
   const create = async () => {
     setBusy(true); setError(undefined)
     try {
-      let config = suggestConfig({ business, types: useAccess.getState().types.filter((t) => !t.skipped), siteUrl: business?.website?.url, loginUrl: useAccess.getState().method?.loginUrl }, blankConfig())
+      let config = suggestConfig({ business, types: useAccess.getState().types.filter((t) => !t.skipped), siteUrl: business?.website?.url, loginUrl: useAccess.getState().method?.loginUrl, entryUrl: await entryUrl(business?.website?.url) }, blankConfig())
       let style = await brandStyle(business)
       let fixed: string[] = []
       if (managerOn('pulse')) ({ config, style, fixed } = refine(config, style, { siteUrl: business?.website?.url ?? '', names: [business?.name ?? '', ...useAccess.getState().types.map((t) => t.name)] }))

@@ -106,6 +106,20 @@ export function checkConfig(c: PulseConfig, ctx: ManagerCtx): Checked<PulseConfi
       if (!b) { b = /sign|join|register|welcome|login|start/i.test(x.url) ? 'Sign up' : 'Take a look'; note('Added a button that shows them where to go') }
       x.button = cap(clip(b, 20))
     } else delete x.button
+    // Follow-up questions: at most 3, each a short question with 2 to 6 answers to tap (or a typed answer).
+    if (x.questions?.length) {
+      const qs = x.questions.map((q) => {
+        let label = cap(clip(tidy(q.label), 80))
+        if (label && !/[?]$/.test(label)) label = label.replace(/[.!:]+$/, '') + '?'
+        const options = [...new Set((q.options ?? []).map((o) => clip(tidy(o), 30)).filter(Boolean))]
+        const kind: 'pick' | 'text' = q.kind === 'pick' && options.length >= 2 ? 'pick' : 'text'
+        if (q.kind === 'pick' && kind === 'text') note('A question had fewer than 2 answers to pick, so people can type their answer instead')
+        if (options.length > 6) note('Kept 6 answers on a question (more is hard to pick from)')
+        return { ...q, id: q.id || newId(), label, kind, options: kind === 'pick' ? options.slice(0, 6) : [] }
+      }).filter((q) => q.label)
+      if (qs.length > 3) note('Kept 3 follow-up questions on a choice (more and people give up)')
+      x.questions = qs.slice(0, 3)
+    }
     choices.push(x)
   }
   if (choices.length > 6) { choices.length = 6; note('Kept the 6 most important choices (more is too many to read)') }

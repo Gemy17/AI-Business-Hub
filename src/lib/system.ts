@@ -17,6 +17,8 @@ interface DesktopBridge {
   onUpdate: (cb: (s: UpdateStatus) => void) => () => void
   /** The wide logo at the top of a website (its header wordmark), as a data URL. */
   siteWordmark?: (url: string) => Promise<{ ok: true; result: string | null } | { ok: false; error: string }>
+  /** Where the website's "Become a ..." / "Get started" buttons lead. */
+  siteEntries?: (url: string) => Promise<{ ok: true; result: { label: string; url: string }[] } | { ok: false; error: string }>
   getFont?: (name: string) => Promise<{ ok: true; result: { family: string; data: string } } | { ok: false; error: string }>
   scanWebsite?: (url: string) => Promise<{ ok: true; result: ScanResult } | { ok: false; error: string }>
   onScanProgress?: (cb: (p: ScanProgress) => void) => () => void

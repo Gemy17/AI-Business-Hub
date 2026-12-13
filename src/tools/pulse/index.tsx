@@ -7,6 +7,9 @@ import { DesignPage } from './DesignPage'
 import { InstallPage, SettingsPage } from './InstallPage'
 import { PulseAboutPreview } from './Preview'
 import { AnsweredWidget, TopReasonWidget } from './widgets'
+import { startPulseNotifier } from './notifier'
+
+startPulseNotifier()
 
 export const pulseTool: ToolDef = {
   id: 'pulse',

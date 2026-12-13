@@ -8,11 +8,40 @@ import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { useAccess } from '@/lib/access'
 import { managerOn, useManagerOn } from '@/lib/managers'
-import { configOf, newId, saveSite, styleOf, useVp, type Choice, type PulseConfig } from './api'
+import { configOf, newId, saveSite, styleOf, useVp, type Choice, type PulseConfig, type Question } from './api'
 import { makeSuggestion, managerCtx } from './Setup'
 import { refine } from './manager'
 import { PulseFrame } from './Preview'
 import { ICONS, ICON_NAMES, pickIcon } from './icons'
+
+/** Up to 3 follow-up questions for a choice. Hidden behind one button so the page stays short. */
+function Questions({ list, onChange }: { list: Question[]; onChange: (q: Question[]) => void }) {
+  const [open, setOpen] = useState(false)
+  const up = (id: string, p: Partial<Question>) => onChange(list.map((q) => (q.id === id ? { ...q, ...p } : q)))
+  if (!open) return (
+    <button onClick={() => setOpen(true)} className="mt-3 text-[13.5px] font-medium text-accent hover:underline">
+      {list.length ? `Follow-up questions (${list.length})` : '+ Add follow-up questions'}
+    </button>
+  )
+  return (
+    <div className="mt-3 space-y-2.5 rounded-xl bg-subtle p-3">
+      {list.map((q) => (
+        <div key={q.id} className="space-y-2 rounded-lg bg-surface p-3">
+          <div className="flex items-center gap-2">
+            <Input aria-label="Question" value={q.label} onChange={(e) => up(q.id, { label: e.target.value })} maxLength={100} placeholder="e.g. What type of home?" />
+            <button aria-label="Remove question" onClick={() => onChange(list.filter((x) => x.id !== q.id))} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-subtle hover:text-bad"><Trash2 className="h-4 w-4" /></button>
+          </div>
+          <Segmented id={'qk-' + q.id} value={q.kind} onChange={(kind) => up(q.id, { kind })} options={[{ value: 'pick', label: 'Tap an answer' }, { value: 'text', label: 'Type an answer' }]} />
+          {q.kind === 'pick' && <Input aria-label="Answers" value={q.options.join(', ')} onChange={(e) => up(q.id, { options: e.target.value.split(',').map((o) => o.trimStart()) })} placeholder="Answers, split by commas: House, Apartment, Townhouse" />}
+        </div>
+      ))}
+      <div className="flex items-center justify-between">
+        {list.length < 3 ? <button onClick={() => onChange([...list, { id: newId(), label: '', kind: 'pick', options: [] }])} className="text-[13.5px] font-medium text-accent hover:underline">+ Add a question</button> : <span className="text-[13px] text-muted">3 questions is the most</span>}
+        <button onClick={() => setOpen(false)} className="text-[13.5px] text-muted hover:text-ink">Done</button>
+      </div>
+    </div>
+  )
+}
 
 /** Pages the business has, for the "take them to" box. */
 export function useKnownPages() {
@@ -118,6 +147,13 @@ export function SetupPage() {
                       <Textarea aria-label="What it says" rows={2} value={ch.message} onChange={(e) => upChoice(ch.id, { message: e.target.value })} placeholder={ch.action === 'go' ? 'Optional: what it says while taking them there' : 'What it tells them, e.g. Sign up now to get your first job'} />
                       {ch.action === 'say' && ch.url && <Input aria-label="Button text" value={ch.button ?? ''} onChange={(e) => upChoice(ch.id, { button: e.target.value })} maxLength={20} placeholder="Button text, e.g. Sign up" />}
                     </div>
+                    {c.features.questions && <Questions list={ch.questions ?? []} onChange={(questions) => upChoice(ch.id, { questions })} />}
+                    {c.features.leads && (
+                      <label className="mt-3 flex items-center gap-3 text-[14px]">
+                        <Switch label="Ask for their details" checked={!!ch.lead} onChange={(v) => upChoice(ch.id, { lead: v })} />
+                        Ask for their name and phone after this choice
+                      </label>
+                    )}
                   </div>
                 </motion.div>
               ))}
