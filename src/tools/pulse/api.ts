@@ -120,7 +120,10 @@ interface VpState {
   managerNote?: { at: string; fixed: string[] }
   /** Which pop-up design this business's settings were last brought up to. */
   design?: number
-  set: (p: Partial<Pick<VpState, 'secret' | 'site' | 'managerNote' | 'design'>>) => void
+  /** The website's wide header logo, and the site it came from. */
+  wordmark?: string
+  wordmarkFor?: string
+  set: (p: Partial<Pick<VpState, 'secret' | 'site' | 'managerNote' | 'design' | 'wordmark' | 'wordmarkFor'>>) => void
 }
 export const useVp = create<VpState>()(persist((set) => ({ set: (p) => set(p) }), { name: 'abh-visitor-pulse', version: 1 }))
 
