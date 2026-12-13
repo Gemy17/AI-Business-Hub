@@ -35,12 +35,19 @@ const one = (name: string) => name.replace(/ies$/, 'y').replace(/s$/, '')
 const oneType = (types: AccessType[]) => types.length === 1 && types[0].name === 'Everyone'
 /** Same site, counting its subdomains (www.monee.app and app.monee.app). */
 const sameSite = (u: string, site: string) => { const a = hostOf(u), b = hostOf(site); const base = (h: string) => h.split('.').slice(-2).join('.'); return a === b || a.endsWith('.' + b) || (base(a) === base(b) && !/^(lovable|vercel|netlify|github|web|pages|firebaseapp|herokuapp|onrender|zite|fillout|wixsite|squarespace|webflow|bubbleapps|glide|softr|framer)\./.test(base(a))) }
-/** The site itself shows this type: its own page addresses (/parent/home) or buttons like "I'm a Parent". */
+/**
+ * The site itself shows this is a kind of person: its own home page per type
+ * (/parent/home, /teacher/dashboard), a sign-up page per type (/signup/teacher),
+ * or buttons like "I'm a Parent" / "Sign up as a Teacher". Sections of an app
+ * (/accounts/..., /budgets/...) are pages, not kinds of people.
+ */
 function shownBySite(name: string, pages: { path: string; elements: { text: string }[] }[]) {
-  const s = one(name).toLowerCase()
+  const s = one(name).toLowerCase().replace(/[^a-z0-9]/g, '')
   if (!s) return false
-  const word = new RegExp(`\\b(i'?m an?|i am an?|as an?|for)\\s+${s.replace(/[^a-z0-9]/g, '')}s?\\b`, 'i')
-  return pages.some((p) => p.path.toLowerCase().split('/').some((seg) => one(seg) === s) || p.elements.some((e) => word.test(e.text)))
+  const word = new RegExp(`\\b(i'?m an?|i am an?|join as an?|sign ?up as an?|continue as an?|log ?in as an?|sign ?in as an?|register as an?)\\s+${s}s?\\b`, 'i')
+  const ownHome = new RegExp(`^/${s}s?/(home|dashboard|overview|portal)/?$`, 'i')
+  const ownSignup = new RegExp(`^/(onboarding|signup|sign-up|register|join|get-started)/${s}s?/?$`, 'i')
+  return pages.some((p) => ownHome.test(p.path) || ownSignup.test(p.path) || p.elements.some((e) => word.test(e.text)))
 }
 
 export function FirstRun({ tool }: { tool: ToolDef }) {
@@ -182,7 +189,7 @@ function ReadingStep({ onDone, onBack }: { onDone: () => void; onBack: () => voi
       // Keep only types the site itself shows (its own page addresses like /parent/..., or "I'm a Parent" buttons).
       // Guesses from text alone were often wrong, and many sites have just one kind of user.
       const names = found.types.filter((t) => t.name !== 'Everyone' && shownBySite(t.name, pages))
-      const types: AccessType[] = (names.length ? names : [{ name: 'Everyone', description: '', start_path: '' }]).map((t) => {
+      const types: AccessType[] = (names.length >= 2 ? names : [{ name: 'Everyone', description: '', start_path: '' }]).map((t) => {
         const old = a.types.find((o) => o.name.toLowerCase() === t.name.toLowerCase())
         return old ? { ...old, description: t.description || old.description, start_path: t.start_path || old.start_path } : { name: t.name, description: t.description, start_path: t.start_path, key: keyFor(t.name), signedIn: false, pages: [] }
       })
@@ -427,7 +434,8 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   )
   if (res?.state === 'setup' && !busy) return <SiteSetupCard t={t} n={n} of={of} res={res} onSend={sendSetup} onManual={manual} onSkip={skip} />
   const need = res?.state === 'need' ? res.need : undefined
-  const canBack = !!accessBridge?.back && (need === 'password' || need === 'code' || need === 'pin') && !!typedEmail.current
+  // Also when the email was saved last time (it may be the wrong one).
+  const canBack = !!accessBridge?.back && (need === 'password' || need === 'code' || need === 'pin') && (!!typedEmail.current || !!t.email || (method?.steps ?? []).includes('email'))
   const title = busy ? `Signing in as ${label}` : need === 'email' ? `What’s the email for ${label}?` : need === 'password' ? `What’s the password for ${label}?` : need === 'code' ? `Type the code for ${label}` : need === 'pin' ? (res?.creating ? `Choose a PIN for ${label}` : `What’s the PIN for ${label}?`) : res?.state === 'manual' ? 'I need a hand with this one' : `Signing in as ${label}`
   const sub = busy ? undefined : need === 'email' ? `The site asks for an email first. Use the ${one(t.name)} test account.` : need === 'code' ? `The site just emailed a code${t.email ? ` to ${t.email}` : ''}. Open that inbox, find the code and type it here.` : need === 'password' ? 'The site is asking for a password. I’ll keep it locked on this computer.' : need === 'pin' ? (res?.creating ? 'The site wants this account to make a PIN. Pick one, and I’ll type it in (twice if it asks) and keep it locked on this computer.' : 'The site is asking for this account’s PIN. I’ll keep it locked on this computer, so you won’t be asked again.') : res?.message
   return (
