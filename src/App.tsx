@@ -2,6 +2,8 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import { useStore } from './lib/store'
 import { useAutoUpdate, useThemeSync } from './lib/system'
+import { useEffect } from 'react'
+import { scopeToolsTo } from './lib/toolScope'
 import { Toaster } from './components/ui/Toast'
 import { Intro } from './screens/Intro'
 import { SignUp, LogIn } from './screens/Auth'
@@ -18,6 +20,9 @@ export default function App() {
   useAutoUpdate()
   const location = useLocation()
   const { signedIn, onboarded, account, introSeen } = useStore()
+  // A different business on this computer: start its tools fresh, so they never see the last business's info.
+  const businessId = useStore((st) => st.business?.id ?? '')
+  useEffect(() => { if (scopeToolsTo(businessId)) window.location.reload() }, [businessId])
   const top = location.pathname.split('/')[1] || 'home'
 
   let routes: React.ReactNode
