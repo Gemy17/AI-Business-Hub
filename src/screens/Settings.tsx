@@ -12,6 +12,7 @@ import { buildTheme } from '@/lib/theme'
 import { brandFromScan } from '@/lib/brand'
 import { matchLogoFont } from '@/lib/logoFont'
 import { brandFromLogo, prepareLogo, wallMessage } from '@/lib/logoImage'
+import { applyLogoLook } from '@/lib/repair'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Sheet } from '@/components/ui/Sheet'
@@ -191,8 +192,8 @@ function BusinessDesign() {
     if (site.wall) {
       // Only the platform's sign-in page could be seen: drop anything taken from it, use the logo's colours.
       update({ brand: await brandFromLogo(cur), website: { url: site.url, description: '', pages: [], scannedAt: site.scannedAt } })
-      setSetting('design', 'hub')
-      setTimeout(() => { setBuilding(null); toast.error(wallMessage(cur.name, site.wall!)) }, 400)
+      applyLogoLook()
+      setTimeout(() => { setBuilding(null); toast.info(wallMessage(cur.name, site.wall!)) }, 400)
       return
     }
     const next = await brandFromScan(site, useStore.getState().business?.brand)
@@ -205,6 +206,18 @@ function BusinessDesign() {
     }, 700)
   }, [update, setSetting, setTheme])
   const onFail = useCallback(() => { setBuilding(null); toast.error('We couldn’t open that website. Check the address and try again.') }, [])
+  const [fromLogo, setFromLogo] = useState(false)
+  const useLogo = async () => {
+    setFromLogo(true)
+    const next = await brandFromLogo(useStore.getState().business!)
+    setFromLogo(false)
+    if (!next) { toast.error('We couldn’t find colours in your logo'); return }
+    update({ brand: next })
+    applyLogoLook()
+    toast.success(`The Hub now uses ${b.name}’s logo colours`)
+  }
+  const logoBtn = (b.logoWide || b.logo) && !brand?.fromLogo
+    ? <Button variant="secondary" size="sm" loading={fromLogo} onClick={useLogo}>Use my logo’s colours</Button> : null
 
   return (
     <>
@@ -238,8 +251,11 @@ function BusinessDesign() {
               </motion.div>
             )}
             <div className="flex items-center justify-between gap-4 rounded-xl bg-subtle px-4 py-3">
-              <p className="min-w-0 truncate text-[13px] text-muted">Made from {(b.website?.url ?? '').replace(/^https?:\/\//, '').replace(/\/$/, '')}. Changed your website?</p>
-              <Button variant="secondary" size="sm" disabled={!desktop?.scanWebsite || !b.website} onClick={() => b.website && setBuilding(b.website.url)}><RefreshCw className="h-3.5 w-3.5" /> Build again</Button>
+              <p className="min-w-0 truncate text-[13px] text-muted">{brand?.fromLogo ? 'Made from your logo’s colours.' : `Made from ${(b.website?.url ?? '').replace(/^https?:\/\//, '').replace(/\/$/, '')}.`} Wrong colours?</p>
+              <div className="flex shrink-0 gap-2">
+                {logoBtn}
+                <Button variant="secondary" size="sm" disabled={!desktop?.scanWebsite || !b.website} onClick={() => b.website && setBuilding(b.website.url)}><RefreshCw className="h-3.5 w-3.5" /> Read website again</Button>
+              </div>
             </div>
           </div>
         ) : (
@@ -255,6 +271,7 @@ function BusinessDesign() {
               <div className="flex-1"><Input placeholder="yourbusiness.com.au" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && url.trim()) setBuilding(url.trim()) }} /></div>
               <Button variant="accent" className="h-11" disabled={!desktop?.scanWebsite || !url.trim()} onClick={() => setBuilding(url.trim())}>Build my design</Button>
             </div>
+            {logoBtn && <div className="mt-3 flex items-center justify-between gap-4 rounded-xl bg-subtle px-4 py-3"><p className="text-[13px] text-muted">Website behind a sign-in? Use your logo instead.</p>{logoBtn}</div>}
             {!desktop?.scanWebsite && <p className="mt-3 text-[13px] text-muted">This works in the installed app.</p>}
           </div>
         )}
@@ -277,7 +294,8 @@ function WebsiteSettings() {
     const site = r.result
     if (site.wall) {
       update({ brand: await brandFromLogo(b), website: { url: site.url, description: '', pages: [], scannedAt: site.scannedAt } })
-      toast.error(wallMessage(b.name, site.wall))
+      applyLogoLook()
+      toast.info(wallMessage(b.name, site.wall))
       return
     }
     update({

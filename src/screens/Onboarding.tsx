@@ -13,7 +13,7 @@ import { useStore } from '@/lib/store'
 import { TOOLS } from '@/tools/registry'
 import { cn } from '@/lib/cn'
 import { desktop } from '@/lib/system'
-import { logoColors, prepareLogo } from '@/lib/logoImage'
+import { brandFromLogo, prepareLogo } from '@/lib/logoImage'
 import { brandFromScan, guessAbout, guessIndustry } from '@/lib/brand'
 import { buildTheme } from '@/lib/theme'
 import { DesignChoice } from '@/components/DesignPreview'
@@ -98,11 +98,14 @@ export function Onboarding() {
     const started = Date.now()
     let brand = d.site ? await brandFromScan(d.site) : undefined
     // Website behind a sign-in (or none): the brand colours come from the logo instead.
-    if (!brand && d.logo) { const colors = await logoColors(d.logoWide || d.logo); if (colors.length) brand = { colors } }
-    const useDesign = d.design === 'business' && !!preview
+    if (!brand && d.logo) brand = await brandFromLogo({ logo: d.logo, logoWide: d.logoWide, name: d.name.trim() })
+    // Behind a sign-in: use the design made from the logo, so the Hub still wears the business's colours.
+    const logoTheme = d.site?.wall && brand?.design ? buildTheme(brand) : null
+    const useDesign = (d.design === 'business' && !!preview) || !!logoTheme
     setTimeout(() => {
       setSetting('design', useDesign ? 'business' : 'hub')
-      if (useDesign && preview) setTheme(preview.native)
+      if (logoTheme) setTheme(logoTheme.native)
+      else if (useDesign && preview) setTheme(preview.native)
       complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt } : undefined, brand, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, logoWide: d.logoWide, logoReady: !!d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
       nav('/', { replace: true })
       toast.success(useDesign ? `Your Hub is set up in ${d.name.trim()}’s style` : 'Your business is all set up')
@@ -347,7 +350,7 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
           <button onClick={() => set({ site: undefined, design: undefined })} className="text-[13px] font-medium text-muted hover:text-ink">Change</button>
         </div>
         {site.wall ? (
-          <p className="p-5 text-[14px] text-muted">Your site needs a {site.wall === 'a sign-in page' ? '' : `${site.wall} `}sign-in first, so we only saw {site.wall === 'a sign-in page' ? 'the sign-in page' : `${site.wall}’s page`}, not yours. We won’t use its colours. Add your logo in a later step and we’ll take your colours from it.</p>
+          <p className="p-5 text-[14px] text-muted">Your site needs a {site.wall === 'a sign-in page' ? '' : `${site.wall} `}sign-in first, so we only saw {site.wall === 'a sign-in page' ? 'the sign-in page' : `${site.wall}’s page`}, not yours. We won’t use its colours. Add your logo in a later step and we’ll make your colours from it.</p>
         ) : (
         <div className="grid grid-cols-2 gap-5 p-5">
           <div>

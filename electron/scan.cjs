@@ -285,8 +285,9 @@ function platformWall(start, first) {
   try { to = new URL(first.url).hostname.replace(/^www\./, '') } catch {}
   const label = from.split('.')[0].toLowerCase()
   const nameOf = (host) => (PLATFORMS.find(([, re]) => re.test(host)) || [])[0]
-  // 1) Sent to a platform's sign-in address.
-  if (to !== from && AUTH_HOST.test(to)) return nameOf(to) || 'a sign-in page'
+  // 1) On a platform's own site (sent there, or the owner gave its link, such as lovable.dev/projects/...).
+  if (AUTH_HOST.test(to)) return nameOf(to) || 'a sign-in page'
+  if (AUTH_HOST.test(from)) return nameOf(from) || 'a sign-in page'
   // 2) The page says it's a platform sign-in or a private preview.
   const head = `${first.title || ''} ${first.siteName || ''} ${String(first.text || '').slice(0, 1200)}`
   const m = head.match(WALL_TEXT)
@@ -321,7 +322,7 @@ async function scanSite(rawUrl, progress) {
     if (wall) {
       // Behind a sign-in: nothing on this page belongs to the business.
       progress({ step: 'done' })
-      return { url: start.href, name: nameFromHost(start.hostname), description: '', abn: '', state: '', colors: [], font: null, logo: null, design: null, pages: [], scannedAt: new Date().toISOString(), wall }
+      return { url: start.href, name: AUTH_HOST.test(start.hostname.replace(/^www\./, '')) ? '' : nameFromHost(start.hostname), description: '', abn: '', state: '', colors: [], font: null, logo: null, design: null, pages: [], scannedAt: new Date().toISOString(), wall }
     }
     let look = null
     try { look = await Promise.race([win.webContents.executeJavaScript(DESIGN), new Promise((r) => setTimeout(() => r(null), 12000))]) } catch {}

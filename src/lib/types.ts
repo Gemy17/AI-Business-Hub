@@ -61,6 +61,8 @@ export interface Brand {
   headFontFrom?: 'logo' | 'picked'
   /** The logo has been checked for its font (so it isn't checked again). */
   logoChecked?: boolean
+  /** The design was made from the logo's colours (the website couldn't be read). */
+  fromLogo?: boolean
   fonts?: boolean
   banner?: boolean
 }

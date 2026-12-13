@@ -1,4 +1,4 @@
-import type { Brand, Business } from './types'
+import type { Brand, Business, SiteDesign } from './types'
 
 // Gets a logo ready for the Hub's square and round logo spots: trims empty edges,
 // keeps the logo's own background colour (or puts light logos on a dark one),
@@ -99,13 +99,24 @@ export async function logoColors(src: string): Promise<string[]> {
   } catch { return [] }
 }
 
-/** Brand colours from the business's logo (used when its website can't be read). */
-export async function brandFromLogo(b: Pick<Business, 'logo' | 'logoWide' | 'brand'>): Promise<Brand | undefined> {
+/** A simple business design made from the logo's colours: light page, white cards, the logo colour on the top bar and buttons. */
+export function logoDesign(colors: string[], title = ''): SiteDesign {
+  const main = colors[0]!
+  return {
+    areas: { '#f7f7f5': 10 }, firstScreen: { '#f7f7f5': 10 }, pairs: { '#f7f7f5|#111111': 10, '#ffffff|#111111': 6 },
+    cards: [{ bg: '#ffffff', under: '#f7f7f5', radius: 16, shadow: true, border: null }],
+    buttons: [{ bg: main, ink: null, radius: 12, h: 44, upper: false, weight: 600, top: true, under: '#f7f7f5' }],
+    header: { bg: main, ink: null }, title, tagline: '', heroImage: null,
+  }
+}
+
+/** Brand colours, and a design made from them, from the business's logo (used when its website can't be read). */
+export async function brandFromLogo(b: Pick<Business, 'logo' | 'logoWide' | 'brand'> & { name?: string }): Promise<Brand | undefined> {
   const src = b.logoWide || b.logo
   const colors = src ? await logoColors(src) : []
   if (!colors.length) return undefined
   // Keep the owner's own picks that don't come from the website.
-  return { colors, headFont: b.brand?.headFont, headFontFrom: b.brand?.headFontFrom }
+  return { colors, design: logoDesign(colors, b.name), fromLogo: true, headFont: b.brand?.headFont, headFontFrom: b.brand?.headFontFrom, roundness: b.brand?.roundness }
 }
 
 export const wallMessage = (name: string, wall: string) =>
