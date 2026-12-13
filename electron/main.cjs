@@ -9,6 +9,7 @@ const access = require('./access.cjs')
 
 const isMac = process.platform === 'darwin'
 let win
+const framed = new Set()
 
 function overlay(dark) {
   return { color: dark ? '#0A0A0A' : '#FFFFFF', symbolColor: dark ? '#F5F5F4' : '#0A0A0A', height: 60 }
@@ -40,6 +41,24 @@ function createWindow() {
     if (/^https?:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
+  // Visitor Pulse's Design preview shows the business's real website in a frame. Only for sites the owner
+  // asked to preview, drop the headers that forbid showing them in a frame.
+  win.webContents.session.webRequest.onHeadersReceived((d, cb) => {
+    let headers = d.responseHeaders
+    try {
+      const h = new URL(d.url).hostname.replace(/^www\./, '')
+      if (d.resourceType === 'subFrame' && framed.has(h)) {
+        headers = {}
+        for (const [k, v] of Object.entries(d.responseHeaders || {})) {
+          const key = k.toLowerCase()
+          if (key === 'x-frame-options') continue
+          if (key === 'content-security-policy') { headers[k] = v.map((x) => x.split(';').filter((p) => !/^\s*frame-ancestors/i.test(p)).join(';')); continue }
+          headers[k] = v
+        }
+      }
+    } catch {}
+    cb({ responseHeaders: headers })
+  })
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('file:')) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url) }
   })
@@ -65,6 +84,16 @@ ipcMain.handle('site:wordmark', async (_e, url) => {
 })
 ipcMain.handle('site:entries', async (_e, url) => {
   try { return { ok: true, result: await siteEntries(url) } } catch (err) { return { ok: false, error: String(err && err.message || err).slice(0, 200) } }
+})
+// Visitor Pulse: let the Design preview show this website in a frame, and put the pop-up on it.
+const hostOnly = (u) => { try { return new URL(/^https?:/i.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, '') } catch { return '' } }
+ipcMain.handle('pulse:frame', (_e, url) => { const h = hostOnly(String(url || '')); if (h) framed.add(h); return { ok: !!h } })
+ipcMain.handle('pulse:inject', async (e, o) => {
+  const host = hostOnly(String(o && o.url || ''))
+  if (!host || !framed.has(host)) return { ok: false, error: 'Not allowed' }
+  const frames = e.sender.mainFrame.framesInSubtree.filter((f) => f !== e.sender.mainFrame && hostOnly(f.url) === host)
+  for (const f of frames) { try { await f.executeJavaScript(String(o.code || '')) } catch {} }
+  return { ok: true, result: frames.length }
 })
 ipcMain.handle('site:scan', async (e, url) => {
   const progress = (p) => { if (!e.sender.isDestroyed()) e.sender.send('site:progress', p) }

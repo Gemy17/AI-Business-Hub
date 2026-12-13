@@ -112,7 +112,7 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
 }
 
 /** The current pop-up design: a clean centred window with icon cards. */
-const DESIGN = 6
+const DESIGN = 7
 const OLD_TEXT = new Set(['Hi there, I’m here to help.', 'What are you looking for today?', 'Thanks for letting us know!'])
 
 /**
@@ -125,6 +125,8 @@ async function upgradeDesign() {
   try {
     const b = useStore.getState().business
     const old = configOf(st.site)
+    // Read the website's sign-up page again (it now goes one step past a welcome page, to the sign-up).
+    if ((st.design ?? 1) < 7) useVp.getState().set({ entryFor: '' })
     const fresh = await makeSuggestion(old)
     const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '')
     // Matching choices take the new wording: a clear next step, a button showing where to go, and fixed names.

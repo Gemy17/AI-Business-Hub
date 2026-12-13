@@ -118,7 +118,9 @@ export function suggestConfig(input: SuggestInput, current?: PulseConfig): Pulse
   const types = input.types.filter((t) => t.name)
   const typeNames = types.map((t) => t.name)
   const allText = [b?.about ?? '', b?.website?.description ?? '', ...pages.map((p) => p.text), input.knowledge ?? ''].join('\n')
-  const welcomePage = pages.find((p) => WELCOME.test(words(pathOf(p.url))))
+  // A sign-up page beats a welcome page, and a welcome page beats a sign-in page.
+  const joinPage = pages.find((p) => /\b(join|sign-?up|register|create-account)\b/i.test(words(pathOf(p.url))))
+  const welcomePage = joinPage ?? pages.find((p) => WELCOME.test(words(pathOf(p.url))))
   const signupPage = pages.find((p) => SIGNUP.test(pathOf(p.url)) || SIGNUP.test(words(p.title)))
   const ctx: Ctx = {
     name,

@@ -15,12 +15,17 @@
   var VERSION = 5
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
   var script = document.currentScript || document.querySelector('script[data-site][src*="visitor-pulse"]')
+  // The Hub's "real website" preview runs this code straight into the page, without a script tag.
+  if (!script && window.__vpPreview) script = { src: '', getAttribute: function (n) { return n === 'data-preview' ? '1' : null } }
   if (!script) return
   var KEY = script.getAttribute('data-site')
   var API = script.getAttribute('data-api') || DEFAULT_API
   // The Hub's preview: shows straight away, records nothing, and takes its settings from the page.
   var PREVIEW = script.getAttribute('data-preview') === '1'
   if (!KEY && !PREVIEW) return
+  // In the Hub's real-website preview, choices really go to their pages so the owner sees the whole visit.
+  var LIVE = PREVIEW && !!(window.__vpPreview || {}).live
+  function nav(url) { return PREVIEW && !LIVE ? null : url }
 
   var store = {
     get: function (k) { try { return localStorage.getItem('vpulse:' + KEY + ':' + k) } catch (e) { return null } },
@@ -261,7 +266,7 @@
     var after = function (url) {
       if (url) remember(c, answers, url)
       if (on('leads') && c.lead) return details(c, answers, url)
-      thanks(PREVIEW ? null : url)
+      thanks(nav(url))
     }
     if (c.action === 'go' && goTo && !(on('leads') && c.lead)) {
       var v = header(svg(c.icon, 28), c.label, c.message || 'Taking you there now...')
@@ -296,9 +301,9 @@
     ins[0].oninput = ins[1].oninput = function () { send.disabled = !ok() }
     send.onclick = function () {
       event('lead', { choice_id: c.id, answers: answers, name: ins[0].value.trim(), contact: ins[1].value.trim() })
-      thanks(PREVIEW ? null : goTo)
+      thanks(nav(goTo))
     }
-    v.querySelector('.skip').onclick = function () { thanks(PREVIEW ? null : goTo) }
+    v.querySelector('.skip').onclick = function () { thanks(nav(goTo)) }
     setTimeout(function () { try { ins[0].focus({ preventScroll: true }) } catch (e) {} }, 80)
   }
 
@@ -348,7 +353,7 @@
     setTimeout(function () {
       if (host) host.remove(); host = null; card = null; closing = false
       try { if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true }) } catch (e) {}
-      if (PREVIEW) setTimeout(open, 1400)
+      if (PREVIEW && !LIVE) setTimeout(open, 1400)
     }, 380)
   }
 

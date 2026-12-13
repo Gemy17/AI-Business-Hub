@@ -427,6 +427,13 @@ async function siteEntries(rawUrl) {
       if (!clicked) continue
       let to = ''
       for (let t = 0; t < 10; t++) { await wait(400); const u = win.webContents.getURL(); if (u && u.replace(/\/$/, '') !== home.replace(/\/$/, '')) { to = u; break } }
+      // A welcome page that offers "Sign in" or "Sign up": go one step further, to the sign-up page
+      // (e.g. Junior Jobs: Become a Junior -> /welcome -> Sign Up -> /join). Never the sign-in page.
+      if (to) {
+        await wait(1500)
+        const href = await win.webContents.executeJavaScript(`(() => { for (const el of document.querySelectorAll('a[href]')) { const t = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim(); if (/^(sign ?up|create (an )?account|register|join( now)?)\\b/i.test(t) && !/sign ?in|log ?in/i.test(t)) return el.href } return '' })()`).catch(() => '')
+        try { if (href && new URL(href).origin === start.origin && !/login|signin|sign-in|auth/i.test(new URL(href).pathname)) to = href } catch {}
+      }
       try { if (to && new URL(to).origin === start.origin) out.push({ label, url: to.replace(/[?#].*$/, '') }) } catch {}
     }
     return out
