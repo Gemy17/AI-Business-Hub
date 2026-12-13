@@ -3,7 +3,7 @@ import { shrinkImage } from './theme'
 
 /** The brand record saved from a website scan. Keeps the owner's earlier tweaks. */
 export async function brandFromScan(site: ScanResult, prev?: Brand): Promise<Brand | undefined> {
-  if (!site.colors.length && !site.font && !site.design) return prev
+  if (site.wall || (!site.colors.length && !site.font && !site.design)) return prev
   const design = site.design ? { ...site.design, heroImage: site.design.heroImage ? await shrinkImage(site.design.heroImage) : null } : undefined
   return {
     colors: site.colors,

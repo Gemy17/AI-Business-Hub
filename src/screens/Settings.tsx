@@ -11,6 +11,7 @@ import { DesignBuilder } from '@/components/DesignBuilder'
 import { buildTheme } from '@/lib/theme'
 import { brandFromScan } from '@/lib/brand'
 import { matchLogoFont } from '@/lib/logoFont'
+import { brandFromLogo, prepareLogo, wallMessage } from '@/lib/logoImage'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Sheet } from '@/components/ui/Sheet'
@@ -104,7 +105,7 @@ function FontPicker({ brand, tweak }: { brand: Brand; tweak: (p: Partial<Brand>)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState('')
   const current = brand.headFont ?? (brand.fonts !== false ? brand.font : undefined)
-  const logo = useStore((s) => s.business?.logo)
+  const logo = useStore((s) => s.business?.logoWide || s.business?.logo)
   const bizName = useStore((s) => s.business?.name ?? '')
   const [matching, setMatching] = useState(false)
   const fromLogo = async () => {
@@ -186,8 +187,15 @@ function BusinessDesign() {
     toast.success(v === 'business' ? `The Hub now matches ${b.name}` : 'Back to the standard look')
   }
   const onDone = useCallback(async (site: ScanResult) => {
-    const next = await brandFromScan(site, useStore.getState().business?.brand)
     const cur = useStore.getState().business!
+    if (site.wall) {
+      // Only the platform's sign-in page could be seen: drop anything taken from it, use the logo's colours.
+      update({ brand: await brandFromLogo(cur), website: { url: site.url, description: '', pages: [], scannedAt: site.scannedAt } })
+      setSetting('design', 'hub')
+      setTimeout(() => { setBuilding(null); toast.error(wallMessage(cur.name, site.wall!)) }, 400)
+      return
+    }
+    const next = await brandFromScan(site, useStore.getState().business?.brand)
     update({ brand: next, website: { url: site.url, description: site.description, pages: site.pages, scannedAt: site.scannedAt }, logo: cur.logo || site.logo || undefined })
     const t = next ? buildTheme(next) : null
     setTimeout(() => {
@@ -267,6 +275,11 @@ function WebsiteSettings() {
     setBusy(false)
     if (!r.ok) { toast.error('Couldn’t open that website'); return }
     const site = r.result
+    if (site.wall) {
+      update({ brand: await brandFromLogo(b), website: { url: site.url, description: '', pages: [], scannedAt: site.scannedAt } })
+      toast.error(wallMessage(b.name, site.wall))
+      return
+    }
     update({
       website: { url: site.url, description: site.description, pages: site.pages, scannedAt: site.scannedAt },
       brand: await brandFromScan(site, b.brand),
@@ -305,7 +318,15 @@ function BusinessSettings() {
             <label className="cursor-pointer">
               <input type="file" accept="image/*" className="hidden" onChange={(e) => {
                 const file = e.target.files?.[0]; if (!file) return
-                const r = new FileReader(); r.onload = () => { update({ logo: r.result as string }); toast.success('Logo updated') }; r.readAsDataURL(file)
+                const r = new FileReader(); r.onload = async () => {
+                  const p = await prepareLogo(r.result as string)
+                  const cur = useStore.getState().business
+                  // A new logo can change the colours too, when they came from the old logo.
+                  const fromLogo = cur && (!cur.brand || (!cur.brand.design && !cur.brand.font))
+                  update({ ...(p ? { logo: p.logo, logoWide: p.logoWide } : { logo: r.result as string, logoWide: undefined }), logoReady: true,
+                    ...(fromLogo && cur ? { brand: await brandFromLogo({ ...cur, logoWide: p?.logoWide ?? (r.result as string) }) } : {}) })
+                  toast.success('Logo updated')
+                }; r.readAsDataURL(file)
               }} />
               <span className="inline-flex h-8 items-center rounded-lg border border-line px-3 text-[13px] font-medium hover:bg-subtle">Change logo</span>
             </label>

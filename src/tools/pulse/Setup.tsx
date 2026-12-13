@@ -102,7 +102,7 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
   s.head_font = brand?.headFont?.family || s.font
   // The pop-up shows the website's own wide header logo (like the top left of the site), not the square app icon.
   const wide = await wordmark(b?.website?.url)
-  const logoSrc = wide || b?.logo
+  const logoSrc = wide || b?.logoWide || b?.logo
   if (logoSrc) {
     const l = await logoPng(logoSrc, 900)
     if (l) { s.logo = l.url; s.logo_bg = header || (l.light ? main : '') }

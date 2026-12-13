@@ -15,7 +15,11 @@ export interface Business {
   name: string
   abn: string
   state: string
-  logo?: string // data URL
+  logo?: string // data URL, square, whole logo fits inside (see logoImage.ts)
+  /** The logo as uploaded or found (trimmed), wide logos stay wide. */
+  logoWide?: string
+  /** The logo has been fitted for the Hub's square and round spots. */
+  logoReady?: boolean
   /** e.g. 'Building & construction', 'Online platform or marketplace' */
   industry: string
   /** What the business does, in the owner's words. */
@@ -86,6 +90,8 @@ export interface ScanResult {
   font: { family: string; data: string | null } | null
   logo: string | null
   design?: SiteDesign | null
+  /** Set when the site sits behind a platform's sign-in (e.g. 'Lovable'): nothing was taken from it. */
+  wall?: string
   pages: WebsitePage[]
   scannedAt: string
 }

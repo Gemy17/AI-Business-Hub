@@ -13,6 +13,7 @@ import { useStore } from '@/lib/store'
 import { TOOLS } from '@/tools/registry'
 import { cn } from '@/lib/cn'
 import { desktop } from '@/lib/system'
+import { logoColors, prepareLogo } from '@/lib/logoImage'
 import { brandFromScan, guessAbout, guessIndustry } from '@/lib/brand'
 import { buildTheme } from '@/lib/theme'
 import { DesignChoice } from '@/components/DesignPreview'
@@ -47,7 +48,7 @@ const CURRENT = [
   { v: 'A website', icon: Globe }, { v: 'An app', icon: Smartphone }, { v: 'Spreadsheets', icon: Table2 }, { v: 'None yet', icon: Ban },
 ]
 
-interface Data { site?: ScanResult; design?: 'business' | 'hub'; siteUrl: string; name: string; industry: string; about: string; abn: string; state: string; logo?: string; buildTypes: string[]; teamSize: string; helpWith: string[]; currentTools: string[]; interested: string[] }
+interface Data { site?: ScanResult; design?: 'business' | 'hub'; siteUrl: string; name: string; industry: string; about: string; abn: string; state: string; logo?: string; logoWide?: string; buildTypes: string[]; teamSize: string; helpWith: string[]; currentTools: string[]; interested: string[] }
 
 const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
 const fmtAbn = (s: string) => s.replace(/\D/g, '').slice(0, 11).replace(/^(\d{2})(\d{0,3})(\d{0,3})(\d{0,3}).*/, (_, a, b, c, d) => [a, b, c, d].filter(Boolean).join(' '))
@@ -95,12 +96,14 @@ export function Onboarding() {
   const finish = async () => {
     setFinishing(true)
     const started = Date.now()
-    const brand = d.site ? await brandFromScan(d.site) : undefined
+    let brand = d.site ? await brandFromScan(d.site) : undefined
+    // Website behind a sign-in (or none): the brand colours come from the logo instead.
+    if (!brand && d.logo) { const colors = await logoColors(d.logoWide || d.logo); if (colors.length) brand = { colors } }
     const useDesign = d.design === 'business' && !!preview
     setTimeout(() => {
       setSetting('design', useDesign ? 'business' : 'hub')
       if (useDesign && preview) setTheme(preview.native)
-      complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt } : undefined, brand, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
+      complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt } : undefined, brand, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, logoWide: d.logoWide, logoReady: !!d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
       nav('/', { replace: true })
       toast.success(useDesign ? `Your Hub is set up in ${d.name.trim()}’s style` : 'Your business is all set up')
     }, Math.max(0, (useDesign ? 3200 : 2400) - (Date.now() - started)))
@@ -229,14 +232,14 @@ function StepBody({ k, d, set }: { k: string; d: Data; set: (p: Partial<Data>) =
         <div className="flex items-center gap-6">
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => {
             const f = e.target.files?.[0]; if (!f) return
-            const r = new FileReader(); r.onload = () => set({ logo: r.result as string }); r.readAsDataURL(f)
+            const r = new FileReader(); r.onload = async () => { const p = await prepareLogo(r.result as string); set(p ? { logo: p.logo, logoWide: p.logoWide } : { logo: r.result as string, logoWide: undefined }) }; r.readAsDataURL(f)
           }} />
           <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }} onClick={() => fileRef.current?.click()} className="focus-ring grid h-36 w-36 shrink-0 place-items-center overflow-hidden rounded-[30px] border-2 border-dashed border-line bg-subtle transition-colors hover:border-ink/30">
             {d.logo ? <img src={d.logo} alt="Logo" className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-2 text-muted"><ImagePlus className="h-7 w-7" /><span className="text-[13px] font-medium">Choose image</span></span>}
           </motion.button>
           <div className="text-[14px] text-muted">
-            <p>PNG or JPG, square works best.</p>
-            {d.logo && <button onClick={() => set({ logo: undefined })} className="mt-3 inline-flex items-center gap-1 font-medium text-ink hover:underline"><X className="h-3.5 w-3.5" /> Remove</button>}
+            <p>PNG or JPG, any shape. We’ll fit the whole logo.</p>
+            {d.logo && <button onClick={() => set({ logo: undefined, logoWide: undefined })} className="mt-3 inline-flex items-center gap-1 font-medium text-ink hover:underline"><X className="h-3.5 w-3.5" /> Remove</button>}
           </div>
         </div>
       )
@@ -314,6 +317,7 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
     off?.()
     if (!r.ok) { setState('error'); setError('We couldn’t open that website. Check the address and try again.'); return }
     const site = r.result
+    const found = !d.logo && site.logo ? await prepareLogo(site.logo) : null
     const allText = site.pages.map((p) => p.text).join('\n')
     set({
       site, siteUrl: url.trim(),
@@ -322,7 +326,7 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
       industry: d.industry || guessIndustry(allText),
       abn: d.abn || (site.abn ? site.abn.replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4') : ''),
       state: d.state || site.state,
-      logo: d.logo || site.logo || undefined,
+      ...(d.logo ? {} : found ? { logo: found.logo, logoWide: found.logoWide } : site.logo ? { logo: site.logo } : {}),
     })
     setState('idle')
   }
@@ -334,12 +338,17 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
         <div className="flex items-center gap-4 border-b border-line p-5">
           {site.logo ? <img src={site.logo} alt="" className="h-14 w-14 rounded-xl object-contain ring-1 ring-line" /> : <span className="grid h-14 w-14 place-items-center rounded-xl bg-subtle"><Globe className="h-6 w-6 text-muted" /></span>}
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 text-[13px] font-medium text-good"><Check className="h-3.5 w-3.5" strokeWidth={3} /> Website read</p>
+            {site.wall
+              ? <p className="text-[13px] font-medium text-muted">Behind a {site.wall} sign-in</p>
+              : <p className="flex items-center gap-1.5 text-[13px] font-medium text-good"><Check className="h-3.5 w-3.5" strokeWidth={3} /> Website read</p>}
             <p className="truncate text-[17px] font-semibold tracking-tightish">{site.name}</p>
             <p className="truncate text-[13px] text-muted">{site.url.replace(/^https?:\/\//, '')} · {fmtPages(site.pages.length)}</p>
           </div>
           <button onClick={() => set({ site: undefined, design: undefined })} className="text-[13px] font-medium text-muted hover:text-ink">Change</button>
         </div>
+        {site.wall ? (
+          <p className="p-5 text-[14px] text-muted">Your site needs a {site.wall === 'a sign-in page' ? '' : `${site.wall} `}sign-in first, so we only saw {site.wall === 'a sign-in page' ? 'the sign-in page' : `${site.wall}’s page`}, not yours. We won’t use its colours. Add your logo in a later step and we’ll take your colours from it.</p>
+        ) : (
         <div className="grid grid-cols-2 gap-5 p-5">
           <div>
             <p className="text-[12.5px] font-medium text-muted">Brand colours</p>
@@ -357,7 +366,8 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
             ) : <p className="mt-2 text-[13px] text-faint">Not found, we’ll keep the default</p>}
           </div>
         </div>
-        <p className="border-t border-line bg-subtle px-5 py-3 text-[13px] text-muted">We’ve filled in what we could. You can check each answer next.</p>
+        )}
+        {!site.wall && <p className="border-t border-line bg-subtle px-5 py-3 text-[13px] text-muted">We’ve filled in what we could. You can check each answer next.</p>}
       </motion.div>
     )
   }

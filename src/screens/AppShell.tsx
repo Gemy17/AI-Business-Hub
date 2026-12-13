@@ -9,6 +9,7 @@ import { useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 import { autoLogoFont } from '@/lib/logoFont'
 import { useTrialReminders } from '@/lib/trial'
+import { useBusinessRepairs } from '@/lib/repair'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -62,6 +63,7 @@ export function AppShell() {
   const pageKey = location.pathname.split('/').slice(0, 2).join('/')
   // Find the font in the business's logo once (free, runs quietly in the background).
   useTrialReminders()
+  useBusinessRepairs()
   useEffect(() => { autoLogoFont() }, [business.logo, business.brand?.logoChecked, business.brand?.headFont])
 
   return (

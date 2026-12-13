@@ -165,9 +165,10 @@ let running = false
 export async function autoLogoFont() {
   const b = useStore.getState().business
   if (running || !desktop?.getFont || !b?.brand || !b.logo || b.brand.headFont || b.brand.logoChecked) return
+  if (!b.logoReady) return // wait until the logo has been fitted (logoWide is the one to read)
   running = true
   try {
-    const r = await matchLogoFont(b.logo, b.name)
+    const r = await matchLogoFont(b.logoWide || b.logo, b.name)
     const cur = useStore.getState().business
     if (!cur?.brand || cur.brand.headFont) return
     useStore.getState().updateBusiness({

@@ -264,6 +264,43 @@ async function tidyDesign(d) {
 const ABN_RE = /ABN[:\s]*((?:\d\s?){11})/i
 const STATES = ['NSW', 'VIC', 'QLD', 'WA', 'SA', 'TAS', 'ACT', 'NT']
 
+// Sites built on app platforms (Lovable, Vercel, Netlify...) can sit behind the platform's own
+// sign-in page. That page has the platform's colours, logo and font, not the business's, so
+// none of it may be taken as the business's brand.
+const PLATFORMS = [
+  ['Lovable', /(^|\.)lovable\.(dev|app)$/], ['Vercel', /(^|\.)vercel\.(com|app)$/], ['Netlify', /(^|\.)netlify\.(com|app)$/],
+  ['Replit', /(^|\.)(replit\.(com|app|dev)|repl\.co)$/], ['Bubble', /(^|\.)bubble\.(io|is)$/], ['Webflow', /(^|\.)webflow\.(com|io)$/],
+  ['Framer', /(^|\.)framer\.(com|app|website)$/], ['Wix', /(^|\.)wix(site)?\.com$/], ['Squarespace', /(^|\.)squarespace\.com$/],
+  ['Base44', /(^|\.)base44\.(com|app)$/], ['Bolt', /(^|\.)bolt\.(new|host)$/], ['Zite', /(^|\.)zite\.(com|app)$/],
+  ['Cloudflare', /(^|\.)cloudflareaccess\.com$/], ['Google', /^accounts\.google\.com$/], ['Microsoft', /^login\.microsoftonline\.com$/],
+]
+const AUTH_HOST = /(^|\.)(lovable\.dev|vercel\.com|netlify\.com|replit\.com|bubble\.io|webflow\.com|framer\.com|wix\.com|squarespace\.com|base44\.com|zite\.com|cloudflareaccess\.com|accounts\.google\.com|login\.microsoftonline\.com|auth0\.com|clerk\.accounts\.dev)$/
+const NAMES = 'Lovable|Vercel|Netlify|Replit|Bubble|Webflow|Framer|Wix|Squarespace|Base44|Bolt|Zite|Cloudflare'
+const WALL_TEXT = new RegExp(`\\b(sign|log)\\s?in\\s(to|with)\\s(${NAMES})\\b|\\bcontinue with (${NAMES})\\b|vercel authentication|password[- ]protected|this (site|page|preview|project|app) is (private|password protected)|request access to (this|the) (project|app|preview)`, 'i')
+
+/** The platform whose sign-in page we landed on instead of the business's site, or null. */
+function platformWall(start, first) {
+  const from = start.hostname.replace(/^www\./, '')
+  let to = from
+  try { to = new URL(first.url).hostname.replace(/^www\./, '') } catch {}
+  const label = from.split('.')[0].toLowerCase()
+  const nameOf = (host) => (PLATFORMS.find(([, re]) => re.test(host)) || [])[0]
+  // 1) Sent to a platform's sign-in address.
+  if (to !== from && AUTH_HOST.test(to)) return nameOf(to) || 'a sign-in page'
+  // 2) The page says it's a platform sign-in or a private preview.
+  const head = `${first.title || ''} ${first.siteName || ''} ${String(first.text || '').slice(0, 1200)}`
+  const m = head.match(WALL_TEXT)
+  if (m) return (m[0].match(new RegExp(NAMES, 'i')) || [])[0]?.replace(/^./, (c) => c.toUpperCase()) || nameOf(to) || nameOf(from) || 'a sign-in page'
+  // 3) The page is just the platform's own page (title "Lovable") on a business's address.
+  const t = String(first.siteName || first.title || '').trim().toLowerCase()
+  const plat = PLATFORMS.find(([n]) => n.toLowerCase() === t)
+  if (plat && label !== t) return plat[0]
+  return null
+}
+
+/** "monee.lovable.app" or "www.monee.com.au" -> "Monee" */
+const nameFromHost = (host) => { const l = host.replace(/^www\./, '').split('.')[0] || host; return l.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) }
+
 async function scanSite(rawUrl, progress) {
   let url = String(rawUrl || '').trim()
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url
@@ -280,6 +317,12 @@ async function scanSite(rawUrl, progress) {
     progress({ step: 'opening', url: start.href })
     await load(win, start.href)
     const first = await win.webContents.executeJavaScript(EXTRACT)
+    const wall = platformWall(start, first)
+    if (wall) {
+      // Behind a sign-in: nothing on this page belongs to the business.
+      progress({ step: 'done' })
+      return { url: start.href, name: nameFromHost(start.hostname), description: '', abn: '', state: '', colors: [], font: null, logo: null, design: null, pages: [], scannedAt: new Date().toISOString(), wall }
+    }
     let look = null
     try { look = await Promise.race([win.webContents.executeJavaScript(DESIGN), new Promise((r) => setTimeout(() => r(null), 12000))]) } catch {}
     const origin = new URL(first.url).origin
