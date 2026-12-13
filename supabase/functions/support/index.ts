@@ -384,7 +384,7 @@ function extractCrawl(text: string, name: string, keep: Set<string>) {
   const VERBS = /^(Ask|Book|Pause|Get|Find|Start|Add|Invite|Contact|Message|Post|Apply|Join|Sign|Log|Create|Share|Download|Upload|Search|View|See|Track|Set|Change|Edit|Manage|Switch|Check|Compare|Update|Review|Cancel|Withdraw|Top up|Connect|Link|Reset)\b\s*(.*)$/
   if (place.has('Dark') && place.has('Light')) add('Can I use dark mode?', `Yes. Open the ${place.get('Dark')} and tap Dark. Tap Light to switch back.`)
   for (const [l, where] of place) {
-    if (/^(Dark|Light|Terms|Privacy)$/i.test(l) || l.length < 3 || /\d/.test(l)) continue
+    if (/^(Dark|Light|Terms|Privacy|Got it|OK|Okay|Close|Cancel|Next|Back|Skip|Done|Continue|More|Less|Show more|Show less|Learn more|More info|Yes|No)$/i.test(l) || l.length < 3 || /\d|[^\w\s'&-]/.test(l)) continue
     const tap = `Tap ${l} in the ${where}.`
     if (l === name || /\bhome$/i.test(l)) add('How do I get back to the home screen?', tap)
     else if (/^open menu$/i.test(l)) add('Where is the menu?', `Tap the menu button in the ${where}.`)
@@ -428,10 +428,10 @@ function extractCrawl(text: string, name: string, keep: Set<string>) {
 // "If a Junior cancels late, a fee applies." -> "What happens if a Junior cancels late?"
 // "To link a Junior, open Settings..." / "Tap Withdraw to cancel." -> "How do I link a Junior?" / "How do I cancel?"
 // "Kids Coins are points Juniors earn..." -> "What are Kids Coins?"
-const ME: Record<string, string> = { you: 'I', your: 'my', yours: 'mine', yourself: 'myself', "you're": "I'm", "you've": "I've", "you'll": "I'll", "you'd": "I'd" }
+const ME: Record<string, string> = { you: 'I', your: 'my', yours: 'mine', yourself: 'myself', "you're": "I'm", "you've": "I've", "you'll": "I'll", "you'd": "I'd", us: 'you', our: 'your', ours: 'yours' }
 // "you" doing something becomes "I"; "you" after a verb or "for/to/with" becomes "me" ("works for you" -> "works for me").
 const OBJ_BEFORE = /\b(for|to|with|from|at|by|of|about|than|like|let|lets|help|helps|give|gives|show|shows|tell|tells|send|sends|ask|asks|call|calls|pay|pays|charge|charges|email|emails|text|message|contact|contacts|notify|notifies|remind|reminds|keep|keeps|protect|protects|match|matches|connect|connects|thank|invite|invites|support|supports|guide|guides|teach|teaches|alert|alerts|suit|suits|suits|lets)\s+$/i
-const toMe = (t: string) => t.replace(/\b(you're|you've|you'll|you'd|yourself|yours|your|you)\b/gi, (w, _x, i: number) => w.toLowerCase() === 'you' && i > 0 && OBJ_BEFORE.test(t.slice(0, i)) ? 'me' : ME[w.toLowerCase()] ?? w)
+const toMe = (t: string) => t.replace(/\b(you're|you've|you'll|you'd|yourself|yours|your|you|us|our|ours)\b/gi, (w, _x, i: number) => w === 'US' ? w : w.toLowerCase() === 'you' && i > 0 && OBJ_BEFORE.test(t.slice(0, i)) ? 'me' : ME[w.toLowerCase()] ?? w)
 const NOT_WHO = /^(it|this|that|these|those|there|they|we|he|she|which|what|who|here|everything|nothing|something|anything|one|all|some|most|many|each|both|if|when|once|after|before|then|so|and|but|or|also|please|only|just|yes|no)$/i
 // Who or what a sentence is about: "You", "Juniors", "Any active Junior", "The Safety Hub", "Kids Coins".
 const subjectOf = (t: string) => /^you$/i.test(t) || ((/^(?:(?:a|an|the|any|all|each|every|your|our)\s+)?(?:[a-z]+\s+)?[A-Z][\w'-]*(?:\s+(?:&|[A-Z][\w'-]*)){0,2}$/.test(t) || /^(?:(?:The|Your|All|Any|Each|Every)\s+)?[A-Z]?[a-z]+(?:\s[a-z]+){0,2}$/.test(t) && !/(ing|ed|ly)$/.test(t.split(' ')[0])) && !NOT_WHO.test(t.split(' ')[0]))
@@ -560,7 +560,7 @@ function variantsOf(question: string) {
   let m: RegExpMatchArray | null
   if ((m = q.match(/^How (?:do|can) I (.+)$/i))) { const x = m[1]; add(`How can I ${x}`, `Where do I ${x}`, `I want to ${x}`, `What are the steps to ${x}`, `Help me ${x}`, `Is there a way to ${x}`, asWho(`How do I ${x}`), `How would I ${x}`) }
   else if ((m = q.match(/^Can (I|my \w+|\w+s|a \w+|an \w+|the \w+) (.+)$/i))) { const [sub, x] = [m[1], m[2]]; const me = /^I$/i.test(sub); add(me ? `Am I able to ${x}` : `Are ${sub} able to ${x}`, me ? `Is it possible to ${x}` : `Is it possible for ${sub.toLowerCase()} to ${x}`, me ? `Is there a way to ${x}` : '', me ? `How do I ${x}` : `How can ${sub} ${x}`, me ? asWho(`Can I ${x}`) : '', me ? `Am I allowed to ${x}` : `Are ${sub} allowed to ${x}`) }
-  else if ((m = q.match(/^What (is|are) (.+)$/i))) { const x = m[2], are = m[1].toLowerCase() === 'are'; if (!/\s(and|or)\s+(how|what|where|when|why|can|do|does|is|are)\b/i.test(x)) add(are ? `What do ${x} mean` : `What does ${x} mean`, `Tell me about ${x}`, `Explain ${x}`, are ? `What're ${x}` : `What's ${x}`, are ? `How do ${x} work` : `How does ${x} work`) }
+  else if ((m = q.match(/^What (is|are) (.+)$/i))) { const x = m[2], are = m[1].toLowerCase() === 'are'; if (!/\s(and|or)\s+(how|what|where|when|why|can|do|does|is|are)\b/i.test(x)) add(are ? `What do ${x} mean` : `What does ${x} mean`, `Tell me about ${x}`, `Explain ${x}`, are ? `What exactly are ${x}` : `What's ${x}`, are ? `How do ${x} work` : `How does ${x} work`) }
   else if ((m = q.match(/^How much (?:is|are|does|do) (.+?)(?: cost| pay)?$/i))) { const x = m[1]; add(`What does ${x} cost`, `How much does ${x} pay`, `What's the price for ${x}`, `What do I get paid for ${x}`, `How much can I earn from ${x}`) }
   else if ((m = q.match(/^Where can I (?:see|find) (.+)$/i))) { const x = m[1]; add(`Where is ${x}`, `Where do I find ${x}`, `How do I get to ${x}`, `I can't find ${x}`, asWho(`Where is ${x}`)) }
   else if ((m = q.match(/^What's on the (.+?) page$/i))) { const x = m[1]; add(`What can I do on the ${x} page`, `What is the ${x} page for`, `What's in ${x}`, asWho(`What's on the ${x} page`)) }
@@ -573,12 +573,12 @@ function variantsOf(question: string) {
   else if ((m = q.match(/^How long (?:does|do|will) (.+?) take$/i))) { const x = m[1]; add(`How quickly ${/s$/.test(x) ? 'are' : 'is'} ${x} done`, `How much time does ${x} take`, `When will ${x} be done`) }
   else if ((m = q.match(/^What (?:if|should I do if) (.+)$/i))) { const x = m[1]; add(`What happens if ${x}`, `What do I do if ${x}`) }
   else if ((m = q.match(/^Where is (.+?) based$/i))) { add(`Where are you located`, `Do you work in my area`, `What areas do you cover`, `Where are you based`) }
-  else if ((m = q.match(/^Where (?:is|do I find) (.+?)(?: page)?$/i))) { const x = m[1]; add(`Where can I find ${x}`, `How do I get to ${x}`, `I can't find ${x}`, `Where's ${x}`, `How do I find ${x}`) }
+  else if ((m = q.match(/^Where (?:is|do I find) (.+?)$/i))) { const x = m[1].replace(/^the (\S+) page$/i, 'the $1 page'); add(`Where can I find ${x}`, `How do I get to ${x}`, `I can't find ${x}`, `Where's ${x}`, `How do I find ${x}`) }
   else if ((m = q.match(/^How do I open (.+)$/i))) { const x = m[1]; add(`Where is ${x}`, `How can I open ${x}`, `I can't find ${x}`, `Where do I find ${x}`) }
   else if ((m = q.match(/^Am I responsible for (.+)$/i))) { const x = m[1]; add(`Who is responsible for ${x}`, `Is it up to me to check ${x}`, `Do I have to make sure of ${x}`) }
   else if ((m = q.match(/^Who runs (.+)$/i))) { const x = m[1]; add(`Who owns ${x}`, `What company is behind ${x}`, `Who operates ${x}`, `Who is behind ${x}`) }
   else if ((m = q.match(/^What does (.+?) (provide|offer|give me)$/i))) { const x = m[1]; add(`What does ${x} offer`, `What can ${x} do for me`, `What do I get with ${x}`, `What does ${x} provide`) }
-  else if ((m = q.match(/^What does (.+?) do$/i))) { const x = m[1]; add(`What is ${x}`, `Tell me about ${x}`, `What is ${x} for`, `How does ${x} work`, `What can ${x} help me with`) }
+  else if ((m = q.match(/^What does (.+?) do$/i)) && !/\blet me$/i.test(m[1])) { const x = m[1]; add(`What is ${x}`, `Tell me about ${x}`, `What is ${x} for`, `How does ${x} work`, `What can ${x} help me with`) }
   else if ((m = q.match(/^How does (.+?) help me$/i))) { const x = m[1]; add(`What can ${x} help me with`, `How can ${x} help me`, `Why should I use ${x}`) }
   else if ((m = q.match(/^Can you (.+)$/i))) { const x = m[1]; add(`Will you ${x}`, `Do you ${x}`, `Are you able to ${x}`) }
   else if ((m = q.match(/^Will you (.+)$/i))) { const x = m[1]; add(`Do you ${x}`, `Are you going to ${x}`) }
