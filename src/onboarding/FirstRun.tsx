@@ -585,7 +585,7 @@ function ToneStep({ onNext }: { onNext: () => void }) {
   const [tone, setTone] = useState<string>(useAccess.getState().toolSteps['support-tone'] || 'simple')
   const [busy, setBusy] = useState(false)
   const pick = TONES.find((t) => t.v === tone)!
-  const jj = isJuniorJobs(useStore.getState().business?.name)
+  const jj = isJuniorJobs(useStore.getState().business?.name, useStore.getState().business?.website?.url)
   const example = jj ? pick.ex : GENERIC[pick.v]
   const next = async () => {
     setBusy(true)

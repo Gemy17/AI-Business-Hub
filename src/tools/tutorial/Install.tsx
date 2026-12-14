@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { WhereToPaste } from '@/components/WhereToPaste'
 import { ManagerCard } from '@/components/ManagerCard'
 import { Check, ChevronDown, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -37,14 +38,7 @@ export function InstallPage() {
         <>
           <section className="card p-6">
             <h3 className="text-[15.5px] font-semibold">Where to paste it</h3>
-            <div className="mt-3 grid grid-cols-2 gap-3 text-[13.5px]">
-              {[
-                ['Your own web app', 'Paste it into index.html before </body>. If you also use Support AI, put the two lines next to each other.'],
-                ['WordPress', 'Use a plugin like “WPCode”: Code Snippets → Add Snippet → paste it → set it to the footer.'],
-                ['Wix / Squarespace', 'Settings → Custom code (Wix) or Code Injection (Squarespace) → paste into the footer.'],
-                ['Shopify', 'Online Store → Themes → Edit code → theme.liquid → paste before </body>.'],
-              ].map(([t, d]) => <div key={t} className="rounded-xl border border-line p-3.5"><p className="font-semibold">{t}</p><p className="mt-1 text-muted">{d}</p></div>)}
-            </div>
+            <div className="mt-3"><WhereToPaste extra="If you also use Support AI, put the two lines next to each other." /></div>
           </section>
           <section className="card p-6">
             <h3 className="text-[15.5px] font-semibold">Optional: for sites with logins</h3>

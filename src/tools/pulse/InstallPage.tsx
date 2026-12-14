@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { WhereToPaste } from '@/components/WhereToPaste'
 import { Check, ChevronDown, Copy, Globe } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/Controls'
@@ -28,14 +29,7 @@ export function InstallPage() {
         </button>
         {more && (
           <div className="mt-4 space-y-3">
-            <div className="grid grid-cols-2 gap-3 text-[13.5px]">
-              {[
-                ['Your own web app', 'Paste it into index.html before </body>. If you use Support AI or Tutorial AI too, put the lines next to each other.'],
-                ['WordPress', 'Use a plugin like “WPCode”: Code Snippets → Add Snippet → paste it → set it to the footer.'],
-                ['Wix / Squarespace', 'Settings → Custom code (Wix) or Code Injection (Squarespace) → paste into the footer.'],
-                ['Shopify', 'Online Store → Themes → Edit code → theme.liquid → paste before </body>.'],
-              ].map(([t, d]) => <div key={t} className="rounded-xl border border-line p-3.5"><p className="font-semibold">{t}</p><p className="mt-1 text-muted">{d}</p></div>)}
-            </div>
+            <WhereToPaste extra="If you use Support AI or Tutorial AI too, put the lines next to each other." />
             <p className="text-[13.5px] text-muted">Want to see it again after you’ve answered? Add <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">?pulse=show</code> to the end of any page address on your site.</p>
           </div>
         )}

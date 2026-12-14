@@ -7,6 +7,7 @@ import { Empty, Segmented } from '@/components/ui/Controls'
 import { Sheet } from '@/components/ui/Sheet'
 import { toast } from '@/components/ui/Toast'
 import { cn, timeAgo } from '@/lib/cn'
+import { desktop } from '@/lib/system'
 import { api, useLive, type KnowledgeItem } from './api'
 import { ACCEPT, readFileText } from './readFile'
 
@@ -87,7 +88,25 @@ export function AddKnowledge({ onAdded }: { onAdded: () => void }) {
   }
   const addWeb = async () => {
     setBusy(true)
-    try { const r = await api<{ chars: number }>('owner.read_website', { url: url.trim() }); setUrl(''); toast.success(`Read your website (about ${Math.max(1, Math.round(r.chars / 1800))} pages)`); onAdded() } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+    try {
+      // The desktop app reads the site in a real browser, so sites built with JavaScript (Lovable, Wix, React apps) come through too.
+      if (desktop?.scanWebsite) {
+        const r = await desktop.scanWebsite(url.trim())
+        if (r.ok && r.result.wall) throw new Error(`That site needs a ${r.result.wall === 'a sign-in page' ? '' : r.result.wall + ' '}sign-in first, so its pages can’t be read here. Sign in to it in Settings → Business → Website sign-ins instead.`)
+        const pages = r.ok ? r.result.pages.filter((p) => p.text.trim().length > 40) : []
+        const content = pages.map((p) => `Page: ${p.url}\n${p.title ? p.title + '\n' : ''}${p.text}`).join('\n\n')
+        if (content.length > 200) {
+          let host = url.trim()
+          try { host = new URL(/^https?:/i.test(host) ? host : 'https://' + host).hostname.replace(/^www\./, '') } catch { /* keep it */ }
+          await api('owner.knowledge_add', { kind: 'website', title: `Website: ${host}`, source: r.ok ? r.result.url : url.trim(), content })
+          setUrl(''); toast.success(`Read ${pages.length} page${pages.length === 1 ? '' : 's'} of your website`); onAdded()
+          return
+        }
+      }
+      const r = await api<{ chars: number }>('owner.read_website', { url: url.trim() })
+      if (!r.chars) throw new Error('No readable text came through from that website. Upload a file or paste the text instead.')
+      setUrl(''); toast.success(`Read your website (about ${Math.max(1, Math.round(r.chars / 1800))} pages)`); onAdded()
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
   }
 
   return (
@@ -109,7 +128,7 @@ export function AddKnowledge({ onAdded }: { onAdded: () => void }) {
         {mode === 'web' && (
           <div className="space-y-3">
             <Input label="Website address" placeholder="www.yourbusiness.com.au" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && url.trim() && addWeb()} />
-            <p className="text-[13px] text-muted">It reads that page and up to 11 linked pages on the same site. Some sites only show text inside a browser; if nothing comes through, upload a file or paste the text instead.</p>
+            <p className="text-[13px] text-muted">It reads that page and up to 9 linked pages on the same site, the way a browser shows them. If nothing comes through, upload a file or paste the text instead.</p>
             <Button full loading={busy} disabled={!url.trim()} onClick={addWeb}>Read website</Button>
           </div>
         )}

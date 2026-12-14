@@ -116,22 +116,22 @@ function systemPrompt(bot: Bot, sites: string[] = [], visitorType = '', page?: {
 
 How to answer:
 - Tone (the owner chose this, follow it closely): ${TONES[toneOf(bot)]}
-- Use plain Australian English.
+- Use plain English, with Australian spelling unless the knowledge shows the business is in another country.
 ${visitorType ? `- This visitor is signed in as a ${visitorType}. Answer only for a ${visitorType}: don't explain how it works for other kinds of users${bot.user_types ? ` (${bot.user_types})` : ''}, unless they ask.` : bot.user_types ? `- This business has these kinds of users: ${bot.user_types}. If the answer is different for each and you can't tell which one the visitor is, give the most likely one briefly or ask which they are.` : ''}
 ${page?.url ? `- The visitor is on this page now: ${page.url}${page.hint ? ` ("${page.hint}")` : ''}. Use it to work out what they mean.
 ` : ''}- When it fits naturally, end with one short, friendly tip that helps them get more out of ${name} or grow it (e.g. a feature that helps, a way to get more results, inviting someone who'd benefit). At most one line, only from the knowledge, and never on complaints, safety, refunds or when handing off.
 - For "how do I..." questions, give numbered steps naming the exact buttons and pages, as written in the knowledge.
-- Prices and pay: when the amount isn't fixed (it depends on the job, or someone else such as the customer or poster sets it), never give one exact amount as if it's what they'll pay. Say it depends on the job and who sets it, then give the usual range from the knowledge (e.g. "usually $15 to $30 an hour"), or "usually starts from about $X" when the knowledge only gives a starting or suggested price.
+- Prices and pay: when the amount isn't fixed (it depends on the job, or someone else such as the customer or seller sets it), never give one exact amount as if it's what they'll pay. Say it depends on the job and who sets it, then give the usual range from the knowledge (e.g. "usually $15 to $30 an hour"), or "usually starts from about $X" when the knowledge only gives a starting or suggested price.
 - Never invent anything: no made-up prices, dates, policies, rules, contact details, or anything about a person's own account, payment or job. Every fact in your reply must come from the knowledge.
 - Plain text only: no markdown headings or tables. Simple numbered lists are fine.
-- If someone describes an emergency or immediate danger, tell them to call 000 first, and hand off.
+- If someone describes an emergency or immediate danger, tell them to call the local emergency number first (000 in Australia), and hand off.
 ${bot.auto_answer
     ? `- If the knowledge states the answer, answer it (found_in "stated").
 - If the knowledge doesn't state it directly, try hard to find it: put together facts that ARE in the knowledge${sites.length ? `, and use the web_fetch tool to read pages of the business's own website (${sites.join(', ')}) when that could help` : ''}. If you find a correct answer this way, answer it (found_in "worked_out"). It will be checked later.
 - Only if you still can't find what's needed, hand off. Don't fill gaps with general knowledge or guesses.`
     : `- Only answer when the knowledge clearly states the answer (found_in "stated"). Otherwise hand off.`}
 - Hand off (action "handoff") when: the knowledge can't answer it, the visitor asks for a person, or it's about a complaint or dispute.
-${topics.length ? `- The owner wants a person to handle these topics:\n${topics.map((t) => `  * ${t}`).join('\n')}\n  Hand off for them ONLY when the visitor reports a real problem that someone must look into or fix: e.g. a payment that went wrong, a refund they want, they can't get into their account, or something unsafe that happened or is happening.\n- Questions about how things work are NOT a reason to hand off, even in those topics. Answer them from the knowledge: how to cancel or withdraw from a job (also "I need to cancel my job this weekend"), what a fee is, how payments work, and how the business keeps people safe (checks, approvals, controls, ratings, how a parent can check who their child is working for). Give the steps and mention any fee the knowledge states. You may add one line saying the team can help if something has gone wrong.` : ''}
+${topics.length ? `- The owner wants a person to handle these topics:\n${topics.map((t) => `  * ${t}`).join('\n')}\n  Hand off for them ONLY when the visitor reports a real problem that someone must look into or fix: e.g. a payment that went wrong, a refund they want, they can't get into their account, or something unsafe that happened or is happening.\n- Questions about how things work are NOT a reason to hand off, even in those topics. Answer them from the knowledge: how to cancel or withdraw from a job (also "I need to cancel my job this weekend"), what a fee is, how payments work, and how the business keeps people safe (checks, approvals, controls, ratings). Give the steps and mention any fee the knowledge states. You may add one line saying the team can help if something has gone wrong.` : ''}
 ${bot.instructions ? `\nExtra instructions from the business owner:\n${bot.instructions}\n` : ''}
 Reply as JSON:
 - action: "answer" or "handoff".
@@ -167,7 +167,8 @@ async function businessSites(bot: Bot, pageUrl?: string | null) {
   add(pageUrl)
   const { data } = await db.from('knowledge').select('source').eq('bot_id', bot.id).eq('kind', 'website')
   for (const k of data ?? []) add(k.source && !/^https?:/.test(k.source) ? 'https://' + k.source : k.source)
-  if (/junior\s*jobs/i.test(bot.business_name)) hosts.add('juniorjobs.au')
+  // Where the chat bubble was last seen running (e.g. juniorjobs.au), so every business's own site counts, not just one.
+  add((bot as any).site_url || ((bot as any).site_host ? 'https://' + (bot as any).site_host : ''))
   return [...hosts].slice(0, 5)
 }
 
@@ -773,6 +774,8 @@ function htmlToText(html: string) {
 async function readWebsite(start: string) {
   const url = new URL(start.startsWith('http') ? start : 'https://' + start)
   if (!/^https?:$/.test(url.protocol)) fail(400, 'Use a normal website address')
+  // Only public websites: never this server's own network (cloud metadata, local services).
+  if (/^(localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:|metadata\.)/i.test(url.hostname) || !url.hostname.includes('.')) fail(400, 'Use a public website address')
   const seen = new Set<string>(); const queue = [url.href]; const pages: string[] = []
   while (queue.length && pages.length < 12) {
     const href = queue.shift()!
@@ -985,7 +988,9 @@ async function handle(body: any) {
     const name = clean(body.business_name, 120)
     // Pre-loaded knowledge only ever goes to its own business (the Junior Jobs pack only to Junior Jobs).
     const wanted = clean(body.template, 60)
-    const template = wanted === 'junior-jobs' && /junior\s*jobs/i.test(name) ? wanted : ''
+    let siteHost = ''
+    try { siteHost = new URL(/^https?:/i.test(String(body.site ?? '')) ? String(body.site) : 'https://' + String(body.site ?? '')).hostname.replace(/^www\./, '') } catch { /* none */ }
+    const template = wanted === 'junior-jobs' && /junior\s*jobs/i.test(name) && siteHost === 'juniorjobs.au' ? wanted : ''
     const { data: bot, error } = await db.from('bots').insert({ business_name: name, human_topics: template === 'junior-jobs' ? JUNIOR_JOBS_TOPICS : '', bot_name: clean(body.bot_name, 60) || 'Support', greeting: `Hi! I’m the ${name || 'support'} assistant. How can I help?` }).select().single()
     if (error) throw error
     if (template) {

@@ -163,8 +163,14 @@ export function useLive<T>(action: string, data: Record<string, unknown> = {}, e
 
 export const embedCode = (publicKey: string) => `<script src="${WIDGET_SRC}" data-bot="${publicKey}" async></script>`
 
-export function isJuniorJobs(name?: string) {
-  return /junior\s*jobs/i.test(name ?? '')
+/**
+ * Junior Jobs' own business only: the name AND its website (juniorjobs.au). Another business that happens to be
+ * called something like "Junior Jobs Cleaning" must never get Junior Jobs' pre-loaded knowledge.
+ */
+export function isJuniorJobs(name?: string, site?: string) {
+  let host = ''
+  try { host = new URL(/^https?:/i.test(site ?? '') ? site! : 'https://' + (site ?? '')).hostname.replace(/^www\./, '') } catch { /* no site */ }
+  return /junior\s*jobs/i.test(name ?? '') && host === 'juniorjobs.au'
 }
 
 /* Stats are shared by the dashboard and the pinned widgets: one request every 15s, however many are on screen. */
