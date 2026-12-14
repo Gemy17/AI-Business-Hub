@@ -10,7 +10,7 @@ import { persist } from 'zustand/middleware'
 
 export const API_URL: string = import.meta.env.VITE_PULSE_API || 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
 // ?v= skips copies browsers saved of an older script. Keep it in step with VERSION in widget/visitor-pulse.js.
-export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=6'
+export const SCRIPT_SRC = 'https://cdn.jsdelivr.net/gh/Gemy17/AI-Business-Hub@main/widget/visitor-pulse.js?v=7'
 
 export type ChoiceAction = 'go' | 'say'
 export interface Choice {

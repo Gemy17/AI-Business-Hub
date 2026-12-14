@@ -191,7 +191,7 @@ function BusinessDesign() {
     const cur = useStore.getState().business!
     if (site.wall) {
       // Only the platform's sign-in page could be seen: drop anything taken from it, use the logo's colours.
-      update({ brand: await brandFromLogo(cur), website: { url: site.url, description: '', pages: [], scannedAt: site.scannedAt } })
+      update({ brand: await brandFromLogo(cur), website: { url: site.url, description: '', pages: [], scannedAt: site.scannedAt, wall: site.wall } })
       applyLogoLook()
       setTimeout(() => { setBuilding(null); toast.info(wallMessage(cur.name, site.wall!)) }, 400)
       return
@@ -290,10 +290,10 @@ function WebsiteSettings() {
     setBusy(true)
     const r = await desktop.scanWebsite(url.trim())
     setBusy(false)
-    if (!r.ok) { toast.error('Couldn’t open that website'); return }
+    if (!r.ok) { toast.error(/parked|robot check|isn’t showing a page/i.test(r.error) ? r.error : 'Couldn’t open that website. Check the address and try again.'); return }
     const site = r.result
     if (site.wall) {
-      update({ brand: await brandFromLogo(b), website: { url: site.url, description: '', pages: [], scannedAt: site.scannedAt } })
+      update({ brand: await brandFromLogo(b), website: { url: site.url, description: '', pages: [], scannedAt: site.scannedAt, wall: site.wall } })
       applyLogoLook()
       toast.info(wallMessage(b.name, site.wall))
       return

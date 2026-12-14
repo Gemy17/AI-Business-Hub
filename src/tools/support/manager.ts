@@ -107,7 +107,8 @@ const HEDGED = /depend|set by|usually|from about|starts? (at|from)|around|betwee
 /** Who sets the price, from the info ("Posters set the final pay" -> "Poster"). */
 function priceSetter(knowledge: string) {
   const m = /\b([A-Z][a-z]{2,20}?)s? (?:set|sets|choose|chooses|decide|decides) the (?:final )?(?:pay|price|rate)/.exec(knowledge) ?? /set by the ([A-Z][a-z]{2,20})/.exec(knowledge)
-  return m ? m[1] : ''
+  // "You set the price" or "We set the rates" isn't someone to name ("set by the You").
+  return m && !/^(you|we|they|i|it|he|she|our|your|their|this|that|the|who)$/i.test(m[1]!) ? m[1]! : ''
 }
 /**
  * A price answer that states one fixed amount, when the info says prices aren't fixed, misleads customers

@@ -23,6 +23,7 @@ const STATES = [
   ['NSW', 'New South Wales'], ['VIC', 'Victoria'], ['QLD', 'Queensland'], ['WA', 'Western Australia'],
   ['SA', 'South Australia'], ['TAS', 'Tasmania'], ['ACT', 'Australian Capital Territory'], ['NT', 'Northern Territory'],
   ['AUS', 'All of Australia or online'],
+  ['INTL', 'Outside Australia'],
 ] as const
 const INDUSTRY = [
   { v: 'Building & construction', icon: HardHat }, { v: 'Trades & home services', icon: Wrench },
@@ -67,6 +68,7 @@ export function Onboarding() {
   const [step, setStep] = useState(0)
   const [dir, setDir] = useState(1)
   const [finishing, setFinishing] = useState(false)
+  useState(() => { autoFilled.current = {} })
   const [d, setD] = useState<Data>({ siteUrl: '', name: '', industry: '', about: '', abn: '', state: '', buildTypes: [], teamSize: '', helpWith: [], currentTools: [], interested: [] })
   const set = (p: Partial<Data>) => setD((x) => ({ ...x, ...p }))
   const first = user?.name.split(' ')[0] ?? ''
@@ -106,7 +108,7 @@ export function Onboarding() {
       setSetting('design', useDesign ? 'business' : 'hub')
       if (logoTheme) setTheme(logoTheme.native)
       else if (useDesign && preview) setTheme(preview.native)
-      complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt } : undefined, brand, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, logoWide: d.logoWide, logoReady: !!d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
+      complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt, ...(d.site.wall ? { wall: d.site.wall } : {}) } : undefined, brand, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, logoWide: d.logoWide, logoReady: !!d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
       nav('/', { replace: true })
       toast.success(useDesign ? `Your Hub is set up in ${d.name.trim()}’s style` : 'Your business is all set up')
     }, Math.max(0, (useDesign ? 3200 : 2400) - (Date.now() - started)))
@@ -168,7 +170,7 @@ export function Onboarding() {
               )}
               <div className="min-w-0">
                 <p className="truncate text-[15px] font-semibold">{d.name.trim() || 'Your business'}</p>
-                <p className="truncate text-[12.5px] text-white/50">{(d.state === 'AUS' ? 'Australia-wide' : d.state) || 'Your details appear here'}</p>
+                <p className="truncate text-[12.5px] text-white/50">{(d.state === 'AUS' ? 'Australia-wide' : d.state === 'INTL' ? 'Outside Australia' : d.state) || 'Your details appear here'}</p>
               </div>
             </div>
             {(d.industry || d.teamSize) && (
@@ -229,13 +231,20 @@ function StepBody({ k, d, set }: { k: string; d: Data; set: (p: Partial<Data>) =
     case 'abn':
       return <Input large autoFocus inputMode="numeric" placeholder="12 345 678 901" value={d.abn} onChange={(e) => set({ abn: fmtAbn(e.target.value) })} hint="11 digits, on your ABN registration." />
     case 'state':
-      return <div className="grid grid-cols-2 gap-2.5">{STATES.map(([c, n], i) => <motion.div key={c} {...st(i)} className={c === 'AUS' ? 'col-span-2' : ''}><OptionCard selected={d.state === c} onClick={() => set({ state: c })} sub={n}>{c === 'AUS' ? 'Australia-wide' : c}</OptionCard></motion.div>)}</div>
+      return <div className="grid grid-cols-2 gap-2.5">{STATES.map(([c, n], i) => <motion.div key={c} {...st(i)} className={c === 'AUS' || c === 'INTL' ? 'col-span-2' : ''}><OptionCard selected={d.state === c} onClick={() => set({ state: c })} sub={c === 'INTL' ? 'Another country' : n}>{c === 'AUS' ? 'Australia-wide' : c === 'INTL' ? 'Outside Australia' : c}</OptionCard></motion.div>)}</div>
     case 'logo':
       return (
         <div className="flex items-center gap-6">
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => {
             const f = e.target.files?.[0]; if (!f) return
-            const r = new FileReader(); r.onload = async () => { const p = await prepareLogo(r.result as string); set(p ? { logo: p.logo, logoWide: p.logoWide } : { logo: r.result as string, logoWide: undefined }) }; r.readAsDataURL(f)
+            e.target.value = ''
+            if (f.size > 15_000_000) { toast.error('That image is too big. Use one under 15 MB.'); return }
+            const r = new FileReader(); r.onload = async () => {
+              const p = await prepareLogo(r.result as string)
+              // Can't be drawn (for example an iPhone HEIC photo): ask for a PNG or JPG instead of saving a broken image.
+              if (!p) { toast.error('Couldn’t read that image. Try a PNG or JPG.'); return }
+              set({ logo: p.logo, logoWide: p.logoWide })
+            }; r.readAsDataURL(f)
           }} />
           <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }} onClick={() => fileRef.current?.click()} className="focus-ring grid h-36 w-36 shrink-0 place-items-center overflow-hidden rounded-[30px] border-2 border-dashed border-line bg-subtle transition-colors hover:border-ink/30">
             {d.logo ? <img src={d.logo} alt="Logo" className="h-full w-full object-cover" /> : <span className="flex flex-col items-center gap-2 text-muted"><ImagePlus className="h-7 w-7" /><span className="text-[13px] font-medium">Choose image</span></span>}
@@ -303,24 +312,45 @@ function Finishing({ name, logo, design }: { name: string; logo?: string; design
 }
 
 const fmtPages = (n?: number) => `${n ?? 0} page${n === 1 ? '' : 's'}`
+/** Which answers the last website read filled in (kept outside the step so it survives going back and forth). */
+const autoFilled: { current: Partial<Record<'name' | 'about' | 'industry' | 'state' | 'logo', boolean>> } = { current: {} }
+/** Takes what people paste ("  WWW.Acme.com.au/ ", "acme.com.au/contact?x=1") as a web address. */
+const cleanUrl = (u: string) => u.trim().replace(/^<|>$/g, '').replace(/\s+/g, '')
+function looksLikeUrl(u: string) {
+  const v = cleanUrl(u)
+  if (!v || /\s/.test(u.trim())) return false
+  try { const x = new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v); return /^https?:$/.test(x.protocol) && /\.[a-z\u00a1-\uffff]{2,}$/i.test(x.hostname) } catch { return false }
+}
+/** A plain reason the website couldn't be read. */
+function scanError(e: string) {
+  if (/parked|for-sale|robot check|isn’t showing a page/i.test(e)) return e
+  if (/ERR_NAME_NOT_RESOLVED|NAME_NOT_RESOLVED|ENOTFOUND/i.test(e)) return 'We couldn’t find a website at that address. Check the spelling (for example yourbusiness.com.au).'
+  if (/CERT|SSL/i.test(e)) return 'That website’s security certificate has a problem, so it couldn’t be opened safely. Try the address with www. in front, or skip this step.'
+  if (/timeout|TIMED_OUT/i.test(e)) return 'That website took too long to open. Try again, or skip this step.'
+  if (/CONNECTION_REFUSED|CONNECTION_RESET|INTERNET_DISCONNECTED|NETWORK/i.test(e)) return 'We couldn’t reach that website. Check your internet connection and try again.'
+  return 'We couldn’t open that website. Check the address and try again.'
+}
 
 function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
   const [url, setUrl] = useState(d.siteUrl)
   const [state, setState] = useState<'idle' | 'scanning' | 'error'>('idle')
   const [prog, setProg] = useState<ScanProgress | null>(null)
   const [error, setError] = useState('')
+  const auto = autoFilled
   const canScan = !!desktop?.scanWebsite
-  const valid = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/.*)?$/i.test(url.trim())
+  const valid = looksLikeUrl(url)
 
   const scan = async () => {
     if (!valid || !desktop?.scanWebsite) return
     setState('scanning'); setError(''); setProg({ step: 'opening' })
     const off = desktop.onScanProgress?.((p) => setProg(p))
-    const r = await desktop.scanWebsite(url.trim())
+    const r = await desktop.scanWebsite(cleanUrl(url))
     off?.()
-    if (!r.ok) { setState('error'); setError('We couldn’t open that website. Check the address and try again.'); return }
+    if (!r.ok) { setState('error'); setError(scanError(r.error)); return }
     const site = r.result
     const found = !d.logo && site.logo ? await prepareLogo(site.logo) : null
+    // Remember what came from this website, so "Change" can take it away again.
+    auto.current = { name: !d.name, about: !d.about, industry: !d.industry, state: !d.state, logo: !d.logo }
     const allText = site.pages.map((p) => p.text).join('\n')
     set({
       site, siteUrl: url.trim(),
@@ -329,7 +359,7 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
       industry: d.industry || guessIndustry(allText),
       abn: d.abn || (site.abn ? site.abn.replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4') : ''),
       state: d.state || site.state,
-      ...(d.logo ? {} : found ? { logo: found.logo, logoWide: found.logoWide } : site.logo ? { logo: site.logo } : {}),
+      ...(d.logo ? {} : found ? { logo: found.logo, logoWide: found.logoWide } : {}),
     })
     setState('idle')
   }
@@ -347,7 +377,12 @@ function WebsiteStep({ d, set }: { d: Data; set: (p: Partial<Data>) => void }) {
             <p className="truncate text-[17px] font-semibold tracking-tightish">{site.name}</p>
             <p className="truncate text-[13px] text-muted">{site.url.replace(/^https?:\/\//, '')} · {fmtPages(site.pages.length)}</p>
           </div>
-          <button onClick={() => set({ site: undefined, design: undefined })} className="text-[13px] font-medium text-muted hover:text-ink">Change</button>
+          <button onClick={() => {
+            // A different website: drop what this one filled in (the owner's own answers stay).
+            const a = auto.current
+            set({ site: undefined, design: undefined, ...(a.name ? { name: '' } : {}), ...(a.about ? { about: '' } : {}), ...(a.industry ? { industry: '' } : {}), ...(a.state ? { state: '' } : {}), ...(a.logo ? { logo: undefined, logoWide: undefined } : {}) })
+            auto.current = {}
+          }} className="text-[13px] font-medium text-muted hover:text-ink">Change</button>
         </div>
         {site.wall ? (
           <p className="p-5 text-[14px] text-muted">Your site needs a {site.wall === 'a sign-in page' ? '' : `${site.wall} `}sign-in first, so we only saw {site.wall === 'a sign-in page' ? 'the sign-in page' : `${site.wall}’s page`}, not yours. We won’t use its colours. Add your logo in a later step and we’ll make your colours from it.</p>

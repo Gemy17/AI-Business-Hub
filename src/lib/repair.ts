@@ -54,7 +54,7 @@ export function useBusinessRepairs() {
       const wall = w && w.pages.length ? savedWall(w.url, w.pages) : null
       if (w && wall) {
         const cur = useStore.getState().business!
-        updateBusiness({ brand: await brandFromLogo(cur), website: { ...w, description: '', pages: [] } })
+        updateBusiness({ brand: await brandFromLogo(cur), website: { ...w, description: '', pages: [], wall } })
         applyLogoLook()
         toast.info(wallMessage(cur.name, wall))
         return

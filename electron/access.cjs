@@ -114,13 +114,26 @@ const LOOK = `(() => {
   const BTN = 'button, [role=button], a, input[type=submit], input[type=button]'
   const provs = []
   for (const b of document.querySelectorAll(BTN)) { if (!vis(b)) continue; const t = clean(b.innerText || b.value || b.getAttribute('aria-label')); const m = /(?:continue|sign ?in|log ?in|sign ?up)? ?with (google|apple|microsoft|facebook)/i.exec(t); if (m && !provs.includes(m[1].toLowerCase())) provs.push(m[1].toLowerCase()) }
-  const loginLink = [...document.querySelectorAll(BTN)].filter(vis).find((b) => /^(log ?in|sign ?in|login|signin|my account|member login|account)$/i.test(clean(b.innerText || b.value || b.getAttribute('aria-label'))))
+  // A clear "Log in" button or link ("Login / Register", "Client login", "Sign in to your account"). "Account" alone also shows when signed in, so it's weaker.
+  const LOGIN_WORDS = /^(log ?in|sign ?in|login|signin|member login|client login|customer login|members? area|client portal|portal login|log ?in\\s*\\/\\s*(sign ?up|register|join)|(sign ?up|register|join)\\s*\\/\\s*log ?in|sign ?in\\s*\\/\\s*(sign ?up|register|join)|(sign ?up|register)\\s*(\\/|or)\\s*sign ?in|(log|sign) ?in to (your )?account|already have an account\\??\\s*(log|sign) ?in)$/i
+  const btnText = (b) => clean(b.innerText || b.value || b.getAttribute('aria-label'))
+  const loginLink = [...document.querySelectorAll(BTN)].filter(vis).find((b) => LOGIN_WORDS.test(btnText(b)))
+  const accountLink = !loginLink && [...document.querySelectorAll(BTN)].filter(vis).find((b) => /^(my account|account|get started|start now)$/i.test(btnText(b)))
   const logout = [...document.querySelectorAll(BTN)].some((b) => /^(log ?out|sign ?out|logout|signout)$/i.test(clean(b.innerText || b.getAttribute('aria-label'))))
   const alert = [...document.querySelectorAll('[role=alert], [aria-live=assertive], .error, .alert-danger, [class*=error i], [class*=invalid i]')].filter(vis).map((e) => clean(e.innerText)).find((t) => t.length > 3 && t.length < 200) || ''
   const blocked = /this browser or app may not be secure|couldn.t sign you in|unusual activity|are you a robot|verify you are human|captcha/i.test(low) || !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"]')
   const chooser = /choose an account|use another account/i.test(low)
+  // Signed in with a link sent by email ("Check your email, we sent you a magic link"): nothing to type here.
+  const linkSent = !inputs.some((e) => isOtp(e)) && /(check your (email|inbox)|we('ve| have)? (just )?(sent|emailed) (you )?(a|an|the) (magic |secure |sign.?in |log.?in |login |verification )?link|(magic|sign.?in|login|log.?in) link (has been|was) sent|click (on )?the link (in|we sent))/.test(low)
+  // A sign-up form (not the sign-in): its own heading, or two password boxes (password + confirm).
+  const signup = (/^(sign ?up|create (an |your )?account|register|join( us)?|get started)\\b/i.test(heading) || pass.length >= 2) && !/^(log ?in|sign ?in|welcome back)/i.test(heading)
+  const toSignIn = signup && [...document.querySelectorAll(BTN + ', [role=tab]')].filter(vis).some((b) => /^(log ?in|sign ?in|already have an account\\??( (log|sign) ?in)?)$/i.test(btnText(b)))
+  // In-between screens after signing in ("Stay signed in?", "Save a passkey", "Remember this device").
+  const interstitial = !inputs.filter((e) => !/^(checkbox|radio)$/i.test(e.type)).length && /(stay signed in|save (a |your )?passkey|create a passkey|use a passkey|simplify (your )?sign.?in|save (your )?password|remember this (device|browser|computer)|trust this (device|browser|computer)|add (a )?(recovery|phone|backup)|keep me signed in|don.t show this again)/.test(low)
   const emailBox = inputs.some((e) => !isPass(e) && !isOtp(e) && isEmail(e) && !e.value)
-  return { url: location.href, host: location.hostname, textLen: text.length, kind, boxes, emailBox, heading, creating, providers: provs, hasLoginLink: !!loginLink, logout, alert, blocked, chooser, inputs: inputs.length, title: document.title }
+  const phone = inputs.some((e) => e.type === 'tel' || /phone|mobile/.test(lab(e))) && !inputs.some((e) => e.type === 'email')
+  if (!kind && phone) kind = 'email'
+  return { url: location.href, host: location.hostname, textLen: text.length, kind, boxes, emailBox, heading, creating, providers: provs, hasLoginLink: !!loginLink, weakLogin: !!accountLink, logout, alert, blocked, chooser, linkSent, signup, toSignIn, interstitial, phone, inputs: inputs.length, title: document.title }
 })()`
 
 // Fills the box the screen asks for, then presses its button (or Enter).
@@ -139,7 +152,7 @@ const FILL = (kind, value, email) => `(async () => {
     target = singles[singles.length - 1]
   } else {
     const pick = {
-      email: (e) => e.type === 'email' || /e-?mail|user ?name|username|login|identifier|\\buser\\b|account/.test(lab(e)),
+      email: (e) => e.type === 'email' || e.type === 'tel' || /e-?mail|user ?name|username|login|identifier|\\buser\\b|account|phone|mobile/.test(lab(e)),
       password: (e) => e.type === 'password',
       pin: (e) => /\\bpin\\b/.test(lab(e)) || e.type === 'password',
       code: (e) => /one-time-code/.test(e.autocomplete) || /otp|code|token|verif|totp|passcode|pin/.test(lab(e)),
@@ -168,8 +181,14 @@ const FILL = (kind, value, email) => `(async () => {
 const CLICK = (what) => `(() => {
   const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden' }
   const clean = (s) => String(s || '').replace(/\\s+/g, ' ').trim()
-  const re = ${what === 'login' ? '/^(log ?in|sign ?in|login|signin|my account|member login|account)$/i' : `new RegExp('with ' + ${JSON.stringify(what)}, 'i')`}
-  const b = [...document.querySelectorAll('button, [role=button], a, input[type=submit], input[type=button]')].filter(vis).find((e) => re.test(clean(e.innerText || e.value || e.getAttribute('aria-label'))))
+  const re = ${what === 'login' ? "/^(log ?in|sign ?in|login|signin|member login|client login|customer login|members? area|client portal|portal login|log ?in\\s*\\/\\s*(sign ?up|register|join)|(sign ?up|register|join)\\s*\\/\\s*log ?in|sign ?in\\s*\\/\\s*(sign ?up|register|join)|(sign ?up|register)\\s*(\\/|or)\\s*sign ?in|(log|sign) ?in to (your )?account|already have an account\\??\\s*(log|sign) ?in)$/i"
+    : what === 'account' ? '/^(my account|account|get started|start now)$/i'
+    : what === 'signin-tab' ? '/^(log ?in|sign ?in|already have an account\\??( (log|sign) ?in)?)$/i'
+    : what === 'later' ? '/^(yes|no|not now|skip|skip for now|maybe later|remind me later|continue|ok|okay|done|no,? thanks|cancel)$/i'
+    : `new RegExp('with ' + ${JSON.stringify(what)}, 'i')`}
+  const list = [...document.querySelectorAll('button, [role=button], [role=tab], a, input[type=submit], input[type=button]')].filter(vis)
+  // "Stay signed in?" is answered Yes (it keeps the test account signed in); other in-between screens are skipped.
+  const b = ${what === 'later' ? "list.find((e) => /^(yes)$/i.test(clean(e.innerText || e.value)) && /stay signed in|keep me signed in/i.test(document.body.innerText)) || list.find((e) => /^(not now|skip|skip for now|maybe later|remind me later|no,? thanks|cancel)$/i.test(clean(e.innerText || e.value))) || list.find((e) => re.test(clean(e.innerText || e.value || e.getAttribute('aria-label'))))" : "list.find((e) => re.test(clean(e.innerText || e.value || e.getAttribute('aria-label'))))"}
   if (!b) return false
   b.click(); return true
 })()`
@@ -217,13 +236,13 @@ async function findLogin(win, url) {
     const s = await look(wc)
     if (!s) break
     if (s.kind || s.providers.length) return { screen: s, loginUrl: wc.getURL() }
-    if (!s.hasLoginLink) break
-    await run(wc, CLICK('login')).catch(() => false)
+    if (!s.hasLoginLink && !s.weakLogin) break
+    await run(wc, CLICK(s.hasLoginLink ? 'login' : 'account')).catch(() => false)
     await settle(wc)
   }
   // Common addresses, if no button led there.
   const origin = new URL(normUrl(url)).origin
-  for (const p of ['/login', '/signin', '/sign-in', '/auth/login', '/account/login', '/log-in']) {
+  for (const p of ['/login', '/signin', '/sign-in', '/auth', '/auth/login', '/auth/sign-in', '/account/login', '/log-in', '/my-account', '/user/login', '/users/sign_in', '/members/login', '/wp-login.php', '/app', '/dashboard', '/account']) {
     await win.loadURL(origin + p).catch(() => {})
     await settle(wc, 1500)
     const s = await look(wc)
@@ -305,17 +324,25 @@ function makeWin(key, show) {
   return win
 }
 
+// Shared hosting addresses: two different apps on lovable.app aren't the same site.
+const SHARED_HOST = /^(lovable\.app|lovableproject\.com|vercel\.app|netlify\.app|github\.io|web\.app|firebaseapp\.com|herokuapp\.com|onrender\.com|pages\.dev|workers\.dev|replit\.app|repl\.co|bolt\.host|base44\.app|zite\.app|fillout\.com|wixsite\.com|squarespace\.com|webflow\.io|bubbleapps\.io|glide\.page|softr\.app|framer\.app|framer\.website|myshopify\.com|wordpress\.com|blogspot\.com|carrd\.co|godaddysites\.com|square\.site|weebly\.com|azurewebsites\.net|amplifyapp\.com|fly\.dev|railway\.app)$/i
+const siteOf = (host) => { const h = String(host).toLowerCase().replace(/^www\./, ''); const parts = h.split('.'); const two = parts.slice(-2).join('.'); if (SHARED_HOST.test(two)) return h; const cc = /^(com|net|org|edu|gov|co|asn|id)\.[a-z]{2}$/.test(two); return parts.slice(cc ? -3 : -2).join('.') }
+/** Same website, counting its other parts (www.monee.com.au and app.monee.com.au). */
+function sameSite(url, origin) { try { return siteOf(new URL(url).hostname) === siteOf(new URL(origin).hostname) } catch { return false } }
+
 /** Is this user signed in? We're back on the site, no sign-in boxes, and not on a sign-in page. */
 function looksSignedIn(s, origin, loginUrl) {
   if (!s) return false
-  let onSite = false
-  try { onSite = new URL(s.url).origin === origin } catch {}
-  if (!onSite) return false
-  if (/\bpin\b|verify|otp|2fa|mfa|two-factor|passcode/i.test(new URL(s.url).pathname)) return false
+  if (!sameSite(s.url, origin)) return false
+  if (/\bpin\b|verify|otp|2fa|mfa|two-factor|passcode|magic-?link/i.test(new URL(s.url).pathname)) return false
+  if (s.linkSent || s.interstitial) return false
   if (s.logout && !s.kind) return true
   if (s.kind || s.providers.length || s.hasLoginLink) return false
   const p = new URL(s.url).pathname
-  return !LOGIN_PATH.test(p) && s.url.split('#')[0] !== String(loginUrl).split('#')[0]
+  if (LOGIN_PATH.test(p) && !(s.textLen > 300 && /welcome|account/i.test(p) && !/log-?in|sign-?in|auth|register|sign-?up/i.test(p))) return false
+  // Many web apps keep the same address after signing in (the sign-in form at "/" turns into the app): count it once real words show.
+  if (s.url.split('#')[0] === String(loginUrl).split('#')[0]) return s.textLen > 150 && !s.weakLogin
+  return true
 }
 
 /** Watches a "signed in" page for a few seconds. Returns null if it stays signed in, or the new screen if it moved on (e.g. to a PIN). */
@@ -335,10 +362,11 @@ async function steady(wc, r) {
 }
 
 const ASK = {
-  email: 'What email does this account sign in with?',
+  email: 'What email (or username or phone number) does this account sign in with?',
   password: 'The site is asking for this account’s password.',
-  code: 'The site sent a code to this account’s email. Check the inbox and type the code here.',
+  code: 'The site is asking for a code. It’s usually sent to the account’s email or phone, or shown in an authenticator app. Type it here.',
   pin: 'The site is asking for this account’s PIN.',
+  link: 'The site emailed this account a sign-in link. Open that email, copy the link (right-click the button, then Copy link) and paste it here.',
 }
 
 /**
@@ -380,6 +408,25 @@ async function advance(key) {
       if (!ok) return showManual(r, 'Please choose the account in the window that just opened.')
       continue
     }
+    // The site emailed a sign-in link: the owner pastes it here, and we open it in this account's window.
+    if (s.linkSent && !s.kind) {
+      if (r.link) { const l = r.link; r.link = ''; await w.loadURL(l).catch(() => {}); continue }
+      return { state: 'need', need: 'link', message: ASK.link }
+    }
+    // "Stay signed in?", "Save a passkey" and the like: answer them and carry on.
+    if (s.interstitial && !s.kind && (r.tries.later || 0) < 3) {
+      r.tries.later = (r.tries.later || 0) + 1
+      await run(wc, CLICK('later')).catch(() => false)
+      await sleep(1200)
+      continue
+    }
+    // Landed on the sign-up form: switch to signing in (never make a new account by mistake).
+    if (s.signup && s.toSignIn && (r.tries.tab || 0) < 2) {
+      r.tries.tab = (r.tries.tab || 0) + 1
+      await run(wc, CLICK('signin-tab')).catch(() => false)
+      await sleep(1000)
+      continue
+    }
     // A setup screen that happens to have an email or name box isn't the sign-in.
     try {
       const pth = new URL(s.url).pathname
@@ -399,7 +446,7 @@ async function advance(key) {
         await sleep(1500)
         continue
       }
-      if (s.hasLoginLink && r.tries.link < 2) { r.tries.link++; await run(wc, CLICK('login')).catch(() => false); continue }
+      if ((s.hasLoginLink || s.weakLogin) && r.tries.link < 2) { r.tries.link++; await run(wc, CLICK(s.hasLoginLink ? 'login' : 'account')).catch(() => false); continue }
       r.tries.blank = (r.tries.blank || 0) + 1
       if (r.tries.blank > 3) return showManual(r, 'I couldn’t tell what this screen wants. Please finish signing in in the window that just opened.')
       await sleep(1500)
@@ -458,7 +505,7 @@ async function start({ key, url, loginUrl, provider, checkUrl, typeName }) {
       closeRun(key); return { state: 'done', url: s.url, already: true }
     }
     // Still signed in, but the site wants a PIN or code first: carry on from here.
-    if (s && s.kind && s.kind !== 'email' && new URL(s.url).origin === origin) return advance(key)
+    if (s && s.kind && s.kind !== 'email' && sameSite(s.url, origin)) return advance(key)
   }
   if (loginUrl) {
     await win.loadURL(normUrl(loginUrl)).catch(() => {})
@@ -489,6 +536,14 @@ async function answer({ key, kind, value, force }) {
     const mail = v.toLowerCase()
     const other = [...new Set([...Object.keys(readAll()), ...mem.keys()])].find((k) => k !== key && k !== 'probe' && getSecret(k).email === mail)
     if (other) return { state: 'need', need: 'email', message: ASK.email, error: `You already used this email for ${other.replace(/^type-/, '').replace(/-/g, ' ')}. Each type of user needs its own account. Type a different one, or press Next again to use it anyway.`, same: true }
+  }
+  if (kind === 'link') {
+    // Only a link to this website (or the sign-in service it sent the email from) is opened.
+    let u
+    try { u = new URL(v) } catch { return { state: 'need', need: 'link', message: ASK.link, error: 'That doesn’t look like a link. Copy the whole link from the email and paste it here.' } }
+    if (!/^https?:$/.test(u.protocol)) return { state: 'need', need: 'link', message: ASK.link, error: 'That doesn’t look like a web link.' }
+    r.link = u.href
+    return advance(key)
   }
   if (kind === 'code') r.code = v.replace(/\s+/g, '')
   else setSecret(key, { [kind]: kind === 'email' ? v.toLowerCase() : v })
@@ -567,7 +622,7 @@ function manual({ key }) {
       const main = r.win
       let s = null
       if (!main.isDestroyed()) { await settle(main.webContents, 800); s = await look(main.webContents) }
-      const ok = looksSignedIn(s, r.origin, r.loginUrl) || (s && s.url && new URL(s.url).origin === r.origin && !s.kind && !s.providers.length && !s.hasLoginLink)
+      const ok = looksSignedIn(s, r.origin, r.loginUrl) || (s && s.url && sameSite(s.url, r.origin) && !s.kind && !s.providers.length && !s.hasLoginLink)
       closeRun(key)
       resolve(ok ? { state: 'done', url: s.url } : { state: 'manual', message: 'It doesn’t look signed in yet. Try again.', failed: true })
     }
@@ -593,8 +648,9 @@ function cancel(key) { closeRun(key); return true }
 const { explore } = require('./explore.cjs')
 /** Reads every page this type of user sees, in their signed-in session. */
 async function read({ key, start, url, publicPages }, progress) {
-  const origin = new URL(normUrl(url || start)).origin
+  // Read the part of the site they landed on after signing in (it may be app.yoursite.com, not www.yoursite.com).
+  const origin = new URL(normUrl(start || url)).origin
   return explore({ session: ses(key), start: normUrl(start || url), origin, publicPages: publicPages || [] }, progress)
 }
 
-module.exports = { probe, start, answer, setupAnswer, back, manual, cancel, hints, forget, canEncrypt, partition, read }
+module.exports = { probe, start, answer, setupAnswer, back, manual, cancel, hints, forget, canEncrypt, partition, read, _test: { LOOK, CLICK, looksSignedIn, sameSite } }

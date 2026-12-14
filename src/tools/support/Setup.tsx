@@ -21,9 +21,11 @@ export function EnsureBot({ children }: { children: React.ReactNode }) {
     setBusy(true); setError(undefined)
     try {
       const name = business?.name ?? ''
+      const jj = isJuniorJobs(name, business?.website?.url)
       const r = await api<{ owner_secret: string; bot: Bot }>('bot.create', {
         business_name: name,
-        template: isJuniorJobs(name) ? 'junior-jobs' : undefined,
+        template: jj ? 'junior-jobs' : undefined,
+        site: business?.website?.url ?? '',
       })
       useSupport.getState().set({ secret: r.owner_secret, bot: r.bot })
       // Start the chat bubble in the business's brand colour.
@@ -52,7 +54,7 @@ export function EnsureBot({ children }: { children: React.ReactNode }) {
         <>
           <Loader2 className="h-7 w-7 animate-spin text-accent" />
           <p className="mt-4 text-[17px] font-semibold">Setting up your assistant…</p>
-          <p className="mt-1 text-[14.5px] text-muted">{isJuniorJobs(business?.name) ? 'Loading everything it knows about Junior Jobs.' : 'This takes a few seconds.'}</p>
+          <p className="mt-1 text-[14.5px] text-muted">{isJuniorJobs(business?.name, business?.website?.url) ? 'Loading everything it knows about Junior Jobs.' : 'This takes a few seconds.'}</p>
         </>
       )}
     </motion.div>

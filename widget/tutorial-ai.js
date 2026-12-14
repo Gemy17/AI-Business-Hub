@@ -9,7 +9,7 @@
  */
 (function () {
   'use strict'
-  var VERSION = 8
+  var VERSION = 9
   // The Hub's preview injects this script with window.__TUTORIAL_AI_PREVIEW set. That copy takes over;
   // a copy already on the page steps aside, and a copy that loads later does nothing.
   var PREVIEW = window.__TUTORIAL_AI_PREVIEW && !window.__TAI_PREVIEW_ON ? window.__TUTORIAL_AI_PREVIEW : null
@@ -480,12 +480,25 @@
     // Type not given by the site: tell user types apart by the page they land on.
     return !!t.start_path && t.start_path !== '/' && pathMatches(t.start_path, currentPath())
   }
+  // Signed in, without the site telling us: the sign-in services most web apps use leave a mark in the browser
+  // (Supabase, which Lovable apps use, Firebase, Auth0, Amazon Cognito), or the page shows a Log out button.
+  function looksSignedIn() {
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i) || ''
+        if (/^sb-.+-auth-token$|^firebase:authUser:|@@auth0spajs@@|^CognitoIdentityServiceProvider\..+\.LastAuthUser$|^supabase\.auth\.token$/.test(k) && (localStorage.getItem(k) || '').length > 20) return true
+      }
+    } catch (e) {}
+    var els = document.querySelectorAll('button, a, [role="menuitem"], [role="button"]')
+    for (var j = 0; j < els.length && j < 800; j++) if (/^\s*(log ?out|sign ?out|logout|signout)\s*$/i.test(els[j].textContent || '')) return true
+    return false
+  }
   function eligible(t) {
     if (t.done || localDone(t)) return false
     if (!typeMatches(t)) return false
     if (t.start_when === 'manual') return false
     if (t.start_when === 'first_login') {
-      var signedIn = !!user.id || (!!t.start_path && t.start_path !== '/' && pathMatches(t.start_path, currentPath()))
+      var signedIn = !!user.id || (!!t.start_path && t.start_path !== '/' && pathMatches(t.start_path, currentPath())) || ((!t.start_path || t.start_path === '/') && looksSignedIn())
       if (!signedIn) return false
     }
     // Start on its first page (or its start page).

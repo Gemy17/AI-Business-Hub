@@ -1,4 +1,5 @@
 import { ManagerCard } from '@/components/ManagerCard'
+import { WhereToPaste } from '@/components/WhereToPaste'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { AlertTriangle, Check, ChevronDown, Copy, MessageCircle, Sparkles } from 'lucide-react'
@@ -79,16 +80,7 @@ function EmbedCard({ bot }: { bot: Bot }) {
       <More>
         <UserTypes bot={bot} />
         <p className="mt-4 text-[13.5px] text-muted"><span className="font-medium text-ink">Does your site have logins?</span> Add <code className="rounded bg-subtle px-1 py-0.5 text-[12.5px]">data-user="USER_ID"</code> to the line (using each person’s user id) so every user gets their own private chat. Visitors who aren’t signed in each get their own chat automatically.</p>
-        <div className="mt-4 grid grid-cols-2 gap-3 text-[13.5px]">
-          {[
-            ['Your own web app (React, Vite, plain HTML)', 'Paste it into index.html before </body>.'],
-            ['WordPress', 'Use a plugin like “WPCode”: Code Snippets → Add Snippet → paste it → set it to the footer.'],
-            ['Wix / Squarespace', 'Settings → Custom code (Wix) or Code Injection (Squarespace) → paste into the footer.'],
-            ['Shopify', 'Online Store → Themes → Edit code → theme.liquid → paste before </body>.'],
-          ].map(([t, d]) => (
-            <div key={t} className="rounded-xl border border-line p-3.5"><p className="font-semibold">{t}</p><p className="mt-1 text-muted">{d}</p></div>
-          ))}
-        </div>
+        <div className="mt-4"><WhereToPaste /></div>
       </More>
       </>}
     </section>
