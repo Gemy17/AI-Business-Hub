@@ -34,6 +34,10 @@ const urlFor = (site: string, p: string) => { try { return new URL(p || '/', /^h
 const ease = [0.22, 1, 0.36, 1] as const
 const one = (name: string) => name.replace(/ies$/, 'y').replace(/s$/, '')
 const oneType = (types: AccessType[]) => types.length === 1 && types[0].name === 'Everyone'
+/** How a type reads in a sentence: "Juniors", or "your users" for a site with one kind of user. */
+const people = (name: string) => (name === 'Everyone' ? 'your users' : name)
+/** "a Junior", "an Admin". */
+const aOne = (name: string) => { const n = one(name); return (/^[aeiou]/i.test(n) && !/^(u[bcfhjkqrstn]|uni|use|eu)/i.test(n) ? 'an ' : 'a ') + n }
 /** Same site, counting its subdomains (www.monee.app and app.monee.app). */
 const sameSite = (u: string, site: string) => { const a = hostOf(u), b = hostOf(site); const base = (h: string) => h.split('.').slice(-2).join('.'); return a === b || a.endsWith('.' + b) || (base(a) === base(b) && !/^(lovable|vercel|netlify|github|web|pages|firebaseapp|herokuapp|onrender|zite|fillout|wixsite|squarespace|webflow|bubbleapps|glide|softr|framer)\./.test(base(a))) }
 /**
@@ -261,7 +265,7 @@ function TypesStep({ onNext, onBack }: { onNext: () => void; onBack: () => void 
   )
 }
 
-const STEP_WORD: Record<SignInStep, string> = { email: 'email', password: 'password', code: 'a code sent by email', pin: 'a PIN' }
+const STEP_WORD: Record<SignInStep, string> = { email: 'email', password: 'password', code: 'a code', pin: 'a PIN', link: 'a sign-in link sent by email' }
 function methodText(m?: { first: string; steps: SignInStep[]; providers: string[] }) {
   if (!m) return ''
   const prov = m.providers.map((p) => p[0].toUpperCase() + p.slice(1))
@@ -343,7 +347,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   const typedEmail = useRef('')
   const extraTries = useRef(0)
   const [setup, setSetup] = useState('')
-  const label = t.name === 'Everyone' ? 'your test account' : `a ${one(t.name)}`
+  const label = t.name === 'Everyone' ? 'your test account' : aOne(t.name)
 
   const handle = async (r: { ok: true; result: AccessResult } | { ok: false; error: string }) => {
     if (!r.ok) { setErr(r.error); setBusy(''); return }
@@ -357,7 +361,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   }
   const start = async () => {
     if (!accessBridge) return
-    setErr(undefined); setRes(undefined); setBusy(`Opening the sign-in for ${t.name}…`)
+    setErr(undefined); setRes(undefined); setBusy(t.name === 'Everyone' ? 'Opening the sign-in…' : `Opening the sign-in for ${t.name}…`)
     handle(await accessBridge.start({ key: t.key, url: siteUrl, loginUrl: method?.loginUrl, provider: method?.providers[0], checkUrl: t.start_path ? urlFor(siteUrl, t.start_path) : undefined, typeName: t.name }))
   }
   // Wrong email? Go back to the start, with the email they typed ready to fix.
@@ -379,8 +383,8 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   const send = async () => {
     if (!accessBridge || !res?.need || !value.trim()) return
     const kind = res.need
-    setErr(undefined); setBusy(kind === 'code' ? 'Checking the code…' : 'Signing in…')
-    if (kind === 'email') useAccess.getState().setType(t.name, { email: maskEmail(value) })
+    setErr(undefined); setBusy(kind === 'code' ? 'Checking the code…' : kind === 'link' ? 'Opening the link…' : 'Signing in…')
+    if (kind === 'email') useAccess.getState().setType(t.name, { email: maskEmail(value) || undefined })
     const force = kind === 'email' && !!res?.same && lastEmail.current === value.trim().toLowerCase()
     if (kind === 'email') { lastEmail.current = value.trim().toLowerCase(); typedEmail.current = value.trim() }
     const r = await accessBridge.answer({ key: t.key, kind, value, force })
@@ -393,10 +397,10 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   }
   // Signed in: read every page this type can see (menus, tabs and the site's own page list).
   const read = async (landed?: string) => {
-    setBusy(`Signed in. Looking at every page ${t.name} see…`)
+    setBusy(`Signed in. Looking at every page ${people(t.name)} see…`)
     try {
-      const r = await readType(t, landed, (n, title) => setBusy(`Looking at every page ${t.name} see… ${n} · ${title}`))
-      if (r.found) toast.success(`Signed in as ${t.name}, read ${r.found} page${r.found === 1 ? '' : 's'}`)
+      const r = await readType(t, landed, (n, title) => setBusy(`Looking at every page ${people(t.name)} see… ${n} · ${title}`))
+      if (r.found) toast.success(`Signed in${t.name === 'Everyone' ? '' : ` as ${aOne(t.name)}`}, read ${r.found} page${r.found === 1 ? '' : 's'}`)
       else if (r.setup && /\/pin\b|verify|otp|2fa|mfa|code/i.test(r.setup) && extraTries.current < 2 && accessBridge) {
         // The site wants one more thing before it lets this user in (like a PIN): go back and ask for it.
         extraTries.current++
@@ -405,7 +409,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
         return
       }
       else if (r.setup) { setSetup(r.setup); setBusy(''); return }
-      else { setErr(`I signed in, but couldn’t see any ${t.name} pages. It may not have really signed in. Try again, or finish it in the window.`); setRes({ state: 'manual', message: '' }); setBusy(''); useAccess.getState().setType(t.name, { signedIn: false }); return }
+      else { setErr(`I signed in, but couldn’t see any pages${t.name === 'Everyone' ? '' : ` for ${t.name}`} past the sign-in. It may not have really signed in. Try again, or finish it in the window.`); setRes({ state: 'manual', message: '' }); setBusy(''); useAccess.getState().setType(t.name, { signedIn: false }); return }
     } catch (e) { setErr((e as Error).message); setBusy('') }
   }
   useEffect(() => { if (!started.current) { started.current = true; start() } }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -420,12 +424,12 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   if (setup && !busy) return (
     <Card icon={<TriangleAlert className="h-6 w-6" />} title={`This ${one(t.name)} account isn’t finished yet`}
       sub={<>I signed in{t.email ? <> as <b>{t.email}</b></> : null}, but your site sent it to <b>{setup}</b>. That usually means the account hasn’t picked its type or finished signing up, so it can’t see any {t.name} pages yet.</>}>
-      <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>
+      {of > 1 && <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>}
       <div className="rounded-2xl border border-line p-4 text-[14px] leading-relaxed text-muted">
         Use an account that’s fully set up as a <b className="text-ink">{one(t.name)}</b>. Each type of user needs its own account. Or finish this one’s sign-up on your site, then press <b className="text-ink">Check again</b>.
       </div>
       <div className="mt-7 flex items-center justify-between">
-        <Button variant="ghost" onClick={() => { useAccess.getState().setType(t.name, { skipped: true }) }}>Skip {t.name}</Button>
+        <Button variant="ghost" onClick={() => { useAccess.getState().setType(t.name, { skipped: true }) }}>{t.name === 'Everyone' ? 'Skip for now' : `Skip ${t.name}`}</Button>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={() => { setSetup(''); read() }}>Check again</Button>
           <Button variant="accent" onClick={otherAccount}>Use a different account</Button>
@@ -436,27 +440,27 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
   if (res?.state === 'setup' && !busy) return <SiteSetupCard t={t} n={n} of={of} res={res} onSend={sendSetup} onManual={manual} onSkip={skip} />
   const need = res?.state === 'need' ? res.need : undefined
   // Also when the email was saved last time (it may be the wrong one).
-  const canBack = !!accessBridge?.back && (need === 'password' || need === 'code' || need === 'pin') && (!!typedEmail.current || !!t.email || (method?.steps ?? []).includes('email'))
-  const title = busy ? `Signing in as ${label}` : need === 'email' ? `What’s the email for ${label}?` : need === 'password' ? `What’s the password for ${label}?` : need === 'code' ? `Type the code for ${label}` : need === 'pin' ? (res?.creating ? `Choose a PIN for ${label}` : `What’s the PIN for ${label}?`) : res?.state === 'manual' ? 'I need a hand with this one' : `Signing in as ${label}`
-  const sub = busy ? undefined : need === 'email' ? `The site asks for an email first. Use the ${one(t.name)} test account.` : need === 'code' ? `The site just emailed a code${t.email ? ` to ${t.email}` : ''}. Open that inbox, find the code and type it here.` : need === 'password' ? 'The site is asking for a password. I’ll keep it locked on this computer.' : need === 'pin' ? (res?.creating ? 'The site wants this account to make a PIN. Pick one, and I’ll type it in (twice if it asks) and keep it locked on this computer.' : 'The site is asking for this account’s PIN. I’ll keep it locked on this computer, so you won’t be asked again.') : res?.message
+  const canBack = !!accessBridge?.back && (need === 'password' || need === 'code' || need === 'pin' || need === 'link') && (!!typedEmail.current || !!t.email || (method?.steps ?? []).includes('email'))
+  const title = busy ? `Signing in as ${label}` : need === 'email' ? `How does ${label} sign in?` : need === 'link' ? `Paste the sign-in link for ${label}` : need === 'password' ? `What’s the password for ${label}?` : need === 'code' ? `Type the code for ${label}` : need === 'pin' ? (res?.creating ? `Choose a PIN for ${label}` : `What’s the PIN for ${label}?`) : res?.state === 'manual' ? 'I need a hand with this one' : `Signing in as ${label}`
+  const sub = busy ? undefined : need === 'email' ? `Type its email (or username or phone number, if that’s what your site uses). Use a test account${t.name === 'Everyone' ? '' : ` for ${one(t.name)}`}.` : need === 'link' ? `Your site signs in with a link sent by email${t.email ? ` to ${t.email}` : ''}. Open that email, right-click the sign-in button, choose Copy link, and paste it here.` : need === 'code' ? `The site sent a code${t.email ? ` for ${t.email}` : ''} (by email, text message or an authenticator app). Type it here.` : need === 'password' ? 'The site is asking for a password. I’ll keep it locked on this computer.' : need === 'pin' ? (res?.creating ? 'The site wants this account to make a PIN. Pick one, and I’ll type it in (twice if it asks) and keep it locked on this computer.' : 'The site is asking for this account’s PIN. I’ll keep it locked on this computer, so you won’t be asked again.') : res?.message
   return (
     <Card icon={need === 'code' ? <Mail className="h-6 w-6" /> : need ? <Lock className="h-6 w-6" /> : <KeyRound className="h-6 w-6" />} title={title} sub={sub}>
-      <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>
+      {of > 1 && <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>}
       {busy ? (
         <p className="flex items-center gap-2.5 rounded-xl bg-subtle px-4 py-3.5 text-[14.5px]"><Loader2 className="h-4 w-4 animate-spin text-accent" />{busy}</p>
       ) : need ? (
-        <form onSubmit={(e) => { e.preventDefault(); send() }}>
+        <form noValidate onSubmit={(e) => { e.preventDefault(); send() }}>
           <Input large autoFocus key={need}
-            type={need === 'password' || need === 'pin' ? 'password' : need === 'email' ? 'email' : 'text'}
+            type={need === 'password' || need === 'pin' ? 'password' : 'text'}
             inputMode={need === 'code' || need === 'pin' ? 'numeric' : undefined}
             autoComplete={need === 'code' ? 'one-time-code' : 'off'}
-            placeholder={need === 'email' ? `${one(t.name).toLowerCase()}@example.com` : need === 'code' ? (res?.boxes && res.boxes > 1 ? '•'.repeat(res.boxes) : 'Code') : need === 'pin' ? 'PIN' : 'Password'}
+            placeholder={need === 'email' ? (t.name === 'Everyone' ? 'test@example.com' : `${one(t.name).toLowerCase().replace(/\s+/g, '')}@example.com`) : need === 'link' ? 'https://…' : need === 'code' ? (res?.boxes && res.boxes > 1 ? '•'.repeat(res.boxes) : 'Code') : need === 'pin' ? 'PIN' : 'Password'}
             value={value} onChange={(e) => setValue(e.target.value)} error={res?.error} />
           {res?.error && <p className="mt-2 text-[13.5px] text-bad">{res.error}</p>}
           <div className="mt-6 flex items-center justify-between">
             <div className="flex gap-1">
               {canBack && <Button type="button" variant="ghost" onClick={goBack}>Back: change email</Button>}
-              <Button type="button" variant="ghost" onClick={skip}>Skip {t.name}</Button>
+              <Button type="button" variant="ghost" onClick={skip}>{t.name === 'Everyone' ? 'Skip for now' : `Skip ${t.name}`}</Button>
             </div>
             <Button type="submit" variant="accent" size="lg" disabled={!value.trim()}>Next <ArrowRight className="h-4 w-4" /></Button>
           </div>
@@ -465,7 +469,7 @@ function OneSignIn({ t, n, of }: { t: AccessType; n: number; of: number }) {
         <div>
           {err && <p className="mb-4 rounded-xl bg-bad/10 px-4 py-3 text-[14px] text-bad">{err}</p>}
           <div className="flex items-center justify-between">
-            <Button variant="ghost" onClick={skip}>Skip {t.name}</Button>
+            <Button variant="ghost" onClick={skip}>{t.name === 'Everyone' ? 'Skip for now' : `Skip ${t.name}`}</Button>
             <div className="flex gap-2">
               <Button variant="secondary" onClick={start}>Start again</Button>
               {res?.state === 'manual' && <Button variant="accent" onClick={manual}>Open the window</Button>}
@@ -489,7 +493,7 @@ function SiteSetupCard({ t, n, of, res, onSend, onManual, onSkip }: { t: AccessT
   return (
     <Card icon={<ListChecks className="h-6 w-6" />} title={`Your site wants this ${one(t.name).toLowerCase()} account to finish setting up`}
       sub={<>It’s asking{res.heading ? <> “<b>{res.heading}</b>”</> : ' a few questions'}. Answer for the test account and I’ll fill it in. Nothing here is saved.</>}>
-      <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>
+      {of > 1 && <p className="-mt-3 mb-5 text-[13px] font-medium text-muted">{t.name} · {n} of {of}</p>}
       {res.intro && <p className="-mt-2 mb-4 text-[13.5px] text-muted">{res.intro}</p>}
       <form onSubmit={(e) => { e.preventDefault(); send() }} className="space-y-4">
         {fields.map((f) => (
@@ -519,7 +523,7 @@ function SiteSetupCard({ t, n, of, res, onSend, onManual, onSkip }: { t: AccessT
         {res.error && <p className="rounded-xl bg-bad/10 px-4 py-3 text-[14px] text-bad">{res.error}</p>}
         <div className="flex items-center justify-between pt-3">
           <div className="flex gap-1">
-            <Button type="button" variant="ghost" onClick={onSkip}>Skip {t.name}</Button>
+            <Button type="button" variant="ghost" onClick={onSkip}>{t.name === 'Everyone' ? 'Skip for now' : `Skip ${t.name}`}</Button>
             <Button type="button" variant="ghost" onClick={onManual}>I’ll do it in the window</Button>
           </div>
           <Button type="submit" variant="accent" size="lg" disabled={missing.length > 0}>Next <ArrowRight className="h-4 w-4" /></Button>

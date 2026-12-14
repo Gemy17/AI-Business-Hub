@@ -42,7 +42,8 @@ export async function syncProfileNow() {
 // from the page they're on, with no code for the business to add.
 let typesSent = ''
 function syncUserTypes() {
-  const types = useAccess.getState().types.map((t) => t.name).filter(Boolean).join(', ')
+  // "Everyone" means the site has one kind of user: nothing to tell apart.
+  const types = useAccess.getState().types.filter((t) => t.name && t.name !== 'Everyone' && !t.skipped).map((t) => t.name.replace(/ies$/, 'y').replace(/s$/, '')).join(', ')
   const bot = useSupport.getState().bot
   if (!types || !bot || bot.user_types || typesSent === types) return
   typesSent = types

@@ -17,7 +17,7 @@ import { useStore } from './store'
  * hint of the email (e.g. "ju•••@gmail.com").
  */
 
-export type SignInStep = 'email' | 'password' | 'code' | 'pin'
+export type SignInStep = 'email' | 'password' | 'code' | 'pin' | 'link'
 
 export interface AccessType {
   name: string

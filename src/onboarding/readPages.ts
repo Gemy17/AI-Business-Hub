@@ -17,6 +17,7 @@ export async function readType(t: AccessType, landed: string | undefined, onProg
   let pages: ScannedPage[] = []
   let setup = ''
   let routes: string[] | undefined
+  const fullReader = !!accessBridge?.read
   if (accessBridge?.read) {
     const off = accessBridge.onProgress?.((p) => onProgress?.(p.pages, p.title))
     const r = await accessBridge.read({ key: t.key, start, url: a.siteUrl, publicPages: a.publicPages.map((p) => ({ path: p.path, text: p.text })) })
@@ -33,7 +34,9 @@ export async function readType(t: AccessType, landed: string | undefined, onProg
     if (r.ok) pages = r.result.pages
   }
   const pub = new Set(a.publicPages.map((p) => p.path.replace(/\/$/, '') || '/'))
-  const inApp = pages.filter((p) => !pub.has(p.path) || p.view)
+  // The full reader already leaves out pages that look the same as the public ones. A web app whose signed-in home
+  // is also "/" (the sign-in form turns into the app) keeps it, because what's on it is different.
+  const inApp = fullReader ? pages : pages.filter((p) => !pub.has(p.path) || p.view)
   const firstApp = inApp.find((p) => !p.view)?.path
   useAccess.getState().setType(t.name, {
     signedIn: inApp.length > 0,
