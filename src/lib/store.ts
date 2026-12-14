@@ -42,8 +42,11 @@ interface State {
   pinned: Pin[]
   settings: Settings
 
-  signUp: (name: string, email: string, password: string) => void
+  /** fresh: someone else's account was on this computer, so start with nothing of theirs. */
+  signUp: (name: string, email: string, password: string, fresh?: boolean) => void
   logIn: (email: string, password: string) => boolean
+  /** Stand-in until real sign-in: sets a new password when the email matches this computer's account. */
+  resetPassword: (email: string, password: string) => boolean
   logOut: () => void
   seeIntro: () => void
   completeOnboarding: (b: Omit<Business, 'id' | 'createdAt' | 'notes'>, interested: string[]) => void
@@ -88,8 +91,9 @@ export const useStore = create<State>()(
     (set, get) => ({
       ...initial,
 
-      signUp: (name, email, password) =>
+      signUp: (name, email, password, fresh) =>
         set({
+          ...(fresh ? { ...initial, settings: get().settings } : {}),
           account: { user: { id: uid(), name, email: email.trim().toLowerCase(), provider: 'email' }, passwordHash: hash(password) },
           signedIn: true,
           onboarded: false,
@@ -99,6 +103,12 @@ export const useStore = create<State>()(
         const a = get().account
         if (!a || a.user.email !== email.trim().toLowerCase() || a.passwordHash !== hash(password)) return false
         set({ signedIn: true })
+        return true
+      },
+      resetPassword: (email, password) => {
+        const a = get().account
+        if (!a || a.user.email !== email.trim().toLowerCase()) return false
+        set({ account: { ...a, passwordHash: hash(password) } })
         return true
       },
       logOut: () => set({ signedIn: false }),
@@ -172,7 +182,7 @@ export function businessKnowledge(b = useStore.getState().business): string {
     `Business: ${b.name}`,
     `Industry: ${b.industry}`,
     b.about && `What it does: ${b.about}`,
-    b.state && `Based in: ${b.state === 'AUS' ? 'Australia-wide' : b.state}`,
+    b.state && `Based in: ${b.state === 'AUS' ? 'Australia-wide' : b.state === 'INTL' ? 'outside Australia' : b.state}`,
     b.abn && `ABN: ${b.abn}`,
     b.notes && `Owner's notes:\n${b.notes}`,
   ].filter(Boolean)

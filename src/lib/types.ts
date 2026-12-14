@@ -44,6 +44,8 @@ export interface Website {
   description: string
   pages: WebsitePage[]
   scannedAt: string
+  /** The website sits behind a platform's sign-in (e.g. 'Lovable'), so nothing was read from it. */
+  wall?: string
 }
 export interface Brand {
   /** Colours found on the site, most used first (hex). */

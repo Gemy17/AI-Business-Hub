@@ -101,7 +101,8 @@ export async function brandStyle(b?: Business): Promise<PulseStyle> {
   s.font = d?.bodyFont?.family || brand?.font?.family || ''
   s.head_font = brand?.headFont?.family || s.font
   // The pop-up shows the website's own wide header logo (like the top left of the site), not the square app icon.
-  const wide = await wordmark(b?.website?.url)
+  // A website behind a sign-in (e.g. Lovable's) shows the platform's logo, never the business's: use the owner's own logo then.
+  const wide = b?.website?.wall || brand?.fromLogo ? '' : await wordmark(b?.website?.url)
   const logoSrc = wide || b?.logoWide || b?.logo
   if (logoSrc) {
     const l = await logoPng(logoSrc, 900)

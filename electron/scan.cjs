@@ -138,11 +138,46 @@ const DESIGN = `(async () => {
   return { areas, firstScreen, pairs, cards, buttons, header, title: h1 ? h1.innerText.trim().slice(0, 140) : '', tagline: tagline.slice(0, 240), heroImage }
 })()`
 
+// Runs inside the page before anything is read. Takes away things that aren't the business's own:
+// website-builder badges ("Edit with Lovable", "Made with Wix"), cookie banners and chat bubbles.
+// Their colours, logos and words would otherwise be read as the business's.
+const STRIP = `(() => {
+  // Builder badges and links: always taken out.
+  const always = [
+    '#lovable-badge', 'a[href*="lovable.dev"]', 'a[href*="wix.com"]', '#WIX_ADS', '[id^="WIX_ADS"]', '.w-webflow-badge', '#__framer-badge-container',
+    'a[href*="bolt.new"]', 'a[href*="base44.com"]', 'a[href*="replit.com"]', 'a[href*="bubble.io"]', 'a[href*="squarespace.com"]', '#preview-bar-iframe', '#shopify-pc__banner',
+    '#onetrust-consent-sdk', '#CybotCookiebotDialog', '#intercom-container', '.intercom-lightweight-app', '#hubspot-messages-iframe-container', '#crisp-chatbox',
+  ]
+  // Cookie banners, chat bubbles and other badges: only when they float over the page (a bakery's "cookies" section stays).
+  const floating = ['[id*="cookie" i]', '[class*="cookie" i]', '[id*="consent" i]', '[class*="consent" i]', '[id*="gdpr" i]', '[id*="badge" i]', '[class*="badge" i]', '[id^="tawk"]', 'iframe', '[id*="chat" i]', '[class*="chat" i]']
+  const floats = (e) => { for (let x = e; x && x !== document.body; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || p === 'sticky') return true } return false }
+  let n = 0
+  const drop = (q, test) => { let els = []; try { els = document.querySelectorAll(q) } catch { return } for (const e of els) { if (e === document.body || e === document.documentElement || e.querySelector('main, h1, nav')) continue; if (test && !test(e)) continue; e.remove(); n++ } }
+  for (const q of always) drop(q)
+  for (const q of floating) drop(q, floats)
+  return n
+})()`
+
+// Waits until a page built with JavaScript has drawn real words (a blank root div first, then the page).
+const HAS_TEXT = `(() => { const t = (document.body && document.body.innerText || '').replace(/\\s+/g, ' ').trim(); return t.length })()`
+async function waitText(win, ms = 8000) {
+  const end = Date.now() + ms
+  let last = -1
+  while (Date.now() < end) {
+    const n = await win.webContents.executeJavaScript(HAS_TEXT).catch(() => 0)
+    if (n > 60 && n === last) return n
+    last = n
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  return last
+}
+
 const PAGE_TEXT = `(() => ({ url: location.href, title: document.title, text: (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim() }))()`
 
-function load(win, url, timeout = PAGE_TIMEOUT) {
+function load(win, url, timeout = PAGE_TIMEOUT, soft = false) {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout')), timeout)
+    // A page that never finishes loading (a slow advert or chat script) usually has its words already: keep going with them.
+    const t = setTimeout(() => (soft ? resolve() : reject(new Error('timeout'))), timeout)
     win.webContents.once('did-finish-load', () => { clearTimeout(t); setTimeout(resolve, 1200) })
     win.webContents.once('did-fail-load', (_e, code, desc, _u, isMain) => { if (isMain) { clearTimeout(t); reject(new Error(desc || String(code))) } })
     win.loadURL(url).catch(() => {})
@@ -232,6 +267,9 @@ async function getFont(family, first, weight) {
   return { family, data: null }
 }
 
+// Website builders' own icons, shown when the business hasn't added one. Never the business's logo.
+const DEFAULT_ICON = /(lovable\.(dev|app)\/(favicon|icon)|lovable-uploads\/.*lovable|wix\.com\/favicon|wixstatic\.com\/.*(wix-?logo|default)|squarespace[^/]*\/universal\/default-favicon|website-files\.com\/img\/(favicon|webclip)|framerusercontent\.com\/.*framer|framer\.com\/(images\/)?favicon|cdn\.shopify\.com\/.*shopify-logo|s\.w\.org\/|wp-includes\/images\/w-logo|bolt\.new\/favicon|base44\.com\/(favicon|logo)|replit\.com\/(public\/)?(icons|favicon)|vite\.svg$|\/placeholder\.svg$)/i
+
 async function pickLogo(first) {
   const cands = []
   for (const i of first.icons) {
@@ -240,7 +278,7 @@ async function pickLogo(first) {
   }
   for (const l of first.logoImgs) cands.push({ url: l.src, score: 150 + Math.min(l.w, 300) / 10 })
   cands.sort((a, b) => b.score - a.score)
-  for (const c of cands) { const d = await fetchDataUrl(c.url, 600_000); if (d && /^data:image\//.test(d)) return d }
+  for (const c of cands.filter((x) => !DEFAULT_ICON.test(x.url))) { const d = await fetchDataUrl(c.url, 600_000); if (d && /^data:image\//.test(d)) return d }
   return null
 }
 
@@ -276,7 +314,7 @@ const PLATFORMS = [
 ]
 const AUTH_HOST = /(^|\.)(lovable\.dev|vercel\.com|netlify\.com|replit\.com|bubble\.io|webflow\.com|framer\.com|wix\.com|squarespace\.com|base44\.com|zite\.com|cloudflareaccess\.com|accounts\.google\.com|login\.microsoftonline\.com|auth0\.com|clerk\.accounts\.dev)$/
 const NAMES = 'Lovable|Vercel|Netlify|Replit|Bubble|Webflow|Framer|Wix|Squarespace|Base44|Bolt|Zite|Cloudflare'
-const WALL_TEXT = new RegExp(`\\b(sign|log)\\s?in\\s(to|with)\\s(${NAMES})\\b|\\bcontinue with (${NAMES})\\b|vercel authentication|password[- ]protected|this (site|page|preview|project|app) is (private|password protected)|request access to (this|the) (project|app|preview)`, 'i')
+const WALL_TEXT = new RegExp(`\\b(sign|log)\\s?in\\s(to|with)\\s(${NAMES})\\b|\\bcontinue with (${NAMES})\\b|vercel authentication|password[- ]protected|this (site|page|preview|project|app) is (private|password protected)|request access to (this|the) (project|app|preview)|enter (the )?store using password|this store is password protected|opening soon.{0,80}password|this site is (private|password.protected|not (yet )?published)|site (is )?(under )?maintenance mode|enter (the |a )?password to (view|access|see) (this|the) (site|page)`, 'i')
 
 /** The platform whose sign-in page we landed on instead of the business's site, or null. */
 function platformWall(start, first) {
@@ -299,6 +337,34 @@ function platformWall(start, first) {
   return null
 }
 
+// Pages the reader never opens: they act (sign out, add to cart) or only list tags, dates and search results.
+const SKIP_PATH = /(log-?out|sign-?out|\/cart\b|\/checkout|\/basket|add-to-cart|\/wp-admin|\/wp-login|\/feed\b|\/tag\/|\/category\/|\/author\/|\/search\b|\/page\/\d|\/\d{4}\/\d{2}\/|\/cdn-cgi\/|mailto:|tel:)/i
+// Titles and descriptions that come from a website builder's starter page, not the business.
+const GENERIC_TITLE = /^(home|home ?page|welcome|index|untitled|untitled site|my (site|website|app|store|shop)|site title|new site|document|loading\.*|lovable( app| generated project)?|vite \+ react( \+ ts)?|vite app|react app|create next app|next\.js|bolt|base44( app)?|replit|webflow|wix|squarespace|framer|shopify|wordpress|just another wordpress site|coming soon|under construction)$/i
+const GENERIC_DESC = /^(lovable generated project|web site created using create-react-app|generated by create next app|created with bolt|built with (lovable|bolt|base44|webflow|framer)|just another wordpress site|my wordpress blog)\.?$/i
+
+/** The business's name from the page: the site name, else the useful part of the title ("Home | Acme Homes" -> "Acme Homes"). */
+function siteNameOf(first, start) {
+  const fromHost = nameFromHost(start.hostname)
+  const site = String(first.siteName || '').trim()
+  if (site && !GENERIC_TITLE.test(site)) return site
+  const parts = String(first.title || '').split(/\s[|\-–—·:]\s/).map((x) => x.trim()).filter((x) => x && !GENERIC_TITLE.test(x))
+  // A title made of a slogan and the name: prefer the part that looks like the web address.
+  const host = start.hostname.replace(/^www\./, '').split('.')[0].toLowerCase().replace(/[^a-z0-9]/g, '')
+  const byHost = parts.find((x) => x.toLowerCase().replace(/[^a-z0-9]/g, '').includes(host) || host.includes(x.toLowerCase().replace(/[^a-z0-9]/g, '')))
+  const pick = byHost || parts.find((x) => x.length <= 40) || ''
+  return (pick || fromHost).slice(0, 60)
+}
+
+/** Not the business's website at all: a parked or for-sale domain, a host's error page or a bot check. Returns a plain reason, or ''. */
+function notARealSite(first) {
+  const t = `${first.title || ''} ${String(first.text || '').slice(0, 1500)}`.toLowerCase()
+  if (/this domain (is|may be) for sale|buy this domain|domain (is )?parked|parked free|parkingcrew|sedoparking|this domain has (expired|been registered)/.test(t)) return 'That address is a parked or for-sale domain, not a website yet. Check the address, or skip this step.'
+  if (/(site|deployment|project|page) not found|404 not found|there isn.t a github pages site here|no such app|this site can.t be reached|application error|502 bad gateway|503 service unavailable|website is (currently )?(offline|unavailable)|dns_probe/.test(t) && String(first.text || '').length < 600) return 'That website isn’t showing a page right now (it says it can’t be found or is down). Check the address, or try again later.'
+  if (/just a moment|checking your browser|verify you are human|attention required.{0,20}cloudflare|ddos protection/.test(t) && String(first.text || '').length < 600) return 'That website has a robot check that stops us reading it. You can skip this step and add your details yourself.'
+  return ''
+}
+
 /** "monee.lovable.app" or "www.monee.com.au" -> "Monee" */
 const nameFromHost = (host) => { const l = host.replace(/^www\./, '').split('.')[0] || host; return l.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) }
 
@@ -316,8 +382,12 @@ async function scanSite(rawUrl, progress) {
   win.webContents.setAudioMuted(true)
   try {
     progress({ step: 'opening', url: start.href })
-    await load(win, start.href)
+    await load(win, start.href, PAGE_TIMEOUT, true)
+    await waitText(win)
+    await win.webContents.executeJavaScript(STRIP).catch(() => 0)
     const first = await win.webContents.executeJavaScript(EXTRACT)
+    const notSite = notARealSite(first)
+    if (notSite) throw new Error(notSite)
     const wall = platformWall(start, first)
     if (wall) {
       // Behind a sign-in: nothing on this page belongs to the business.
@@ -330,10 +400,12 @@ async function scanSite(rawUrl, progress) {
     progress({ step: 'reading', pages: 1, title: first.title })
 
     const pages = [{ url: first.url, title: first.title, text: first.text.slice(0, MAX_TEXT) }]
-    const seen = new Set([first.url.replace(/[#?].*$/, '').replace(/\/$/, '')])
+    const seen = new Set([(() => { try { const x = new URL(first.url); return x.origin + x.pathname.replace(/\/$/, '') + (x.hash.startsWith('#/') ? x.hash : '') } catch { return first.url } })()])
+    // Same site only, and never pages that act (sign out, cart, checkout) or are just lists of tags and dates.
+    const pageKey = (u) => { const x = new URL(u); return x.origin + x.pathname.replace(/\/$/, '') + (x.hash.startsWith('#/') ? x.hash : '') }
     const queue = [...new Set(first.links)]
-      .filter((u) => { try { const x = new URL(u); return x.origin === origin && !/\.(pdf|jpg|jpeg|png|gif|svg|zip|mp4|webp)$/i.test(x.pathname) } catch { return false } })
-      .map((u) => u.replace(/[#?].*$/, '').replace(/\/$/, ''))
+      .filter((u) => { try { const x = new URL(u); return x.origin === origin && !/\.(pdf|jpg|jpeg|png|gif|svg|zip|mp4|webp|xml|txt|ics)$/i.test(x.pathname) && !SKIP_PATH.test(x.pathname + x.hash) } catch { return false } })
+      .map(pageKey)
       .filter((u, i, a) => a.indexOf(u) === i && !seen.has(u))
       .sort((a, b) => (PRIORITY.test(b) ? 1 : 0) - (PRIORITY.test(a) ? 1 : 0))
     const deadline = Date.now() + 45000
@@ -341,7 +413,9 @@ async function scanSite(rawUrl, progress) {
       if (pages.length >= MAX_PAGES || Date.now() > deadline) break
       seen.add(u)
       try {
-        await load(win, u, 8000)
+        await load(win, u, 8000, true)
+        await waitText(win, 4000)
+        await win.webContents.executeJavaScript(STRIP).catch(() => 0)
         const p = await win.webContents.executeJavaScript(PAGE_TEXT)
         if (p.text && p.text.length > 80) pages.push({ url: p.url, title: p.title, text: p.text.slice(0, MAX_TEXT) })
         progress({ step: 'reading', pages: pages.length, title: p.title })
@@ -363,11 +437,11 @@ async function scanSite(rawUrl, progress) {
     const all = pages.map((p) => p.text).join('\n')
     const abn = (all.match(ABN_RE)?.[1] || '').replace(/\D/g, '')
     const stateCounts = STATES.map((s) => [s, (all.match(new RegExp(`\\b${s}\\b`, 'g')) || []).length]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
-    const name = (first.siteName || first.title.split(/\s[|\-–—·:]\s/)[0] || start.hostname.replace(/^www\./, '')).trim()
+    const name = siteNameOf(first, start)
 
     progress({ step: 'done' })
     return {
-      url: first.url, name, description: first.description, abn: abn.length === 11 ? abn : '', state: stateCounts.length === 1 ? stateCounts[0][0] : '',
+      url: first.url, name, description: GENERIC_DESC.test(first.description || '') ? '' : first.description, abn: abn.length === 11 ? abn : '', state: stateCounts.length === 1 ? stateCounts[0][0] : '',
       colors, font, logo, design, pages, scannedAt: new Date().toISOString(),
     }
   } finally {
@@ -406,6 +480,13 @@ const WORDMARK = `(() => {
   return out.slice(0, 3).map((x) => x.src)
 })()`
 
+/** True when the window shows a platform's sign-in page (or a page that isn't the business's site) instead of the business's site. */
+async function wallHere(win, start) {
+  const f = await win.webContents.executeJavaScript(`(() => ({ url: location.href, title: document.title, siteName: (document.querySelector('meta[property="og:site_name"]') || {}).content || '', text: (document.body && document.body.innerText || '').slice(0, 1500) }))()`).catch(() => null)
+  if (!f) return false
+  return !!platformWall(start, f) || !!notARealSite(f)
+}
+
 /** Reads just the wide header logo from a website's front page, as a data URL. */
 async function siteWordmark(rawUrl) {
   let url = String(rawUrl || '').trim()
@@ -419,7 +500,11 @@ async function siteWordmark(rawUrl) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.setAudioMuted(true)
   try {
-    await load(win, start.origin + '/')
+    await load(win, start.origin + '/', PAGE_TIMEOUT, true)
+    await waitText(win, 6000)
+    // Behind a sign-in: the logo there is the platform's (e.g. Lovable's), never the business's.
+    if (await wallHere(win, start)) return null
+    await win.webContents.executeJavaScript(STRIP).catch(() => 0)
     let srcs = []
     for (let t = 0; t < 8 && !srcs.length; t++) { srcs = await win.webContents.executeJavaScript(WORDMARK); if (!srcs.length) await new Promise((r) => setTimeout(r, 700)) }
     for (const src of srcs) {
@@ -461,7 +546,9 @@ async function siteEntries(rawUrl) {
   win.webContents.setAudioMuted(true)
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   try {
-    await load(win, home)
+    await load(win, home, PAGE_TIMEOUT, true)
+    await waitText(win, 6000)
+    if (await wallHere(win, start)) return []
     let labels = []
     for (let t = 0; t < 8 && !labels.length; t++) { labels = await win.webContents.executeJavaScript(ENTRY_BUTTONS); if (!labels.length) await wait(700) }
     const out = []
@@ -487,4 +574,4 @@ async function siteEntries(rawUrl) {
   }
 }
 
-module.exports = { scanSite, fontByName, siteWordmark, siteEntries }
+module.exports = { scanSite, fontByName, siteWordmark, siteEntries, _test: { siteNameOf, notARealSite, platformWall, STRIP, DEFAULT_ICON, SKIP_PATH } }

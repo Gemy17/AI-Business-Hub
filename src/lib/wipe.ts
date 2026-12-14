@@ -2,6 +2,19 @@ import { accessBridge, keyFor, useAccess } from './access'
 import { useStore } from './store'
 
 /**
+ * A new person's account on this computer: their business must never see the last one's tools.
+ * Signs every website test account out and removes every tool's saved data (keeps the new account), then restarts the screens.
+ */
+export async function clearToolDataForNewAccount() {
+  await accessBridge?.forget().catch(() => {})
+  for (const k of ['public', ...useAccess.getState().types.map((t) => t.key)]) await accessBridge?.forget(k).catch(() => {})
+  for (const k of Object.keys(localStorage)) if (k.startsWith('abh-') && k !== 'abh-version' && k !== 'abh-store') localStorage.removeItem(k)
+  sessionStorage.clear()
+  location.hash = '#/onboarding'
+  location.reload()
+}
+
+/**
  * "Delete everything": removes the business and every tool's saved data on
  * this computer (Support AI, Tutorial AI, sign-ins, signed-in browser sessions),
  * then restarts the screens so nothing is remembered.
