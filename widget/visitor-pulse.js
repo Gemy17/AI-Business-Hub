@@ -11,7 +11,7 @@
   window.__visitorPulse = true
   // Browsers keep a copy of this file for days. The server says which version is current, and an
   // older copy swaps itself for the new one. Bump this together with SCRIPT_VERSION in the server.
-  var VERSION = 6
+  var VERSION = 7
   var DEFAULT_API = 'https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/pulse'
   var script = document.currentScript || document.querySelector('script[data-site][src*="visitor-pulse"]')
   // The Hub's "real website" preview runs this code straight into the page, without a script tag.
@@ -276,7 +276,8 @@
   function onThisPage(when) {
     var p = location.pathname
     // Front page only (the default): the site's home address.
-    if ((when.pages || 'home') === 'home') return /^\/?(index\.(html?|php))?$/i.test(p)
+    // Also a language home such as /en or /en-au (Shopify, Wix and WordPress sites in several languages).
+    if ((when.pages || 'home') === 'home') return /^\/?(index\.(html?|php)|(en|fr|de|es|it|nl|pt|ja|zh|ko|ar|hi|sv|da|no|nb|fi|pl|tr|ru|id|ms|th|vi|el|he|cs|hu|ro|uk)(-[a-z]{2,4})?\/?)?$/i.test(p)
     if (when.pages !== 'list' || !(when.paths || []).length) return true
     return when.paths.some(function (x) {
       try { x = new URL(x, location.href).pathname } catch (e) {}
@@ -321,12 +322,22 @@
     loadFont(st.font); loadFont(st.head_font)
     window.VisitorPulse = { open: open, version: VERSION }
     if (PREVIEW) { setTimeout(open, 350); return }
-    if (!shouldShow()) return
     var delay = Math.max(0, Number((cfg.when || {}).delay) || 0) * 1000
-    setTimeout(function () {
-      if ((cfg.when || {}).how_often === 'always') store.sset('seen-' + location.pathname, '1')
-      open()
-    }, delay)
+    var pending = false
+    var tryShow = function () {
+      if (pending || !shouldShow()) return
+      pending = true
+      setTimeout(function () {
+        pending = false
+        if (!shouldShow()) return
+        if ((cfg.when || {}).how_often === 'always') store.sset('seen-' + location.pathname, '1')
+        open()
+      }, delay)
+    }
+    tryShow()
+    // Web apps change page without reloading: check again when the address changes (e.g. back to the home page).
+    var last = location.pathname
+    setInterval(function () { if (location.pathname !== last) { last = location.pathname; arrived(cfg); tryShow() } }, 700)
   }
 
   if (PREVIEW) {

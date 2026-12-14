@@ -130,9 +130,12 @@ export function suggestConfig(input: SuggestInput, current?: PulseConfig): Pulse
     childcare: CHILDCARE.test(`${b?.industry ?? ''} ${b?.about ?? ''} ${name}`),
   }
 
+  // "Find work" / "Post a job" / "Parent of a ..." only fit job marketplaces like Junior Jobs. A shop whose user
+  // type is "Customer" must not be offered "Post a job".
+  const jobsSite = /\b(post (a )?jobs?|find (local )?(work|jobs)|apply for jobs|hire (a|someone)|get (it|jobs) done|earn (their own |your own |some )?money)\b/i.test(allText)
   const scored = INTENTS.map((it) => {
     let score = 0
-    const role = it.role ? types.find((t) => it.role!.test(t.name)) : undefined
+    const role = it.role && (it.id === 'parent' || jobsSite) ? types.find((t) => it.role!.test(t.name)) : undefined
     if (role) score += 6
     let page: WebsitePage | undefined
     if (it.page) {
@@ -157,6 +160,17 @@ export function suggestConfig(input: SuggestInput, current?: PulseConfig): Pulse
       if (s) picked.push(s)
     }
   }
+  // Nothing on the website to point at (for example a web app behind a sign-in): choices that still make sense.
+  if (!picked.length && !pages.length) {
+    const signup = ctx.signup
+    const choices: Choice[] = [
+      { id: newId(), label: 'Create an account', sub: `Get started with ${name || 'us'}`, icon: pickIcon('join'), action: 'say', url: signup ?? '', message: `It only takes a minute to sign up and get started.`, button: signup ? 'Sign up' : undefined },
+      { id: newId(), label: 'I already have an account', sub: 'Sign in and carry on', icon: pickIcon('account'), action: 'say', url: input.loginUrl ?? '', message: 'Welcome back! Sign in to pick up where you left off.', button: input.loginUrl ? 'Sign in' : undefined },
+      { id: newId(), label: 'Just looking', sub: (SUB.look![0] as (c: Ctx) => string)(ctx), icon: 'look', action: 'say', url: '', message: `No worries! We’re here if you need anything.` },
+    ]
+    const base = current ?? blankConfig()
+    return { ...base, choices, other_label: base.other_label || 'Something else' }
+  }
   if (!picked.length) picked = scored.filter((s) => ['services', 'prices', 'contact'].includes(s.it.id))
 
   const choices: Choice[] = picked.map(({ it, role, page }) => {
@@ -167,6 +181,8 @@ export function suggestConfig(input: SuggestInput, current?: PulseConfig): Pulse
     // One simple pop-up (Gemy): no follow-up questions or details step, the button goes straight to the page.
     const more = {}
     // Tell them what to do next, with one button that shows them where (it never moves them around by itself).
+    // Without a page to show, a choice that promises one ("Here's our menu") would lead nowhere: say something useful instead.
+    if (!page && !role && it.page) return { id: newId(), label, sub, icon, action: 'say', url: '', message: it.lead ? message : `Our team can help with that. Use the chat or contact details on this page and we’ll point you the right way.`, ...more }
     if (page && !role) return { id: newId(), label, sub, icon, action: 'say', url: page.url, message, button: 'Take a look', ...more }
     // Types of users start by signing up, so the button goes to the sign-up page when there is one.
     const url = role ? ctx.signup ?? page?.url ?? '' : ''
