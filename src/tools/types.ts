@@ -15,6 +15,8 @@ import type { LucideIcon } from 'lucide-react'
  *    also appear on the main dashboard.
  *  - Notifications: useStore.getState().notify({ toolId, title, body, link }).
  *  - Shared business data: useStore((s) => s.business).
+ *  - Reset: give `reset` and put <ResetToolCard toolId /> in the tool's settings page. The card asks first, then
+ *    runs `reset`, clears the tool's pins and notifications and opens the tool's setup again.
  */
 
 export interface ToolPage {
@@ -57,4 +59,10 @@ export interface ToolDef {
     preview?: ComponentType
   }
   widgets?: ToolWidget[]
+  /**
+   * "Reset tool": wipes this tool's data for this business only (on this computer and on the server), so the
+   * owner goes back to the tool's setup. Never touches other tools, the shared sign-ins or other businesses.
+   * `force` = carry on on this computer even if the online copy couldn't be removed.
+   */
+  reset?: (opts: { force: boolean }) => Promise<void>
 }

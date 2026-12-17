@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/Toast'
 import { cn, timeAgo } from '@/lib/cn'
 import { api, embedCode, useSupport, type Bot } from './api'
 import { TryChat } from './TryChat'
+import { ResetToolCard } from '@/components/ResetToolCard'
 
 const COLOURS = ['#FF6B1A', '#00AEEF', '#FFB400', '#16A34A', '#7C3AED', '#E11D48', '#0A0A0A']
 
@@ -38,6 +39,7 @@ export function InstallPage() {
         <LearningCard bot={bot} />
         <ToneCard bot={bot} />
         <PlacementCard bot={bot} />
+        <ResetToolCard toolId="support" removes={['Your assistant, its look and settings', 'Everything it learned: knowledge, files and the Q&A list', 'All customer chats and the Team needed list']} />
       </div>
     </div>
   )

@@ -8,6 +8,7 @@ import { MINIS } from '../minis'
 import { NETWORKS, useMkt } from '../store'
 import { mkt } from '../social/api'
 import { Chip, ShowMore } from '../ui'
+import { ResetToolCard } from '@/components/ResetToolCard'
 
 export function MarketingSettings() {
   const s = useMkt()
@@ -67,6 +68,7 @@ export function MarketingSettings() {
         <p className="mt-1 text-[13.5px] text-muted">Sign-ins are locked on this computer and only used for this business.</p>
         <Button className="mt-3" size="sm" variant="danger" onClick={forgetAll}><Trash2 className="h-4 w-4" />Unlink every account</Button>
       </section>
+      <ResetToolCard toolId="marketing" removes={['Every post, plan and scheduled post', 'Your designs, flyers and review requests', 'Your linked social accounts and Marketing settings']} />
     </div>
   )
 }

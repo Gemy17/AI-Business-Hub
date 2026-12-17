@@ -1,5 +1,6 @@
 import { Brain, CheckCheck, LayoutDashboard, LayoutGrid, Megaphone, Send, Settings } from 'lucide-react'
 import type { ToolDef } from '../types'
+import { resetMarketing } from './reset'
 import { MarketingDashboard } from './pages/Dashboard'
 import { BrainPage } from './pages/Brain'
 import { ApprovePage } from './pages/Approve'
@@ -15,6 +16,7 @@ startScheduler()
 
 export const marketingTool: ToolDef = {
   id: 'marketing',
+  reset: resetMarketing,
   status: 'available',
   name: 'Marketing AI',
   tagline: 'Plans, makes and posts your marketing every week',

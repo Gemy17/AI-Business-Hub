@@ -9,6 +9,7 @@ import { ManagerCard } from '@/components/ManagerCard'
 import { timeAgo } from '@/lib/cn'
 import { useEffect } from 'react'
 import { api, configOf, embedCode, hostOf, saveSite, useVp, type Features, type PulseSite } from './api'
+import { ResetToolCard } from '@/components/ResetToolCard'
 
 /** The one line to paste into the website. */
 export function InstallPage() {
@@ -83,6 +84,7 @@ export function SettingsPage() {
         </div>
         {confirm ? <><Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button><Button variant="danger" onClick={clear}>Clear everything</Button></> : <Button variant="danger" onClick={() => setConfirm(true)}>Clear</Button>}
       </section>
+      <ResetToolCard toolId="pulse" removes={['Your pop-up: question, choices and design', 'Every visitor answer and lead']} />
     </div>
   )
 }

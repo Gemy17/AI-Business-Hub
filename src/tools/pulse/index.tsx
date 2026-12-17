@@ -1,5 +1,6 @@
 import { Code2, LayoutDashboard, ListChecks, Palette, Radar, Settings } from 'lucide-react'
 import type { ToolDef } from '../types'
+import { resetPulse } from './reset'
 import { withSite } from './Setup'
 import { PulseDashboard } from './Dashboard'
 import { SetupPage } from './SetupPage'
@@ -13,6 +14,7 @@ startPulseNotifier()
 
 export const pulseTool: ToolDef = {
   id: 'pulse',
+  reset: resetPulse,
   status: 'available',
   name: 'Visitor Pulse AI',
   tagline: 'Find out why people visit your website',

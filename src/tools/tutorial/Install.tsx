@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { toast } from '@/components/ui/Toast'
 import { api, embedCode, hostOf, useTa, useTutorials, type Site } from './api'
+import { ResetToolCard } from '@/components/ResetToolCard'
 
 /** The one line to paste into the website, and how to tell it who's signed in. */
 export function InstallPage() {
@@ -56,6 +57,7 @@ export function InstallPage() {
           </section>
         </>
       )}
+      <ResetToolCard toolId="tutorial" removes={['Every tutorial and its steps', 'Your character, fonts and look', 'Who finished or skipped each tour']} />
     </div>
   )
 }
