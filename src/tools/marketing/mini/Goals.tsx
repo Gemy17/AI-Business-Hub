@@ -23,7 +23,7 @@ export function GoalsPage() {
   const perWeek = s.perWeek || c.pb.perWeek
   const est = estimateMonth(c, perWeek, postNetworks(c))
   const [kind, setKind] = useState<GoalKind>(s.goal?.kind ?? c.pb.goals[0])
-  const [target, setTarget] = useState<number>(s.goal?.target ?? Math.max(3, est.customers[1]))
+  const [target, setTarget] = useState<number>(s.goal?.target ?? Math.max(3, Math.round(Math.sqrt(est.customers[0] * est.customers[1]))))
   const [n, setN] = useState(1)
   const [note, setNote] = useState('')
   const g = s.goal

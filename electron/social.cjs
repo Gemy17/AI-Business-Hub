@@ -27,7 +27,10 @@ function save(biz, p, data) { const all = readAll(); const b = safeId(biz); all[
 function drop(biz, p) { const all = readAll(); const b = safeId(biz); if (all[b]) { delete all[b][p]; writeAll(all) } }
 
 async function backend(body) {
-  const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  let r
+  try { r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) } catch { throw new Error('NO_INTERNET') }
+  // 404: the Hub's social service hasn't been put online yet, so linking isn't available.
+  if (r.status === 404) throw new Error('NOT_READY')
   const j = await r.json().catch(() => ({}))
   if (!r.ok || j.error) throw new Error(j.error || `The Hub's social service didn't answer (${r.status}).`)
   return j
@@ -68,7 +71,7 @@ function signIn(biz, url, redirect) {
 }
 
 async function connect({ business, platform }) {
-  const cfg = await config()
+  const cfg = await config().catch((e) => { throw new Error(e.message === 'NO_INTERNET' ? 'NO_INTERNET' : 'NOT_READY') })
   const p = platform === 'instagram' ? 'facebook' : platform
   const c = cfg[p]
   if (!c) throw new Error('NOT_READY')
@@ -230,7 +233,7 @@ async function post({ business, platform, text, title, image, video, link, targe
 async function status({ business }) {
   let ready = {}
   let error = ''
-  try { const c = await config(); ready = Object.fromEntries(Object.keys(c).map((k) => [k, true])); if (c.facebook) ready.instagram = true } catch (e) { error = e.message }
+  try { const c = await config(); ready = Object.fromEntries(Object.keys(c).map((k) => [k, true])); if (c.facebook) ready.instagram = true } catch (e) { error = e.message === 'NOT_READY' ? '' : e.message === 'NO_INTERNET' ? 'No internet connection, so linking can’t be checked right now.' : e.message }
   const linked = {}
   for (const p of ['facebook', 'google', 'youtube', 'x', 'reddit', 'tiktok']) {
     const d = load(business, p)

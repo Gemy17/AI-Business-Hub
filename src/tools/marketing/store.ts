@@ -131,6 +131,8 @@ interface MarketingState {
   gbp: GbpProfile
   /** Weeks already planned (Monday dates, yyyy-mm-dd). */
   planned: string[]
+  /** The first-time setup has been finished (or skipped). */
+  setupDone: boolean
   set: (p: Partial<MarketingState>) => void
   addPosts: (p: Post[]) => void
   updatePost: (id: string, p: Partial<Post>) => void
@@ -169,6 +171,7 @@ export const useMkt = create<MarketingState>()(
       pins: [],
       pinsSet: false,
       gbp: { review: '', hours: '', checklist: {} },
+      setupDone: false,
       planned: [],
       set: (p) => set(p),
       addPosts: (p) => set((s) => ({ posts: [...s.posts, ...p].slice(-600) })),
