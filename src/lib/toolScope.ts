@@ -4,7 +4,7 @@
  * same Hub), the old business's tool keys are wiped before any tool loads them.
  * Imported first in main.tsx, so it runs before the tools' saved state is read.
  */
-const TOOL_KEYS = ['abh-support-ai', 'abh-tutorial-ai', 'abh-visitor-pulse', 'abh-managers']
+const TOOL_KEYS = ['abh-support-ai', 'abh-tutorial-ai', 'abh-visitor-pulse', 'abh-managers', 'abh-marketing']
 const OWNER = 'abh-tools-owner'
 
 function currentBusinessId(): string {
