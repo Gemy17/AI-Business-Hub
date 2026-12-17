@@ -1,4 +1,5 @@
-import { ShieldCheck, Trash2 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { RotateCcw, ShieldCheck, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
@@ -10,6 +11,7 @@ import { Chip, ShowMore } from '../ui'
 
 export function MarketingSettings() {
   const s = useMkt()
+  const nav = useNavigate()
   const biz = useStore((st) => st.business?.id || '')
   const forgetAll = async () => {
     if (mkt && biz) await mkt.forget({ business: biz, platform: 'all' })
@@ -54,6 +56,11 @@ export function MarketingSettings() {
             <li>Review requests: follows Google’s rules (no rewards, no asking for 5 stars) and never asks the same person twice in 30 days.</li>
           </ul>
         </ShowMore>
+      </section>
+      <section className="card p-6">
+        <h3 className="text-[16px] font-semibold">Setup</h3>
+        <p className="mt-1 text-[13.5px] text-muted">Pick your tools and set them up again. Nothing you’ve made is deleted.</p>
+        <Button className="mt-3" size="sm" variant="secondary" onClick={() => { s.set({ setupDone: false }); nav('/tools/marketing') }}><RotateCcw className="h-4 w-4" />Run setup again</Button>
       </section>
       <section className="card p-6">
         <h3 className="text-[16px] font-semibold">Linked accounts</h3>

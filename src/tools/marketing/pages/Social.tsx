@@ -24,6 +24,7 @@ export function SocialPage() {
   const s = useMkt()
   const { status, refresh, business } = useSocial()
   const [busy, setBusy] = useState<Network | null>(null)
+  const [why, setWhy] = useState<Network | null>(null)
 
   const connect = async (n: Network) => {
     if (!mkt) return toast.error('Open the AI Business Hub desktop app to link accounts.')
@@ -31,7 +32,8 @@ export function SocialPage() {
     const r = await mkt.connect({ business, platform: n })
     setBusy(null)
     if (!r.ok) {
-      if (r.error.includes('NOT_READY')) toast.error(`Linking ${NETWORK_NAME[n]} isn’t switched on in the Hub yet. Use “Post it yourself” for now.`)
+      if (r.error.includes('NOT_READY')) { setWhy(n); refresh() }
+      else if (r.error.includes('NO_INTERNET')) toast.error('No internet connection. Try again when you’re back online.')
       else if (!/closed|cancel/i.test(r.error)) toast.error(r.error)
       return
     }
@@ -86,10 +88,18 @@ export function SocialPage() {
                         </>
                       ) : n === 'instagram' ? (
                         <span className="text-[12.5px] text-muted">Links with Facebook</span>
+                      ) : status && !ready ? (
+                        <Button size="sm" variant="ghost" onClick={() => setWhy(why === n ? null : n)}>Why not yet?</Button>
                       ) : (
                         <Button size="sm" variant="secondary" disabled={busy === n} onClick={() => connect(n)}>{busy === n ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}Link</Button>
                       )}
                     </div>
+                    {why === n && !a?.linked && (
+                      <div className="mt-2 rounded-xl bg-subtle px-4 py-3 text-[13px] text-muted">
+                        <p><b className="text-ink">Linking {NETWORK_NAME[n]} isn’t open yet.</b> {NETWORK_NAME[n]} has to approve the AI Business Hub before it can post for you. Until then, each post has a <b className="text-ink">Post it yourself</b> button: it copies the words, saves the picture and opens {NETWORK_NAME[n]} for you.</p>
+                        <p className="mt-1.5">What’s needed: {PLATFORM_NEEDS[n].app}. {PLATFORM_NEEDS[n].time}.</p>
+                      </div>
+                    )}
                     {a?.linked && (live?.targets?.length || 0) > 1 && (
                       <label className="mt-2 flex items-center gap-2 text-[13px] text-muted">Post to
                         <select className="h-8 rounded-lg border border-line bg-surface px-2 text-[13px] text-ink" value={a.target || ''} onChange={(e) => setTarget(n, e.target.value)}>

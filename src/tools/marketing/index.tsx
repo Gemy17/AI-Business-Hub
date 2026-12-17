@@ -6,6 +6,7 @@ import { ApprovePage } from './pages/Approve'
 import { MiniToolsPage } from './pages/MiniTools'
 import { SocialPage } from './pages/Social'
 import { MarketingSettings } from './pages/Settings'
+import { withSetup } from './pages/Setup'
 import { MarketingPreview } from './Preview'
 import { ReadyWidget, WeekWidget } from './widgets'
 import { startScheduler } from './social/api'
@@ -32,11 +33,11 @@ export const marketingTool: ToolDef = {
     preview: MarketingPreview,
   },
   pages: [
-    { slug: '', title: 'Dashboard', icon: LayoutDashboard, component: MarketingDashboard, wide: true },
-    { slug: 'brain', title: 'Brain', icon: Brain, component: BrainPage, wide: true },
-    { slug: 'approve', title: 'Ready to approve', icon: CheckCheck, component: ApprovePage, wide: true },
-    { slug: 'tools', title: 'Mini-tools', icon: LayoutGrid, component: MiniToolsPage, wide: true },
-    { slug: 'social', title: 'Social Autopilot', icon: Send, component: SocialPage, wide: true },
+    { slug: '', title: 'Dashboard', icon: LayoutDashboard, component: withSetup(MarketingDashboard), wide: true },
+    { slug: 'brain', title: 'Brain', icon: Brain, component: withSetup(BrainPage), wide: true },
+    { slug: 'approve', title: 'Ready to approve', icon: CheckCheck, component: withSetup(ApprovePage), wide: true },
+    { slug: 'tools', title: 'Mini-tools', icon: LayoutGrid, component: withSetup(MiniToolsPage), wide: true },
+    { slug: 'social', title: 'Social Autopilot', icon: Send, component: withSetup(SocialPage), wide: true },
     { slug: 'settings', title: 'Settings', icon: Settings, component: MarketingSettings },
   ],
   widgets: [
