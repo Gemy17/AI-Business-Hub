@@ -1,14 +1,18 @@
 // Desktop app shell. Loads the built app from disk and keeps itself up to date
 // from the GitHub releases of this repo (electron-updater).
-const { app, BrowserWindow, ipcMain, nativeTheme, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, nativeTheme, shell, dialog, Tray, Menu } = require('electron')
 const path = require('node:path')
 const { autoUpdater } = require('electron-updater')
 const { scanSite, fontByName, siteWordmark, siteEntries } = require('./scan.cjs')
 const tutorial = require('./tutorial.cjs')
 const access = require('./access.cjs')
+const social = require('./social.cjs')
 
 const isMac = process.platform === 'darwin'
 let win
+let tray = null
+let keepRunning = false
+let quitting = false
 const framed = new Set()
 
 function overlay(dark) {
@@ -35,6 +39,8 @@ function createWindow() {
     },
   })
   win.once('ready-to-show', () => win.show())
+  // Marketing AI: with scheduled posts, closing the window keeps the Hub running in the tray so they still go out.
+  win.on('close', (e) => { if (keepRunning && !quitting && process.platform === 'win32') { e.preventDefault(); win.hide(); showTray() } })
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
   // Links to websites open in the normal browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -120,6 +126,43 @@ ipcMain.handle('access:read', safe((e, o) => access.read(o || {}, (p) => { if (!
 ipcMain.handle('access:hints', safe(() => access.hints()))
 ipcMain.handle('access:forget', safe((_e, key) => access.forget(key)))
 ipcMain.handle('access:secure', safe(() => access.canEncrypt()))
+// ---- Marketing AI ----
+ipcMain.handle('social:status', safe((_e, o) => social.status(o || {})))
+ipcMain.handle('social:connect', safe((_e, o) => social.connect(o || {})))
+ipcMain.handle('social:target', safe((_e, o) => social.setTarget(o || {})))
+ipcMain.handle('social:forget', safe((_e, o) => social.forget(o || {})))
+ipcMain.handle('social:post', safe((_e, o) => social.post(o || {})))
+ipcMain.handle('mkt:video', safe(async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Pick a video', properties: ['openFile'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'm4v', 'webm'] }] })
+  if (r.canceled || !r.filePaths[0]) return null
+  const fs = require('node:fs')
+  return { path: r.filePaths[0], name: path.basename(r.filePaths[0]), size: fs.statSync(r.filePaths[0]).size }
+}))
+// A print-ready PDF of a flyer: the picture fills the page at its real paper size.
+ipcMain.handle('mkt:pdf', safe(async (_e, o) => {
+  const { image, wmm, hmm, name } = o || {}
+  if (!/^data:image\/(png|jpeg);base64,/.test(String(image || ''))) throw new Error('No picture')
+  const r = await dialog.showSaveDialog(win, { title: 'Save flyer as PDF', defaultPath: String(name || 'flyer.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] })
+  if (r.canceled || !r.filePath) return null
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } })
+  const html = `<html><head><style>@page{size:${Number(wmm)}mm ${Number(hmm)}mm;margin:0}html,body{margin:0}img{display:block;width:${Number(wmm)}mm;height:${Number(hmm)}mm}</style></head><body><img src="${image}"></body></html>`
+  await w.loadURL('data:text/html;base64,' + Buffer.from(html).toString('base64'))
+  const pdf = await w.webContents.printToPDF({ printBackground: true, pageSize: { width: Number(wmm) / 25.4, height: Number(hmm) / 25.4 }, margins: { marginType: 'none' } })
+  w.destroy()
+  require('node:fs').writeFileSync(r.filePath, pdf)
+  shell.showItemInFolder(r.filePath)
+  return r.filePath
+}))
+ipcMain.handle('bg:keep', (_e, on) => { keepRunning = !!on; if (!keepRunning && tray) { tray.destroy(); tray = null } return keepRunning })
+function showTray() {
+  if (tray) return
+  tray = new Tray(path.join(__dirname, '..', 'build', 'icon.png'))
+  tray.setToolTip('AI Business Hub is running, so your scheduled posts go out')
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open AI Business Hub', click: () => { win.show(); win.focus() } }, { type: 'separator' }, { label: 'Quit', click: () => { quitting = true; app.quit() } }]))
+  tray.on('click', () => { win.show(); win.focus() })
+}
+app.on('before-quit', () => { quitting = true })
+
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }))
 ipcMain.handle('update:check', () => { if (!app.isPackaged) { send('latest'); return } check() })
 ipcMain.handle('update:install', () => autoUpdater.quitAndInstall(false, true))

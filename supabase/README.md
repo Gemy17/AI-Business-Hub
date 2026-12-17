@@ -27,3 +27,16 @@ The chat bubble script is `widget/support-ai.js`, served by jsDelivr from the `m
 - `migrations_010_pulse.sql`: its tables (`pulse_sites`, `pulse_events`). Run once in the SQL editor.
 - `functions/pulse/index.ts`: its edge function, at `/functions/v1/pulse`. Deployed from the dashboard editor with **Verify JWT OFF**. Calls no AI service: choices are suggested and checked by built-in code in the Hub (`src/tools/pulse/suggest.ts`, `manager.ts`), so zero AI credits.
 - The website pop-up is `widget/visitor-pulse.js` (ASCII only), served by jsDelivr from `main`. On every change bump `VERSION` there, `SCRIPT_VERSION` in the function and `?v=` in `src/tools/pulse/api.ts` together.
+
+## Marketing AI
+
+- `functions/social/index.ts`: its edge function, at `/functions/v1/social`. Deployed from the dashboard editor with **Verify JWT OFF**. Calls no AI. It only swaps sign-in codes for tokens (the app secrets stay here, never in the app), refreshes tokens, and stores post pictures for Instagram and Google in a public bucket `marketing-media` (made by itself on first use, and only for callers with a real linked Instagram or Google account).
+- Tokens are kept on the owner's computer, locked with Windows' safeStorage, one file per business (`electron/social.cjs`). Nothing about one business is shared with another.
+- Secrets (set only the ones for the platforms that are approved; the rest show "Post it yourself"):
+  - Facebook + Instagram: `META_APP_ID`, `META_APP_SECRET` (redirect `https://www.facebook.com/connect/login_success.html`)
+  - Google Business + YouTube: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (desktop OAuth client; redirect `http://127.0.0.1:53682/callback`)
+  - X: `X_CLIENT_ID`, `X_CLIENT_SECRET`
+  - Reddit: `REDDIT_CLIENT_ID` (an "installed app")
+  - TikTok: `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`
+  - Optional `SOCIAL_REDIRECT` to change the local redirect address.
+- No tables. Everything else in Marketing AI (business types, plans, posts, designs, flyers, managers) runs in the Hub with no backend.

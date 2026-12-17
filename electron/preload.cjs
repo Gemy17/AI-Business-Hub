@@ -48,6 +48,16 @@ contextBridge.exposeInMainWorld('desktop', {
       return () => ipcRenderer.removeListener('access:progress', l)
     },
   },
+  marketing: {
+    status: (o) => ipcRenderer.invoke('social:status', o),
+    connect: (o) => ipcRenderer.invoke('social:connect', o),
+    setTarget: (o) => ipcRenderer.invoke('social:target', o),
+    forget: (o) => ipcRenderer.invoke('social:forget', o),
+    post: (o) => ipcRenderer.invoke('social:post', o),
+    pickVideo: () => ipcRenderer.invoke('mkt:video'),
+    pdf: (o) => ipcRenderer.invoke('mkt:pdf', o),
+    keepRunning: (on) => ipcRenderer.invoke('bg:keep', on),
+  },
   onUpdate: (cb) => {
     const l = (_e, s) => cb(s)
     ipcRenderer.on('update-status', l)

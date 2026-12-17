@@ -129,6 +129,8 @@ useStore.subscribe((s, prev) => {
 
 /** Does this tool need the first-run setup before its pages show? */
 export function needsSetup(toolId: string, a = useAccess.getState(), businessId = useStore.getState().business?.id) {
+  // Marketing AI works from the business details and website scan alone, so it needs no sign-in setup.
+  if (toolId === 'marketing') return false
   const fresh = a.businessId !== businessId || a.status === 'new'
   if (fresh) return true
   return toolId === 'support' && !a.toolSteps.support
