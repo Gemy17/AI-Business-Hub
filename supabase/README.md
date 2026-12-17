@@ -40,3 +40,7 @@ The chat bubble script is `widget/support-ai.js`, served by jsDelivr from the `m
   - TikTok: `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`
   - Optional `SOCIAL_REDIRECT` to change the local redirect address.
 - No tables. Everything else in Marketing AI (business types, plans, posts, designs, flyers, managers) runs in the Hub with no backend.
+
+## Reset tool (v0.9.55)
+- Each tool's settings has a "Reset tool" button. Support AI, Tutorial AI and Visitor Pulse call a new `owner.delete` action, which deletes only the bot or site that owns the caller's secret (its knowledge, chats, Q&A, tutorials, progress, answers and leads go with it through `on delete cascade`). No new tables.
+- Redeploy `support`, `tutorial` and `pulse` (Verify JWT OFF) for it to remove the online copy. Until then the Hub offers "Reset this computer only".

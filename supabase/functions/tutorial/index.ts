@@ -118,6 +118,12 @@ async function handle(body: any) {
   const s = await siteBySecret(body.secret)
   switch (a) {
     case 'owner.site': return { site: publicSite(s) }
+    // "Reset tool": removes this business's site and everything under it. Only the site that owns this secret.
+    case 'owner.delete': {
+      const { error } = await db.from('tutorial_sites').delete().eq('id', s.id)
+      if (error) throw error
+      return { ok: true }
+    }
     case 'owner.update': {
       const p = body.patch ?? {}
       const patch: Record<string, unknown> = {}

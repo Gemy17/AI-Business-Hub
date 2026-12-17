@@ -1,5 +1,6 @@
 import { BarChart3, BookOpen, Code2, LayoutDashboard, ListChecks, MessageCircle, UsersRound } from 'lucide-react'
 import type { ToolDef } from '../types'
+import { resetSupport } from './reset'
 import { withBot } from './Setup'
 import { SupportDashboard } from './Dashboard'
 import { TeamInbox } from './TeamInbox'
@@ -15,6 +16,7 @@ startSupportNotifier()
 
 export const supportTool: ToolDef = {
   id: 'support',
+  reset: resetSupport,
   next: true,
   status: 'available',
   name: 'Support AI',

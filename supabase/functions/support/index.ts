@@ -1004,6 +1004,13 @@ async function handle(body: any) {
   const b = await botBySecret(body.secret)
   switch (a) {
     case 'owner.bot': return { bot: publicBot(b) }
+    // "Reset tool": removes this business's assistant and everything under it (knowledge, chats, Q&A list).
+    // Only the bot that owns this secret; other businesses are never touched.
+    case 'owner.delete': {
+      const { error } = await db.from('bots').delete().eq('id', b.id)
+      if (error) throw error
+      return { ok: true }
+    }
     case 'owner.update': {
       const p = body.patch ?? {}
       const patch: Record<string, unknown> = {}

@@ -1,5 +1,6 @@
 import { Code2, GraduationCap, ListChecks, Palette } from 'lucide-react'
 import type { ToolDef } from '../types'
+import { resetTutorial } from './reset'
 import { withSite } from './Setup'
 import { TutorialsPage } from './Tutorials'
 import { LookPage } from './Look'
@@ -9,6 +10,7 @@ import { FinishedWidget, SeenWidget } from './widgets'
 
 export const tutorialTool: ToolDef = {
   id: 'tutorial',
+  reset: resetTutorial,
   status: 'available',
   name: 'Tutorial AI',
   tagline: 'Step-by-step tours that show people how to use your site',
