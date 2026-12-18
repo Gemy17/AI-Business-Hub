@@ -6,7 +6,8 @@ import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { FONTS, SYSTEM_FONTS, loadFonts } from '@/tools/tutorial/fonts'
 import { configOf, styleOf, useVp, type PulseConfig, type PulseStyle, type When } from './api'
-import { brandStyle } from './Setup'
+import { brandStyle, logoPng } from './Setup'
+import { CanvaPicker, useCanvaStatus } from '@/components/Canva'
 import { PulseFrame } from './Preview'
 import { ManagerNote, saveWithManager, useKnownPages } from './SetupPage'
 
@@ -26,6 +27,8 @@ export function DesignPage() {
   const [st, setSt] = useState<PulseStyle>(savedStyle)
   const [when, setWhen] = useState<When>(savedConfig.when)
   const [busy, setBusy] = useState('')
+  const [canvaOpen, setCanvaOpen] = useState(false)
+  const canva = useCanvaStatus()
   const pages = useKnownPages()
   loadFonts()
   const config: PulseConfig = { ...savedConfig, when }
@@ -68,10 +71,24 @@ export function DesignPage() {
             <div className="flex items-center justify-between"><span className="label">Corners</span><span className="text-[13px] text-muted">{st.radius < 6 ? 'Square' : st.radius < 16 ? 'Soft' : 'Round'}</span></div>
             <input type="range" min={0} max={24} value={st.radius} onChange={(e) => up({ radius: Number(e.target.value) })} className="mt-2 w-full accent-[rgb(var(--accent))]" />
           </div>
-          {business?.logo && (
-            <div className="mt-5 flex items-center justify-between gap-4 rounded-2xl bg-subtle px-4 py-3.5">
-              <div><p className="text-[14.5px] font-medium">Show my logo</p><p className="text-[13px] text-muted">Your logo at the top. When it’s off, your business name shows instead.</p></div>
-              <Switch label="Show my logo" checked={!!st.logo} onChange={async (v) => up({ logo: v ? (await brandStyle(business)).logo : '' })} />
+          {(business?.logo || canva.linked) && (
+            <div className="mt-5 rounded-2xl bg-subtle px-4 py-3.5">
+              <div className="flex items-center justify-between gap-4">
+                <div><p className="text-[14.5px] font-medium">Show my logo</p><p className="text-[13px] text-muted">Your logo at the top. When it’s off, your business name shows instead.</p></div>
+                {business?.logo && <Switch label="Show my logo" checked={!!st.logo} onChange={async (v) => up({ logo: v ? (await brandStyle(business)).logo : '' })} />}
+              </div>
+              {canva.linked && (
+                <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
+                  <Button size="sm" variant="secondary" onClick={() => setCanvaOpen(true)}>Use a Canva design as the logo</Button>
+                  {business?.logo && st.logo && <Button size="sm" variant="ghost" onClick={async () => up({ logo: (await brandStyle(business)).logo })}>Back to my own logo</Button>}
+                </div>
+              )}
+              <CanvaPicker open={canvaOpen} onClose={() => setCanvaOpen(false)} title="Pick a Canva design for the pop-up logo" width={1200} onPick={async (png) => {
+                const l = await logoPng(png, 900)
+                if (!l) throw new Error('Couldn’t read that picture.')
+                up({ logo: l.url })
+                toast.success('Logo updated. Press Save to put it on your website.')
+              }} />
             </div>
           )}
         </section>

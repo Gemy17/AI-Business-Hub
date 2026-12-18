@@ -7,6 +7,7 @@ const { scanSite, fontByName, siteWordmark, siteEntries } = require('./scan.cjs'
 const tutorial = require('./tutorial.cjs')
 const access = require('./access.cjs')
 const social = require('./social.cjs')
+const canva = require('./canva.cjs')
 
 const isMac = process.platform === 'darwin'
 let win
@@ -132,6 +133,13 @@ ipcMain.handle('social:connect', safe((_e, o) => social.connect(o || {})))
 ipcMain.handle('social:target', safe((_e, o) => social.setTarget(o || {})))
 ipcMain.handle('social:forget', safe((_e, o) => social.forget(o || {})))
 ipcMain.handle('social:post', safe((_e, o) => social.post(o || {})))
+ipcMain.handle('canva:status', safe((_e, o) => canva.status(o || {})))
+ipcMain.handle('canva:connect', safe((_e, o) => canva.connect(o || {})))
+ipcMain.handle('canva:forget', safe((_e, o) => canva.forget(o || {})))
+ipcMain.handle('canva:designs', safe((_e, o) => canva.designs(o || {})))
+ipcMain.handle('canva:export', safe((_e, o) => canva.exportPng(o || {})))
+ipcMain.handle('canva:send', safe((_e, o) => canva.send(o || {})))
+ipcMain.handle('canva:blank', safe((_e, o) => canva.blank(o || {})))
 ipcMain.handle('mkt:video', safe(async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Pick a video', properties: ['openFile'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'm4v', 'webm'] }] })
   if (r.canceled || !r.filePaths[0]) return null

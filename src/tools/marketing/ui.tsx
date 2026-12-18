@@ -71,7 +71,7 @@ export function DesignImage({ d, className, scale = 0.4 }: { d?: Design; classNa
   const ctx = useCtx()
   const b = useStore((s) => s.business)
   const [src, setSrc] = useState('')
-  const key = d ? `${d.id}|${d.template}|${d.headline}|${d.sub}|${d.scheme}|${d.size}|${(d.photo || '').length}|${(d.photo2 || '').length}|${ctx.brand.colors.join()}|${ctx.brand.headFont}|${ctx.brand.bodyFont}` : ''
+  const key = d ? `${d.id}|${d.template}|${d.headline}|${d.sub}|${d.scheme}|${d.size}|${(d.photo || '').length}|${(d.photo2 || '').length}|${(d.image || '').length}|${ctx.brand.colors.join()}|${ctx.brand.headFont}|${ctx.brand.bodyFont}` : ''
   useEffect(() => {
     let live = true
     if (d) renderDesign(d, ctx.brand, b, scale).then((u) => live && setSrc(u)).catch(() => {})

@@ -70,6 +70,24 @@ export function loadImage(src?: string): Promise<HTMLImageElement | null> {
   return imgCache.get(src)!
 }
 
+/** Turns a picture from Canva into a JPEG small enough to keep on this computer. */
+export async function shrinkDataUrl(src: string, max = 1920): Promise<string> {
+  const img = await loadImage(src)
+  imgCache.delete(src)
+  if (!img) throw new Error('Couldn’t read the picture from Canva.')
+  const k = Math.min(1, max / Math.max(img.width, img.height))
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
+  const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.88)
+}
+
+/** The size that best fits a picture's shape. */
+export function closestSize(w: number, h: number): DesignSize {
+  if (!w || !h) return 'square'
+  const r = w / h
+  return (Object.keys(SIZES) as DesignSize[]).reduce((best, k) => (Math.abs(Math.log(SIZES[k].w / SIZES[k].h / r)) < Math.abs(Math.log(SIZES[best].w / SIZES[best].h / r)) ? k : best), 'square' as DesignSize)
+}
+
 /** Shrinks a photo the owner picked, so it can be saved on this computer. */
 export async function shrinkPhoto(file: File, max = 1400): Promise<string> {
   const url = URL.createObjectURL(file)
@@ -144,6 +162,11 @@ export async function renderDesign(d: Design, brand: BrandKit, b: Business | und
   const pad = Math.round(Math.min(w, h) * 0.08)
   const site = (b?.website?.url || '').replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '')
   ctx.fillStyle = p.bg; ctx.fillRect(0, 0, w, h)
+  // A picture made in Canva is the whole design: fill the size with it (cropping the edges if the shape differs).
+  if (d.image) {
+    const img = await loadImage(d.image)
+    if (img) { const k = Math.max(w / img.width, h / img.height); ctx.drawImage(img, (w - img.width * k) / 2, (h - img.height * k) / 2, img.width * k, img.height * k); return cv.toDataURL('image/png') }
+  }
   const photo = await loadImage(d.photo)
   const photo2 = await loadImage(d.photo2)
   const footer = async (ink: string, bg: string) => {

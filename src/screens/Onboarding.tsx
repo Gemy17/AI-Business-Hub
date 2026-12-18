@@ -9,7 +9,9 @@ import { Logo, LogoMark } from '@/components/Logo'
 import { TitleBar } from '@/components/TitleBar'
 import { ToolIcon } from '@/components/ToolIcon'
 import { toast } from '@/components/ui/Toast'
-import { useStore } from '@/lib/store'
+import { uid, useStore } from '@/lib/store'
+import { useCanva } from '@/lib/canva'
+import { CanvaLinkCard } from '@/components/Canva'
 import { TOOLS } from '@/tools/registry'
 import { cn } from '@/lib/cn'
 import { desktop } from '@/lib/system'
@@ -58,7 +60,7 @@ const ease = [0.22, 1, 0.36, 1] as const
 const GROUPS = [
   { title: 'Your business', steps: ['website', 'design', 'name', 'industry', 'what', 'state', 'logo'] },
   { title: 'Your team', steps: ['team'] },
-  { title: 'What you need', steps: ['help', 'current', 'tools'] },
+  { title: 'What you need', steps: ['help', 'current', 'canva', 'tools'] },
 ]
 
 export function Onboarding() {
@@ -69,6 +71,9 @@ export function Onboarding() {
   const [dir, setDir] = useState(1)
   const [finishing, setFinishing] = useState(false)
   useState(() => { autoFilled.current = {} })
+  // Made now, so Canva can be linked to this business before it's saved.
+  const [bizId] = useState(uid)
+  const canvaLinked = useCanva((c) => c.business === bizId && c.linked)
   const [d, setD] = useState<Data>({ siteUrl: '', name: '', industry: '', about: '', abn: '', state: '', buildTypes: [], teamSize: '', helpWith: [], currentTools: [], interested: [] })
   const set = (p: Partial<Data>) => setD((x) => ({ ...x, ...p }))
   const first = user?.name.split(' ')[0] ?? ''
@@ -88,6 +93,7 @@ export function Onboarding() {
     { key: 'team', q: 'How big is your team?', sub: 'Including yourself.', ok: !!d.teamSize },
     { key: 'help', q: 'What do you want the most help with?', sub: 'Pick all that apply.', ok: d.helpWith.length > 0 },
     { key: 'current', q: 'What do you use right now?', sub: 'So your tools can connect to it later.', ok: d.currentTools.length > 0 },
+    { key: 'canva', q: 'Link your Canva account?', sub: 'Optional. Your tools can then make and edit pictures in your own Canva. You can do this later in Settings.', ok: true, skip: canvaLinked ? undefined : 'Skip' },
     { key: 'tools', q: 'Which tools should we tell you about first?', sub: 'We’ll let you know when each one is ready.', ok: true },
   ]
   const s = steps[step]!
@@ -108,7 +114,7 @@ export function Onboarding() {
       setSetting('design', useDesign ? 'business' : 'hub')
       if (logoTheme) setTheme(logoTheme.native)
       else if (useDesign && preview) setTheme(preview.native)
-      complete({ website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt, ...(d.site.wall ? { wall: d.site.wall } : {}) } : undefined, brand, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, logoWide: d.logoWide, logoReady: !!d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
+      complete({ id: bizId, website: d.site ? { url: d.site.url, description: d.site.description, pages: d.site.pages, scannedAt: d.site.scannedAt, ...(d.site.wall ? { wall: d.site.wall } : {}) } : undefined, brand, name: d.name.trim(), industry: d.industry, about: d.about.trim(), abn: d.abn, state: d.state, logo: d.logo, logoWide: d.logoWide, logoReady: !!d.logo, buildTypes: building ? d.buildTypes : [], teamSize: d.teamSize, helpWith: d.helpWith, currentTools: d.currentTools }, d.interested)
       nav('/', { replace: true })
       toast.success(useDesign ? `Your Hub is set up in ${d.name.trim()}’s style` : 'Your business is all set up')
     }, Math.max(0, (useDesign ? 3200 : 2400) - (Date.now() - started)))
@@ -196,7 +202,7 @@ export function Onboarding() {
                 <p className="text-[13px] font-medium tabular-nums text-muted">Question {step + 1} of {steps.length}</p>
                 <h1 className="mt-2 text-balance text-[32px] font-semibold leading-[1.1] tracking-[-0.025em]">{s.q}</h1>
                 <p className="mt-2.5 text-[16px] text-muted">{s.sub}</p>
-                <div className="mt-9">{s.key === 'design' && preview ? <DesignChoice theme={preview} value={d.design} onChange={(v) => set({ design: v })} name={d.name.trim() || d.site?.name || 'Your business'} logo={d.logo} /> : <StepBody k={s.key === 'what' ? (building ? 'build' : 'about') : s.key} d={d} set={set} />}</div>
+                <div className="mt-9">{s.key === 'design' && preview ? <DesignChoice theme={preview} value={d.design} onChange={(v) => set({ design: v })} name={d.name.trim() || d.site?.name || 'Your business'} logo={d.logo} /> : s.key === 'canva' ? <CanvaLinkCard business={bizId} /> : <StepBody k={s.key === 'what' ? (building ? 'build' : 'about') : s.key} d={d} set={set} />}</div>
               </motion.div>
             </AnimatePresence>
             <div className="sticky bottom-0 -mx-8 mt-10 flex items-center gap-2 bg-gradient-to-t from-bg via-bg to-bg/0 px-8 pb-2 pt-6">

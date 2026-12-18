@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { NavLink, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Building2, LogOut, Monitor, Moon, Palette, RefreshCw, Sun, User, Laptop, Trash2, Sparkles } from 'lucide-react'
+import { Building2, LogOut, Monitor, Moon, Palette, RefreshCw, Sun, User, Laptop, Trash2, Sparkles, Link2 } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
 import { Page, PageHeader } from './AppShell'
 import { Section, Row } from '@/components/Bits'
@@ -21,12 +21,14 @@ import { useStore } from '@/lib/store'
 import { APP_VERSION, desktop, useUpdateStatus } from '@/lib/system'
 import { cn } from '@/lib/cn'
 import { SignInsCard } from '@/onboarding/SignInsCard'
+import { CanvaLinkCard } from '@/components/Canva'
 import { wipeEverything } from '@/lib/wipe'
 import type { Brand, ScanResult, ThemePref } from '@/lib/types'
 
 const TABS = [
   { slug: 'appearance', label: 'Appearance', icon: Palette },
   { slug: 'business', label: 'Business', icon: Building2 },
+  { slug: 'linked', label: 'Linked accounts', icon: Link2 },
   { slug: 'account', label: 'Account', icon: User },
   { slug: 'app', label: 'App & updates', icon: Laptop },
 ]
@@ -49,11 +51,24 @@ export function SettingsPage() {
         <motion.div key={tab.slug} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="min-w-0 flex-1 space-y-5">
           {tab.slug === 'appearance' && <Appearance />}
           {tab.slug === 'business' && <BusinessSettings />}
+          {tab.slug === 'linked' && <LinkedAccounts />}
           {tab.slug === 'account' && <AccountSettings />}
           {tab.slug === 'app' && <AppSettings />}
         </motion.div>
       </div>
     </Page>
+  )
+}
+
+/** Accounts the whole Hub links once, for every tool. Each business links its own. */
+function LinkedAccounts() {
+  return (
+    <Section title="Linked accounts" action={<span className="text-[12.5px] text-muted">Shared by all your tools</span>}>
+      <div className="space-y-3 p-5">
+        <p className="text-[13.5px] text-muted">Link an account once here and every tool that can use it will.</p>
+        <CanvaLinkCard />
+      </div>
+    </Section>
   )
 }
 

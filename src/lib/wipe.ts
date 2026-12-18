@@ -1,5 +1,6 @@
 import { accessBridge, keyFor, useAccess } from './access'
 import { useStore } from './store'
+import { forgetAllCanva } from './canva'
 
 /**
  * A new person's account on this computer: their business must never see the last one's tools.
@@ -8,6 +9,7 @@ import { useStore } from './store'
 export async function clearToolDataForNewAccount() {
   await accessBridge?.forget().catch(() => {})
   for (const k of ['public', ...useAccess.getState().types.map((t) => t.key)]) await accessBridge?.forget(k).catch(() => {})
+  await forgetAllCanva()
   for (const k of Object.keys(localStorage)) if (k.startsWith('abh-') && k !== 'abh-version' && k !== 'abh-store') localStorage.removeItem(k)
   sessionStorage.clear()
   location.hash = '#/onboarding'
@@ -28,6 +30,7 @@ export async function wipeEverything() {
   keys.add('public')
   await accessBridge?.forget().catch(() => {})
   for (const k of keys) await accessBridge?.forget(k).catch(() => {})
+  await forgetAllCanva()
   useStore.getState().resetEverything()
   useAccess.getState().reset()
   for (const k of Object.keys(localStorage)) if (k.startsWith('abh-') && k !== 'abh-version') localStorage.removeItem(k)

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Download, ImagePlus, Save, Send, Trash2, X } from 'lucide-react'
+import { Download, ExternalLink, ImagePlus, Loader2, RotateCcw, Save, Send, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 import { useCtx, writePost } from '../brain'
-import { DESIGN_TEMPLATES, SIZES, download, fileName, palette, renderDesign, shrinkPhoto } from '../draw'
+import { DESIGN_TEMPLATES, SIZES, closestSize, download, fileName, palette, renderDesign, shrinkDataUrl, shrinkPhoto } from '../draw'
+import { CanvaMark, CanvaPicker, useCanvaStatus } from '@/components/Canva'
+import { canvaPicture, editInCanva, linkCanva } from '@/lib/canva'
 import { checkDesign, checkPost } from '../managers'
 import { headlineFor, postNetworks } from '../plan'
 import { newId, useMkt, type Design, type DesignSize } from '../store'
@@ -84,6 +86,7 @@ export function DesignStudioPage() {
             {d.template === 'beforeafter' && <Button variant="secondary" onClick={() => file2.current?.click()}><ImagePlus className="h-4 w-4" />After photo</Button>}
             {(d.photo || d.photo2) && <Button variant="ghost" onClick={() => set({ photo: undefined, photo2: undefined })}><X className="h-4 w-4" />Remove photos</Button>}
           </div>
+          <CanvaRow d={checked} set={set} saveNow={(x) => s.saveDesign(x)} />
           <ManagerNotes check={checked.check} />
           <div className="flex flex-wrap gap-2 border-t border-line pt-4">
             <Button variant="accent" onClick={toPost}><Send className="h-4 w-4" />{forPost ? 'Use for the post' : 'Make a post with it'}</Button>
@@ -111,6 +114,57 @@ export function DesignStudioPage() {
           </ShowMore>
         ) : <p className="text-[13.5px] text-muted">Designs you make, and the pictures the Brain makes for your posts, show here.</p>}
       </section>
+    </div>
+  )
+}
+
+/** Canva, through the Hub's linked account: edit this picture in Canva, bring it back, or start from a Canva design. */
+function CanvaRow({ d, set, saveNow }: { d: Design; set: (p: Partial<Design>) => void; saveNow: (d: Design) => void }) {
+  const st = useCanvaStatus()
+  const b = useStore((x) => x.business)
+  const c = useCtx()
+  const [busy, setBusy] = useState('')
+  const [picking, setPicking] = useState(false)
+  const run = async (what: string, fn: () => Promise<void>) => { setBusy(what); try { await fn() } catch (e) { toast.error((e as Error).message) } finally { setBusy('') } }
+  const size = SIZES[d.size]
+
+  if (!st.linked) {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl bg-subtle px-4 py-3">
+        <CanvaMark size={30} />
+        <p className="flex-1 text-[13px] text-muted">Link Canva to edit this picture there, or use one of your Canva designs.</p>
+        <Button size="sm" variant="secondary" loading={st.busy} onClick={() => run('link', async () => { await linkCanva(); toast.success('Canva linked') })}>Link Canva</Button>
+      </div>
+    )
+  }
+  const send = () => run('send', async () => {
+    const png = await renderDesign(d, c.brand, b)
+    const r = await editInCanva(png, { title: d.headline || b?.name || 'Design', width: size.w, height: size.h })
+    const next = { ...d, canva: { id: r.id, edit: r.edit, title: d.headline } }
+    set({ canva: next.canva }); saveNow(next)
+    toast.success('Opened in Canva. Make your changes, then press “Bring back from Canva”.')
+  })
+  const back = () => run('back', async () => {
+    const png = await canvaPicture(d.canva!.id, { width: size.w })
+    set({ image: await shrinkDataUrl(png) })
+    toast.success('Your Canva picture is in')
+  })
+  return (
+    <div className="rounded-2xl bg-subtle px-4 py-3">
+      <div className="flex items-center gap-2"><CanvaMark size={22} /><span className="text-[13.5px] font-medium">Canva{st.name ? ` · ${st.name}` : ''}</span></div>
+      {d.image && <p className="mt-2 text-[12.5px] text-muted">This design uses your Canva picture, so the template settings above don’t change it.</p>}
+      <div className="mt-2.5 flex flex-wrap gap-2">
+        {d.canva
+          ? <Button size="sm" variant="secondary" onClick={() => window.open(d.canva!.edit, '_blank')}><ExternalLink className="h-3.5 w-3.5" />Open in Canva</Button>
+          : <Button size="sm" variant="secondary" disabled={!!busy} onClick={send}>{busy === 'send' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />}Edit in Canva</Button>}
+        {d.canva && <Button size="sm" variant="secondary" disabled={!!busy} onClick={back}>{busy === 'back' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Bring back from Canva</Button>}
+        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setPicking(true)}><ImagePlus className="h-3.5 w-3.5" />Use a Canva design</Button>
+        {d.image && <Button size="sm" variant="ghost" onClick={() => set({ image: undefined })}><RotateCcw className="h-3.5 w-3.5" />Back to the template</Button>}
+      </div>
+      <CanvaPicker open={picking} onClose={() => setPicking(false)} width={1080} onPick={async (png, cd) => {
+        set({ image: await shrinkDataUrl(png), size: closestSize(cd.w, cd.h), canva: { id: cd.id, edit: cd.edit, title: cd.title }, headline: d.headline || cd.title })
+        toast.success(`“${cd.title}” is in`)
+      }} />
     </div>
   )
 }

@@ -41,6 +41,13 @@ The chat bubble script is `widget/support-ai.js`, served by jsDelivr from the `m
   - Optional `SOCIAL_REDIRECT` to change the local redirect address.
 - No tables. Everything else in Marketing AI (business types, plans, posts, designs, flyers, managers) runs in the Hub with no backend.
 
+## Canva (v0.9.56, whole Hub)
+
+- Each business links its OWN Canva account (free is fine) in onboarding or Settings → Linked accounts. Tools use it with plain code (no AI): Marketing AI sends pictures and flyers to Canva to edit, brings them back, and uses Canva designs in posts; Visitor Pulse can use a Canva design as the pop-up logo.
+- Uses the same `social` function: set `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET` and redeploy it (Verify JWT OFF). Until they're set, the Link Canva button says linking isn't switched on yet.
+- Canva Developer Portal (canva.dev → Your integrations): make a **public** integration; scopes `profile:read`, `design:meta:read`, `design:content:read` + `write`, `asset:read` + `write`; redirect URL `http://127.0.0.1:53682/callback` (or set `CANVA_REDIRECT`). Canva needs multi-factor sign-in on the developer account. Until Canva reviews and approves the integration, only the developer's own Canva account can link.
+- Tokens stay on the owner's computer in `canva-accounts.json`, locked with safeStorage, per business (`electron/canva.cjs`). Canva refresh tokens work once, so only one refresh runs at a time. "Delete everything" and a new account remove every Canva link on that computer.
+
 ## Reset tool (v0.9.55)
 - Each tool's settings has a "Reset tool" button. Support AI, Tutorial AI and Visitor Pulse call a new `owner.delete` action, which deletes only the bot or site that owns the caller's secret (its knowledge, chats, Q&A, tutorials, progress, answers and leads go with it through `on delete cascade`). No new tables.
 - Redeploy `support`, `tutorial` and `pulse` (Verify JWT OFF) for it to remove the online copy. Until then the Hub offers "Reset this computer only".
