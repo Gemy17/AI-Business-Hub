@@ -60,6 +60,10 @@ export interface Design {
   /** Which brand colour leads: 0 main, 1 second, 2 dark, 3 light. */
   scheme: number
   check?: Check
+  /** A finished picture from the owner's Canva (shrunk JPEG data URL). When set, it is the whole design. */
+  image?: string
+  /** The Canva design this was sent to or came from, so it can be opened and brought back again. */
+  canva?: { id: string; edit: string; title?: string }
 }
 
 export type FlyerSize = 'A5' | 'A4' | 'DL' | 'A3'

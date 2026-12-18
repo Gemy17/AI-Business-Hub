@@ -58,6 +58,15 @@ contextBridge.exposeInMainWorld('desktop', {
     pdf: (o) => ipcRenderer.invoke('mkt:pdf', o),
     keepRunning: (on) => ipcRenderer.invoke('bg:keep', on),
   },
+  canva: {
+    status: (o) => ipcRenderer.invoke('canva:status', o),
+    connect: (o) => ipcRenderer.invoke('canva:connect', o),
+    forget: (o) => ipcRenderer.invoke('canva:forget', o),
+    designs: (o) => ipcRenderer.invoke('canva:designs', o),
+    exportPng: (o) => ipcRenderer.invoke('canva:export', o),
+    send: (o) => ipcRenderer.invoke('canva:send', o),
+    blank: (o) => ipcRenderer.invoke('canva:blank', o),
+  },
   onUpdate: (cb) => {
     const l = (_e, s) => cb(s)
     ipcRenderer.on('update-status', l)

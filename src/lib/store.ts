@@ -49,7 +49,7 @@ interface State {
   resetPassword: (email: string, password: string) => boolean
   logOut: () => void
   seeIntro: () => void
-  completeOnboarding: (b: Omit<Business, 'id' | 'createdAt' | 'notes'>, interested: string[]) => void
+  completeOnboarding: (b: Omit<Business, 'id' | 'createdAt' | 'notes'> & { id?: string }, interested: string[]) => void
   updateBusiness: (patch: Partial<Business>) => void
   updateUser: (patch: Partial<User>) => void
   toggleWaitlist: (toolId: string) => void
@@ -115,7 +115,7 @@ export const useStore = create<State>()(
       seeIntro: () => set({ introSeen: true }),
 
       completeOnboarding: (b, interested) => {
-        const business: Business = { ...b, id: uid(), createdAt: new Date().toISOString(), notes: '' }
+        const business: Business = { ...b, id: b.id || uid(), createdAt: new Date().toISOString(), notes: '' }
         set({
           business,
           onboarded: true,

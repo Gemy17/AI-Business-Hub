@@ -47,9 +47,9 @@ async function config() {
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
 /** Opens the platform's sign-in and waits for it to send the owner back with a code. */
-function signIn(biz, url, redirect) {
+function signIn(biz, url, redirect, partition = `persist:mkt-${safeId(biz)}`, title = 'Link your account') {
   return new Promise((resolve, reject) => {
-    const w = new BrowserWindow({ width: 520, height: 720, title: 'Link your account', autoHideMenuBar: true, webPreferences: { session: session.fromPartition(`persist:mkt-${safeId(biz)}`), sandbox: true, contextIsolation: true } })
+    const w = new BrowserWindow({ width: 520, height: 720, title, autoHideMenuBar: true, webPreferences: { session: session.fromPartition(partition), sandbox: true, contextIsolation: true } })
     let done = false
     const finish = (err, val) => { if (done) return; done = true; try { w.close() } catch {} ; err ? reject(err) : resolve(val) }
     const check = (e, u) => {
@@ -247,4 +247,4 @@ async function status({ business }) {
   return { ready, linked, error }
 }
 
-module.exports = { connect, setTarget, forget, post, status }
+module.exports = { connect, setTarget, forget, post, status, signIn, backend, b64url, safeId }

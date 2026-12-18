@@ -13,10 +13,12 @@
 //   X_CLIENT_ID, X_CLIENT_SECRET               X (Twitter)
 //   REDDIT_CLIENT_ID                           Reddit ("installed app", no secret)
 //   TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET    TikTok
+//   CANVA_CLIENT_ID, CANVA_CLIENT_SECRET       Canva (Hub-wide: Settings -> Linked accounts, used by every tool)
 //   SOCIAL_REDIRECT (optional)                 the redirect address registered in every app
 //                                              (default http://127.0.0.1:53682/callback; Meta uses its own)
 const env = (k: string) => Deno.env.get(k) ?? ''
 const REDIRECT = env('SOCIAL_REDIRECT') || 'http://127.0.0.1:53682/callback'
+const CANVA_REDIRECT = env('CANVA_REDIRECT') || REDIRECT
 const META_REDIRECT = 'https://www.facebook.com/connect/login_success.html'
 const GRAPH = 'https://graph.facebook.com/v21.0'
 const UA = 'AIBusinessHub/1.0 (marketing tool)'
@@ -54,8 +56,15 @@ function config() {
   if (env('X_CLIENT_ID')) c.x = { authorize: 'https://x.com/i/oauth2/authorize', clientId: env('X_CLIENT_ID'), redirect: REDIRECT, pkce: true, scope: 'tweet.read tweet.write users.read media.write offline.access' }
   if (env('REDDIT_CLIENT_ID')) c.reddit = { authorize: 'https://www.reddit.com/api/v1/authorize', clientId: env('REDDIT_CLIENT_ID'), redirect: REDIRECT, pkce: false, scope: 'identity submit', extra: { duration: 'permanent' } }
   if (env('TIKTOK_CLIENT_KEY') && env('TIKTOK_CLIENT_SECRET')) c.tiktok = { authorize: 'https://www.tiktok.com/v2/auth/authorize/', clientId: env('TIKTOK_CLIENT_KEY'), clientParam: 'client_key', scopeSep: ',', redirect: REDIRECT, pkce: true, scope: 'user.info.basic,video.publish' }
+  if (env('CANVA_CLIENT_ID') && env('CANVA_CLIENT_SECRET')) c.canva = {
+    authorize: 'https://www.canva.com/api/oauth/authorize', clientId: env('CANVA_CLIENT_ID'), redirect: CANVA_REDIRECT, pkce: true,
+    scope: 'profile:read design:meta:read design:content:read design:content:write asset:read asset:write',
+  }
   return c
 }
+
+// Canva's token calls send the app's id and secret as a Basic header. Refresh tokens work once; each refresh gives a new one.
+const canvaBasic = () => ({ Authorization: 'Basic ' + btoa(`${env('CANVA_CLIENT_ID')}:${env('CANVA_CLIENT_SECRET')}`), 'Content-Type': 'application/x-www-form-urlencoded' })
 
 const expiry = (s: unknown) => (Number(s) > 0 ? Date.now() + Number(s) * 1000 - 60_000 : 0)
 
@@ -107,6 +116,12 @@ async function exchange(p: string, code: string, verifier: string) {
       try { const u = await call('https://open.tiktokapis.com/v2/user/info/?fields=display_name', { headers: { Authorization: `Bearer ${t.access_token}` } }); name = u.data?.user?.display_name || name } catch { /* name is optional */ }
       return { access: t.access_token, refresh: t.refresh_token, expires: expiry(t.expires_in), name }
     }
+    case 'canva': {
+      const t = await call('https://api.canva.com/rest/v1/oauth/token', { method: 'POST', headers: canvaBasic(), body: form({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: CANVA_REDIRECT }) })
+      let name = 'Canva account'
+      try { const u = await call('https://api.canva.com/rest/v1/users/me/profile', { headers: { Authorization: `Bearer ${t.access_token}` } }); name = u.profile?.display_name || name } catch { /* the name is optional */ }
+      return { access: t.access_token, refresh: t.refresh_token, expires: expiry(t.expires_in), name }
+    }
   }
   return fail(400, 'Unknown platform')
 }
@@ -130,6 +145,10 @@ async function refresh(p: string, token: string) {
     }
     case 'tiktok': {
       const t = await call('https://open.tiktokapis.com/v2/oauth/token/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ client_key: env('TIKTOK_CLIENT_KEY'), client_secret: env('TIKTOK_CLIENT_SECRET'), grant_type: 'refresh_token', refresh_token: token }) })
+      return { access: t.access_token, refresh: t.refresh_token || token, expires: expiry(t.expires_in) }
+    }
+    case 'canva': {
+      const t = await call('https://api.canva.com/rest/v1/oauth/token', { method: 'POST', headers: canvaBasic(), body: form({ grant_type: 'refresh_token', refresh_token: token }) })
       return { access: t.access_token, refresh: t.refresh_token || token, expires: expiry(t.expires_in) }
     }
   }

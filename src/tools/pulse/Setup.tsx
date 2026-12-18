@@ -19,7 +19,7 @@ const satOf = (h: string) => { const c = rgb(h); const mx = Math.max(...c), mn =
 const lumOf = (h: string) => { const [r, g, b] = rgb(h); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 }
 
 /** Shrinks the logo but keeps it a PNG, so its see-through background and real colours stay. */
-function logoPng(dataUrl: string, maxW = 600): Promise<{ url: string; light: boolean } | null> {
+export function logoPng(dataUrl: string, maxW = 600): Promise<{ url: string; light: boolean } | null> {
   return new Promise((resolve) => {
     const img = new Image()
     img.onload = () => {

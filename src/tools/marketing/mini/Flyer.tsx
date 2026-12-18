@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarPlus, Download, FileDown, ImagePlus, Save, Trash2, X } from 'lucide-react'
+import { CalendarPlus, Download, ExternalLink, FileDown, ImagePlus, Save, Trash2, X } from 'lucide-react'
+import { useCanvaStatus } from '@/components/Canva'
+import { editInCanva } from '@/lib/canva'
 import { Button } from '@/components/ui/Button'
 import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
@@ -75,6 +77,7 @@ export function FlyerPage() {
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="accent" onClick={pdf}><FileDown className="h-4 w-4" />Download print PDF</Button>
             <Button variant="secondary" onClick={async () => download(await renderFlyer(checked, c.brand, b, 2), fileName(f.headline, 'png'))}><Download className="h-4 w-4" />Picture</Button>
+            <EditInCanva flyer={checked} />
             <Button variant="ghost" onClick={save}><Save className="h-4 w-4" />Save</Button>
             <Button variant="ghost" onClick={() => { s.saveFlyer(checked); s.addTasks([{ id: newId(), date: ymd(addDays(new Date(), 3)), kind: 'flyer', title: `Drop ${f.copies} flyers${f.area ? ' in ' + f.area : ''}`, done: false, from: 'flyer' }]); toast.success('Flyer drop added to your calendar') }}><CalendarPlus className="h-4 w-4" />Plan a drop</Button>
           </div>
@@ -104,4 +107,22 @@ export function FlyerPage() {
       )}
     </div>
   )
+}
+
+/** Sends the flyer to the business's linked Canva at the same paper size, to finish it there. */
+function EditInCanva({ flyer }: { flyer: Flyer }) {
+  const st = useCanvaStatus()
+  const c = useCtx()
+  const b = useStore((x) => x.business)
+  const [busy, setBusy] = useState(false)
+  if (!st.linked) return null
+  const go = async () => {
+    setBusy(true)
+    try {
+      const png = await renderFlyer(flyer, c.brand, b, 2)
+      await editInCanva(png, { title: flyer.headline || 'Flyer', width: PAPER[flyer.size].w * 2, height: PAPER[flyer.size].h * 2 })
+      toast.success('Opened in Canva')
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  return <Button variant="secondary" loading={busy} onClick={go}><ExternalLink className="h-4 w-4" />Edit in Canva</Button>
 }
