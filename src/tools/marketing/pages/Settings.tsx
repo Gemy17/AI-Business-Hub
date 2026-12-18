@@ -9,10 +9,13 @@ import { NETWORKS, useMkt } from '../store'
 import { mkt } from '../social/api'
 import { Chip, ShowMore } from '../ui'
 import { ResetToolCard } from '@/components/ResetToolCard'
+import { useCtx } from '../brain'
+import { BusinessStep } from './Setup'
 
 export function MarketingSettings() {
   const s = useMkt()
   const nav = useNavigate()
+  const c = useCtx()
   const biz = useStore((st) => st.business?.id || '')
   const forgetAll = async () => {
     if (mkt && biz) await mkt.forget({ business: biz, platform: 'all' })
@@ -37,7 +40,15 @@ export function MarketingSettings() {
           <Switch label="Keep running in the tray" checked={s.keepRunning} onChange={(v) => s.set({ keepRunning: v })} />
         </div>
       </section>
-      <section className="card p-6">
+      <section className="card p-6"><BusinessStep c={c} /></section>
+      <section className="card flex items-center gap-3 p-6">
+        <div className="flex-1">
+          <h3 className="text-[16px] font-semibold">Show all tools</h3>
+          <p className="text-[13.5px] text-muted">Shows the Brain, a dashboard you arrange, and every mini-tool (calendar, design studio, brand kit, goals and more). They already run in the background either way.</p>
+        </div>
+        <Switch label="Show all tools" checked={s.pro} onChange={(v) => s.set({ pro: v })} />
+      </section>
+      {s.pro && <section className="card p-6">
         <div className="mb-1 flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-accent" /><h3 className="flex-1 text-[16px] font-semibold">Refining AI managers</h3><Chip tone="good">Free</Chip></div>
         <p className="mb-3 text-[13.5px] text-muted">Each mini-tool has its own manager that checks its work before you see it. They use no AI credits.</p>
         <div className="divide-y divide-line">
@@ -57,7 +68,7 @@ export function MarketingSettings() {
             <li>Review requests: follows Google’s rules (no rewards, no asking for 5 stars) and never asks the same person twice in 30 days.</li>
           </ul>
         </ShowMore>
-      </section>
+      </section>}
       <section className="card p-6">
         <h3 className="text-[16px] font-semibold">Setup</h3>
         <p className="mt-1 text-[13.5px] text-muted">Pick your tools and set them up again. Nothing you’ve made is deleted.</p>

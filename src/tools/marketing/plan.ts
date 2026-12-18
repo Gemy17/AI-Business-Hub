@@ -3,6 +3,7 @@ import { upcoming, addDays, type SeasonEvent } from './kb/seasons'
 import { writePost, type Ctx } from './brain'
 import { newId, useMkt, type Design, type Network, type Post, type Task } from './store'
 import { checkPost, checkDesign } from './managers'
+import { adjustments, provenNetworks } from './learn'
 
 /*
  * The weekly plan. Every Monday (or when the owner asks) the Brain fills the week with posts at the best times
@@ -20,9 +21,11 @@ const SOCIAL: Network[] = ['facebook', 'instagram', 'x', 'reddit']
 export function postNetworks(c: Ctx): Network[] {
   const acc = useMkt.getState().accounts
   const linked = SOCIAL.filter((n) => acc[n]?.linked)
-  if (linked.length) return linked
+  // What brought real customers goes first (the owner's "I got a new customer" answers).
+  const proven = provenNetworks().filter((n) => SOCIAL.includes(n))
+  if (linked.length) return [...new Set([...proven.filter((n) => acc[n]?.linked || n === 'facebook' || n === 'instagram'), ...linked])]
   const best = c.pb.channels.map((x) => x.id).filter((id): id is Network => (SOCIAL as string[]).includes(id))
-  return (best.length ? best : ['facebook', 'instagram']).slice(0, 2) as Network[]
+  return [...new Set([...proven, ...(best.length ? best : ['facebook', 'instagram']).slice(0, 2) as Network[]])].slice(0, 3)
 }
 
 const AU = (c: Ctx) => c.b?.state !== 'INTL'
@@ -109,7 +112,7 @@ export function planWeek(c: Ctx, monday = mondayOf()): { posts: Post[]; tasks: T
 
   const tasks: Task[] = []
   const top = c.pb.channels.slice(0, 5).map((x) => x.id)
-  if (top.includes('google')) {
+  if (top.includes('google') || adjustments().extraGoogle) {
     const when = addDays(monday, 3); when.setHours(9, 0, 0, 0)
     const pillar: Pillar = events[0] ? 'seasonal' : (['service', 'offer', 'proof', 'tip'] as Pillar[])[wk % 4]
     const w = writePost(c, pillar, { seed: wk * 11, event: events[0]?.hook, used })
@@ -118,8 +121,10 @@ export function planWeek(c: Ctx, monday = mondayOf()): { posts: Post[]; tasks: T
     const gp: Post = { id: newId(), createdAt: new Date().toISOString(), pillar, text: w.text, template: w.template, networks: ['google'], when: (when.getTime() < now ? soonest(now, 1) : when).toISOString(), status: s.accounts.google?.linked && s.accounts.google.mode === 'auto' ? 'approved' : 'waiting', designId: design.id, from: 'google' }
     posts.push(checkPost(gp, c, s.posts.concat(posts)))
   }
-  if (top.includes('reviews') || c.pb.local) tasks.push({ id: newId(), date: ymd(addDays(monday, 1)), kind: 'reviews', title: 'Ask this week’s happy customers for a Google review', done: false, from: 'reviews' })
-  if (top.includes('flyers') && wk % 2 === 0) tasks.push({ id: newId(), date: ymd(addDays(monday, 2)), kind: 'flyer', title: `Flyer drop${c.area ? ' in ' + c.area : ' near your last job'}`, done: false, from: 'flyer' })
+  const adj = adjustments()
+  if (top.includes('reviews') || c.pb.local || adj.moreReviews) tasks.push({ id: newId(), date: ymd(addDays(monday, 1)), kind: 'reviews', title: 'Ask this week’s happy customers for a Google review', done: false, from: 'reviews' })
+  if (adj.moreReviews) tasks.push({ id: newId(), date: ymd(addDays(monday, 4)), kind: 'reviews', title: 'Ask a few more happy customers for a review', done: false, from: 'reviews' })
+  if ((top.includes('flyers') && wk % 2 === 0) || adj.flyerWeekly) tasks.push({ id: newId(), date: ymd(addDays(monday, 2)), kind: 'flyer', title: `Flyer drop${c.area ? ' in ' + c.area : ' near your last job'}`, done: false, from: 'flyer' })
   return { posts, tasks, designs }
 }
 

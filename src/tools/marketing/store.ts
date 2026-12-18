@@ -101,6 +101,11 @@ export interface BrandKit {
 export type PostMode = 'approve' | 'auto'
 export interface Account { linked: boolean; name?: string; mode: PostMode; target?: string; linkedAt?: string; error?: string }
 
+/** Where a new customer or enquiry came from, as the owner tells it. Marketing AI does more of what works. */
+export type WinSource = 'facebook' | 'instagram' | 'google' | 'reviews' | 'flyer' | 'word' | 'website' | 'tiktok' | 'other'
+export const WIN_NAME: Record<WinSource, string> = { facebook: 'Facebook', instagram: 'Instagram', google: 'Google search or Maps', reviews: 'A review', flyer: 'A flyer or poster', word: 'Word of mouth', website: 'My website', tiktok: 'TikTok', other: 'Something else' }
+export interface Win { id: string; at: string; source: WinSource }
+
 export interface Pin { id: string; size: 's' | 'm' | 'l' }
 
 export interface GbpProfile { review: string; hours: string; checklist: Record<string, boolean> }
@@ -137,6 +142,11 @@ interface MarketingState {
   planned: string[]
   /** The first-time setup has been finished (or skipped). */
   setupDone: boolean
+  /** Show every mini-tool and the detail pages (later the Pro plan). Basic shows Home, Posts, Flyers, Reviews. */
+  pro: boolean
+  /** New customers or enquiries the owner logged, with how they found the business. */
+  wins: Win[]
+  addWin: (source: WinSource) => void
   set: (p: Partial<MarketingState>) => void
   addPosts: (p: Post[]) => void
   updatePost: (id: string, p: Partial<Post>) => void
@@ -176,8 +186,11 @@ export const useMkt = create<MarketingState>()(
       pinsSet: false,
       gbp: { review: '', hours: '', checklist: {} },
       setupDone: false,
+      pro: false,
+      wins: [],
       planned: [],
       set: (p) => set(p),
+      addWin: (source) => set((s) => ({ wins: [{ id: newId(), at: new Date().toISOString(), source }, ...s.wins].slice(0, 2000) })),
       addPosts: (p) => set((s) => ({ posts: [...s.posts, ...p].slice(-600) })),
       updatePost: (id, p) => set((s) => ({ posts: s.posts.map((x) => (x.id === id ? { ...x, ...p } : x)) })),
       removePost: (id) => set((s) => ({ posts: s.posts.filter((x) => x.id !== id) })),
