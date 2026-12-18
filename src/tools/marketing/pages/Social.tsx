@@ -8,6 +8,7 @@ import { NETWORKS, NETWORK_NAME, useMkt, type Network, type PostMode } from '../
 import { PLATFORM_NEEDS, mkt, useSocial } from '../social/api'
 import { Chip, ComingSoon, MiniHeader, PinStat, ShowMore } from '../ui'
 import { PostCard } from './Approve'
+import { CanvaLinkCard } from '@/components/Canva'
 
 const NOTE: Record<Network, string> = {
   facebook: 'Posts to your Facebook Page.',
@@ -67,7 +68,7 @@ export function SocialPage() {
               <h3 className="flex-1 text-[16px] font-semibold">Your accounts</h3>
               <Button size="sm" variant="ghost" onClick={refresh}><RefreshCw className="h-4 w-4" />Check again</Button>
             </div>
-            <p className="mb-4 text-[13.5px] text-muted">Link an account and choose: <b className="text-ink">Approve first</b> (nothing goes out until you approve it) or <b className="text-ink">Autopilot</b> (the Brain’s posts go out once the manager checks them).</p>
+            <p className="mb-4 text-[13.5px] text-muted">Link an account and choose: <b className="text-ink">Approve first</b> (nothing goes out until you approve it) or <b className="text-ink">Autopilot</b> (planned posts go out by themselves once they’re checked).</p>
             {status?.error && <p className="mb-3 rounded-xl bg-subtle px-4 py-3 text-[13px] text-muted">{status.error}</p>}
             <div className="divide-y divide-line">
               {NETWORKS.map((n) => {
@@ -116,6 +117,7 @@ export function SocialPage() {
                 )
               })}
             </div>
+            <div className="border-t border-line pt-3"><CanvaLinkCard business={business} compact /></div>
             <ComingSoon className="mt-3" what="Meta ads (paid ads on Facebook and Instagram)" />
             {notReady.length > 0 && (
               <ShowMore className="mt-3" label="Why can’t I link some accounts yet?">
@@ -141,7 +143,7 @@ export function SocialPage() {
             <h3 className="mb-3 text-[16px] font-semibold">Going out next <span className="text-muted">({upcoming.length})</span></h3>
             {upcoming.length ? <div className="space-y-3">{upcoming.slice(0, 3).map((p) => <PostCard key={p.id} p={p} c={c} />)}
               {upcoming.length > 3 && <ShowMore label={`Show ${upcoming.length - 3} more`}><div className="space-y-3">{upcoming.slice(3, 20).map((p) => <PostCard key={p.id} p={p} c={c} />)}</div></ShowMore>}</div>
-              : <p className="rounded-xl bg-subtle p-4 text-[13.5px] text-muted">Nothing scheduled. Approve posts in Ready to approve and they’ll show here.</p>}
+              : <p className="rounded-xl bg-subtle p-4 text-[13.5px] text-muted">Nothing scheduled. Approve posts on the Posts page and they’ll show here.</p>}
           </section>
           {posted.length > 0 && (
             <section className="card p-6">
@@ -154,3 +156,4 @@ export function SocialPage() {
     </div>
   )
 }
+

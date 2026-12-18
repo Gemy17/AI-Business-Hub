@@ -88,7 +88,19 @@ export function MiniHeader({ id, children }: { id: MiniId; children?: React.Reac
   const m = MINIS.find((x) => x.id === id)!
   const on = useMkt((s) => !s.off[id])
   const mgr = useMkt((s) => !s.managerOff[id])
+  const pro = useMkt((s) => s.pro)
   const s = useMkt.getState()
+  // Basic plan: just the name. Switches and the mini-tools list are for the full (Pro) view; managers keep working.
+  if (!pro) {
+    const top = id === 'flyer' || id === 'reviews' || id === 'social'
+    return (
+      <div className="mb-6">
+        {!top && <button onClick={() => nav(-1)} className="-ml-2 mb-3 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] font-medium text-muted hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" />Back</button>}
+        <h2 className="text-[22px] font-semibold tracking-tight">{id === 'social' ? 'Accounts' : m.name}</h2>
+        <p className="text-[14px] text-muted">{m.desc}</p>
+      </div>
+    )
+  }
   return (
     <div className="mb-6">
       <button onClick={() => nav('/tools/marketing/tools')} className="-ml-2 mb-3 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] font-medium text-muted hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" />All mini-tools</button>
@@ -119,6 +131,8 @@ export function ComingSoon({ what, className }: { what: string; className?: stri
 /** "Pin to my Marketing dashboard" for a stat. */
 export function PinStat({ id }: { id: string }) {
   const pins = useMkt((s) => s.pins)
+  const pro = useMkt((s) => s.pro)
+  if (!pro) return null
   const pinned = pins.some((p) => p.id === id)
   return (
     <button
