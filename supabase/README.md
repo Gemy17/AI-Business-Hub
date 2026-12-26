@@ -30,6 +30,8 @@ The chat bubble script is `widget/support-ai.js`, served by jsDelivr from the `m
 
 ## Marketing AI
 
+Step-by-step platform setup, quickest first: see `docs/linking-setup.md`.
+
 - `functions/social/index.ts`: its edge function, at `/functions/v1/social`. Deployed from the dashboard editor with **Verify JWT OFF**. Calls no AI. It only swaps sign-in codes for tokens (the app secrets stay here, never in the app), refreshes tokens, and stores post pictures for Instagram and Google in a public bucket `marketing-media` (made by itself on first use, and only for callers with a real linked Instagram or Google account).
 - Tokens are kept on the owner's computer, locked with Windows' safeStorage, one file per business (`electron/social.cjs`). Nothing about one business is shared with another.
 - Secrets (set only the ones for the platforms that are approved; the rest show "Post it yourself"):

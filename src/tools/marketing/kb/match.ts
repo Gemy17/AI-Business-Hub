@@ -129,7 +129,7 @@ export function analyse(b: Business | undefined, chosenType?: string): Profile {
     type: type.name,
     family: type.family,
     sure,
-    others: ranked.filter((x) => x.s > 0 && x.t.name !== type.name).slice(0, 4).map((x) => ({ type: x.t.name, family: x.t.family })),
+    others: ranked.filter((x) => x.s > 0 && x.s >= (ranked[0]?.s || 0) * 0.4 && x.t.name !== type.name).slice(0, 4).map((x) => ({ type: x.t.name, family: x.t.family })),
     services: findServices(b, type),
     area: findArea(allText, b.state),
     site: b.website?.url || '',

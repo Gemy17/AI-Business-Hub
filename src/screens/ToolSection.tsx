@@ -1,7 +1,7 @@
 import { Navigate, NavLink, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, Check } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { Page } from './AppShell'
 import { ToolIcon } from '@/components/ToolIcon'
 import { Badge } from '@/components/ui/Controls'
@@ -15,6 +15,8 @@ import { trialLabel, useNow } from '@/lib/trial'
 import { needsSetup, useAccess } from '@/lib/access'
 import { FirstRun } from '@/onboarding/FirstRun'
 
+const noSub = () => () => {}
+
 /** /tools/:toolId/* — About page before a trial, the tool's own pages after. */
 export function ToolSection() {
   const { toolId = '', '*': rest = '' } = useParams()
@@ -23,13 +25,18 @@ export function ToolSection() {
   const now = useNow()
   const access = useAccess()
   const businessId = useStore((s) => s.business?.id)
+  // Redraw when the tool changes which of its pages are hidden.
+  const tick = useSyncExternalStore(tool?.subscribe ?? noSub, () => (tool?.pages.map((p) => (p.hidden?.() ? 1 : 0)).join('') ?? ''))
+  void tick
   if (!tool || tool.status !== 'available') return <Navigate to="/tools" replace />
   if (!sub) return <ToolAbout tool={tool} />
   // The first tool a business starts runs a short shared setup (website, user types, sign-ins).
   if (needsSetup(tool.id, access, businessId)) return <Page><BackToTools /><FirstRun tool={tool} /></Page>
 
   const slug = rest.split('/')[0] ?? ''
-  const page = tool.pages.find((p) => p.slug === slug) ?? tool.pages[0]
+  const pages = tool.pages.filter((p) => !p.hidden?.())
+  // Hidden pages keep working from links; only their tabs are hidden.
+  const page = tool.pages.find((p) => p.slug === slug) ?? pages[0]
   const Comp = page?.component
 
   return (
@@ -45,9 +52,9 @@ export function ToolSection() {
           <p className="mt-0.5 text-[15px] text-muted">{tool.tagline}</p>
         </div>
       </div>
-      {tool.pages.length > 1 && (
+      {pages.length > 1 && (
         <nav className="mt-7 flex gap-1 border-b border-line">
-          {tool.pages.map((p) => {
+          {pages.map((p) => {
             const active = p.slug === page?.slug
             return (
               <NavLink key={p.slug} to={`/tools/${tool.id}${p.slug ? '/' + p.slug : ''}`} className={cn('relative flex items-center gap-2 px-4 pb-3.5 pt-1 text-[15px] font-medium transition-colors', active ? 'text-ink' : 'text-muted hover:text-ink')}>

@@ -14,6 +14,21 @@ export const NETWORK_NAME: Record<Network, string> = {
 }
 
 export type MiniId = 'brain' | 'brand' | 'goals' | 'calendar' | 'writer' | 'design' | 'flyer' | 'reviews' | 'google' | 'social'
+  | 'posts' | 'email' | 'offers' | 'leads' | 'ads' | 'video' | 'comments' | 'referrals' | 'pages' | 'seo' | 'trends' | 'results'
+
+/** The 6 main tools: each has its own page and an on/off switch. Everything else is built in. */
+export type MainId = 'posts' | 'reviews' | 'email' | 'offers' | 'leads' | 'ads'
+export const MAIN_IDS: MainId[] = ['posts', 'reviews', 'email', 'offers', 'leads', 'ads']
+
+export interface Contact { id: string; name: string; email: string; phone: string; addedAt: string; /** They said yes to hearing from the business. */ consent: boolean }
+export type CampaignKind = 'news' | 'offer' | 'thanks' | 'comeback' | 'reminder' | 'event'
+export interface Campaign { id: string; kind: CampaignKind; channel: 'email' | 'sms'; subject: string; body: string; at: string; sentTo: number }
+export type OfferKind = 'percent' | 'first' | 'bundle' | 'season' | 'free-extra'
+export interface Offer { id: string; kind: OfferKind; title: string; details: string; terms: string; ends: string; code: string; createdAt: string; active: boolean }
+export interface Referral { give: string; get: string; code: string; on: boolean }
+export type LeadStatus = 'new' | 'talking' | 'won' | 'lost'
+export interface Lead { id: string; name: string; contact: string; what: string; source: WinSource; status: LeadStatus; at: string; next?: string; notes: string; followUps: number }
+export interface Competitor { id: string; name: string; url: string; note: string }
 
 export type PostStatus = 'draft' | 'waiting' | 'approved' | 'posted' | 'failed' | 'skipped'
 export interface PostResult { network: Network; ok: boolean; url?: string; error?: string; at: string; manual?: boolean }
@@ -101,6 +116,11 @@ export interface BrandKit {
 export type PostMode = 'approve' | 'auto'
 export interface Account { linked: boolean; name?: string; mode: PostMode; target?: string; linkedAt?: string; error?: string }
 
+/** Where a new customer or enquiry came from, as the owner tells it. Marketing AI does more of what works. */
+export type WinSource = 'facebook' | 'instagram' | 'google' | 'reviews' | 'flyer' | 'word' | 'website' | 'tiktok' | 'other'
+export const WIN_NAME: Record<WinSource, string> = { facebook: 'Facebook', instagram: 'Instagram', google: 'Google search or Maps', reviews: 'A review', flyer: 'A flyer or poster', word: 'Word of mouth', website: 'My website', tiktok: 'TikTok', other: 'Something else' }
+export interface Win { id: string; at: string; source: WinSource }
+
 export interface Pin { id: string; size: 's' | 'm' | 'l' }
 
 export interface GbpProfile { review: string; hours: string; checklist: Record<string, boolean> }
@@ -137,6 +157,19 @@ interface MarketingState {
   planned: string[]
   /** The first-time setup has been finished (or skipped). */
   setupDone: boolean
+  /** Show every mini-tool and the detail pages (later the Pro plan). Basic shows Home, Posts, Flyers, Reviews. */
+  pro: boolean
+  /** New customers or enquiries the owner logged, with how they found the business. */
+  wins: Win[]
+  /** Which version of the setup this business finished. Bumped when the setup changes, so everyone sees the new one once. */
+  setupVersion: number
+  contacts: Contact[]
+  campaigns: Campaign[]
+  offers: Offer[]
+  referral: Referral
+  leads: Lead[]
+  competitors: Competitor[]
+  addWin: (source: WinSource) => void
   set: (p: Partial<MarketingState>) => void
   addPosts: (p: Post[]) => void
   updatePost: (id: string, p: Partial<Post>) => void
@@ -176,8 +209,18 @@ export const useMkt = create<MarketingState>()(
       pinsSet: false,
       gbp: { review: '', hours: '', checklist: {} },
       setupDone: false,
+      pro: false,
+      wins: [],
+      setupVersion: 0,
+      contacts: [],
+      campaigns: [],
+      offers: [],
+      referral: { give: '', get: '', code: '', on: false },
+      leads: [],
+      competitors: [],
       planned: [],
       set: (p) => set(p),
+      addWin: (source) => set((s) => ({ wins: [{ id: newId(), at: new Date().toISOString(), source }, ...s.wins].slice(0, 2000) })),
       addPosts: (p) => set((s) => ({ posts: [...s.posts, ...p].slice(-600) })),
       updatePost: (id, p) => set((s) => ({ posts: s.posts.map((x) => (x.id === id ? { ...x, ...p } : x)) })),
       removePost: (id) => set((s) => ({ posts: s.posts.filter((x) => x.id !== id) })),

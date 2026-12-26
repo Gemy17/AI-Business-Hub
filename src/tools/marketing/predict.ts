@@ -31,7 +31,7 @@ export function estimatePosts(c: Ctx, posts: { networks: Network[] }[], extraFly
 /** A month of the plan, for goals. */
 export function estimateMonth(c: Ctx, perWeek: number, networks: Network[]): Estimate {
   const posts = Array.from({ length: perWeek * 4 }, () => ({ networks }))
-  return estimatePosts(c, posts, c.pb.local && c.pb.channels.some((x) => x.id === 'flyers') ? 2 : 0, 4)
+  return estimatePosts(c, posts, 0, 4)
 }
 
 export const range = ([a, b]: [number, number]) => (a === b ? a.toLocaleString() : `${a.toLocaleString()} to ${b.toLocaleString()}`)

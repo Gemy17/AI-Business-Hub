@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { toast } from '@/components/ui/Toast'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, ChevronDown, Info, Pin, ShieldCheck, Sparkles } from 'lucide-react'
-import { Switch } from '@/components/ui/Controls'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 import { renderDesign } from './draw'
 import { useCtx } from './brain'
 import { useMkt, type Check, type Design, type MiniId } from './store'
 import { MINIS } from './minis'
+import { useEmbedded } from './embed'
 
 /** Extra details, hidden until the owner wants them. */
 export function ShowMore({ children, label = 'Show more', className }: { children: React.ReactNode; label?: string; className?: string }) {
@@ -82,27 +83,19 @@ export function DesignImage({ d, className, scale = 0.4 }: { d?: Design; classNa
   return src ? <img src={src} alt={d.headline} className={cn('rounded-xl object-cover ring-1 ring-line', className)} /> : <div className={cn('animate-pulse rounded-xl bg-subtle', className)} />
 }
 
-/** The top of every mini-tool page: name, on/off, and its manager switch. */
+/** The top of a built-in part opened on its own page (from a link): its name and a way back. Hidden when it sits inside a main tool. */
 export function MiniHeader({ id, children }: { id: MiniId; children?: React.ReactNode }) {
   const nav = useNavigate()
-  const m = MINIS.find((x) => x.id === id)!
-  const on = useMkt((s) => !s.off[id])
-  const mgr = useMkt((s) => !s.managerOff[id])
-  const s = useMkt.getState()
+  const m = MINIS.find((x) => x.id === id)
+  const embedded = useEmbedded()
+  if (embedded || !m) return children ? <div className="mb-4 flex justify-end gap-2">{children}</div> : null
   return (
     <div className="mb-6">
-      <button onClick={() => nav('/tools/marketing/tools')} className="-ml-2 mb-3 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] font-medium text-muted hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" />All mini-tools</button>
+      <button onClick={() => nav(-1)} className="-ml-2 mb-3 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] font-medium text-muted hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" />Back</button>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-accent/10 text-accent"><m.icon className="h-5 w-5" /></span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[22px] font-semibold tracking-tight">{m.name}</h2>
-          <p className="text-[14px] text-muted">{m.desc}</p>
-        </div>
-        <label className="flex items-center gap-2 text-[13px] text-muted" title="This mini-tool’s own Refining AI manager (free)"><ShieldCheck className="h-4 w-4" />Manager<Switch label={`${m.name} manager`} checked={mgr} onChange={(v) => s.toggleManager(id, v)} /></label>
-        <label className="flex items-center gap-2 text-[13px] text-muted">{on ? 'On' : 'Off'}<Switch label={`${m.name} on or off`} checked={on} onChange={(v) => s.toggleMini(id, v)} /></label>
+        <div className="min-w-0 flex-1"><h2 className="text-[22px] font-semibold tracking-tight">{m.name}</h2><p className="text-[14px] text-muted">{m.desc}</p></div>
         {children}
       </div>
-      {!on && <p className="mt-3 rounded-xl bg-subtle px-4 py-3 text-[13.5px] text-muted">This mini-tool is switched off, so the Brain won’t use it. Switch it on to use it again.</p>}
     </div>
   )
 }
@@ -119,6 +112,8 @@ export function ComingSoon({ what, className }: { what: string; className?: stri
 /** "Pin to my Marketing dashboard" for a stat. */
 export function PinStat({ id }: { id: string }) {
   const pins = useMkt((s) => s.pins)
+  const pro = useMkt((s) => s.pro)
+  if (!pro) return null
   const pinned = pins.some((p) => p.id === id)
   return (
     <button
@@ -134,3 +129,53 @@ export function PinStat({ id }: { id: string }) {
 
 export const fmtWhen = (iso: string) => new Date(iso).toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 export const fmtDay = (iso: string) => new Date(iso).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })
+
+/** Tabs inside a main tool's page, kept in the address (?tab=) so links can open one. */
+export function useTab<T extends string>(fallback: T): [T, (t: T) => void] {
+  const [params, setParams] = useSearchParams()
+  const tab = (params.get('tab') as T) || fallback
+  return [tab, (t: T) => setParams({ tab: t })]
+}
+
+export function SubTabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: React.ComponentType<{ className?: string }> }[]; value: T; onChange: (t: T) => void }) {
+  return (
+    <div className="mb-5 flex flex-wrap gap-1.5 rounded-2xl bg-subtle p-1.5" role="tablist">
+      {tabs.map((t) => (
+        <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)} className={cn('inline-flex h-9 items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium transition-colors', value === t.id ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}>
+          {t.icon && <t.icon className="h-4 w-4" />}{t.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The top of a main tool's page: what it does in one line, plus its free manager's notes. */
+export function ToolTop({ title, sub, children }: { title: string; sub: string; children?: React.ReactNode }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end gap-3">
+      <div className="min-w-0 flex-1"><h2 className="text-[22px] font-semibold tracking-tight">{title}</h2><p className="text-[14px] text-muted">{sub}</p></div>
+      {children}
+    </div>
+  )
+}
+
+/** Shown when a main tool is switched off in Settings. */
+export function OffNote({ name }: { name: string }) {
+  const nav = useNavigate()
+  return <div className="card p-8 text-center"><p className="text-[16px] font-semibold">{name} is switched off</p><p className="mt-1 text-[14px] text-muted">Switch it on in Settings to use it.</p><button onClick={() => nav('/tools/marketing/settings')} className="mt-3 text-[14px] font-medium text-accent">Open Settings</button></div>
+}
+
+/** Copy text with one tap. */
+export async function copyText(t: string, what = 'Copied') {
+  try { await navigator.clipboard.writeText(t); toast.success(what) } catch { toast.error('Couldn’t copy. Select the text and copy it yourself.') }
+}
+
+/** A main or built-in tool's free manager notes, compact. */
+export function ManagerNotesList({ notes }: { notes: string[] }) {
+  if (!notes.length) return null
+  return (
+    <ul className="my-2 space-y-1">
+      {notes.map((n) => <li key={n} className="flex gap-2 text-[12.5px] text-muted"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />{n}</li>)}
+    </ul>
+  )
+}

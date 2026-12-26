@@ -9,7 +9,7 @@ import { newId, useMkt, type Post } from '../store'
 import { Chip, ManagerList, MiniHeader, PinStat, ShowMore } from '../ui'
 import { PostCard } from '../pages/Approve'
 
-const CHECKS: { id: string; label: string; why: string }[] = [
+export const CHECKS: { id: string; label: string; why: string }[] = [
   { id: 'verified', label: 'Profile is verified', why: 'Unverified profiles barely show up, and posting needs it.' },
   { id: 'category', label: 'Main category is right', why: 'The category decides which searches you show up in.' },
   { id: 'hours', label: 'Opening hours are correct (and holiday hours)', why: 'Wrong hours are the top complaint in reviews.' },
@@ -64,7 +64,7 @@ export function GooglePage() {
           <section className="card p-6">
             <h3 className="text-[16px] font-semibold">Connection</h3>
             <p className="mt-1 text-[14px] text-muted">{linked ? `Linked: ${s.accounts.google?.name}. Approved updates post by themselves.` : 'Not linked. Updates can still be posted yourself in one click.'}</p>
-            <Button className="mt-3" size="sm" variant={linked ? 'ghost' : 'secondary'} onClick={() => nav('/tools/marketing/social')}><Link2 className="h-4 w-4" />{linked ? 'Manage' : 'Link Google Business'}</Button>
+            <Button className="mt-3" size="sm" variant={linked ? 'ghost' : 'secondary'} onClick={() => nav('/tools/marketing/approve?tab=accounts')}><Link2 className="h-4 w-4" />{linked ? 'Manage' : 'Link Google Business'}</Button>
           </section>
           <ManagerList mini="google" notes={notes} />
         </div>

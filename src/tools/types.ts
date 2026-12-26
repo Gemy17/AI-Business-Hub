@@ -27,6 +27,8 @@ export interface ToolPage {
   component: ComponentType
   /** Use the full width of the window (for pages with lots of settings side by side). */
   wide?: boolean
+  /** Hide this page's tab for now (e.g. extra pages behind a switch). Read again when `ToolDef.subscribe` fires. */
+  hidden?: () => boolean
 }
 
 export interface WidgetProps {
@@ -65,4 +67,6 @@ export interface ToolDef {
    * `force` = carry on on this computer even if the online copy couldn't be removed.
    */
   reset?: (opts: { force: boolean }) => Promise<void>
+  /** Lets the Hub redraw the tabs when a tool's own settings change which pages are hidden. */
+  subscribe?: (onChange: () => void) => () => void
 }

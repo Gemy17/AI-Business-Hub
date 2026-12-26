@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { BadgeCheck, Brain, CalendarDays, Image, MapPin, Palette, PenLine, Printer, Send, Target } from 'lucide-react'
+import { BadgeCheck, Brain, CalendarDays, Image, MapPin, Palette, PenLine, Send, Target } from 'lucide-react'
 import type { MiniId } from './store'
 
 export interface Mini { id: MiniId; name: string; desc: string; icon: LucideIcon; path: string; free: string }
@@ -12,7 +12,6 @@ export const MINIS: Mini[] = [
   { id: 'calendar', name: 'Content Calendar', desc: 'Everything planned, with holidays and seasons marked.', icon: CalendarDays, path: 'tools/calendar', free: 'Free' },
   { id: 'writer', name: 'Post Writer', desc: 'Posts for each network from hundreds of templates made for your business type.', icon: PenLine, path: 'tools/writer', free: 'Free (AI writing coming soon)' },
   { id: 'design', name: 'Design Studio', desc: 'Branded post pictures in your colours, fonts and logo.', icon: Image, path: 'tools/design', free: 'Free' },
-  { id: 'flyer', name: 'Flyer & Poster Maker', desc: 'Print-ready flyers and posters with a QR code.', icon: Printer, path: 'tools/flyer', free: 'Free' },
   { id: 'reviews', name: 'Review Booster', desc: 'Asks happy customers for a Google review, the right way.', icon: BadgeCheck, path: 'tools/reviews', free: 'Free' },
   { id: 'google', name: 'Google Business', desc: 'Keeps your Google Business Profile fresh with weekly updates.', icon: MapPin, path: 'tools/google', free: 'Free' },
   { id: 'social', name: 'Social Autopilot', desc: 'Schedules and posts to Facebook, Instagram, Google, X, Reddit, YouTube and TikTok.', icon: Send, path: 'social', free: 'Free' },
