@@ -84,7 +84,7 @@ export function BrandKitPage() {
           <section className="card p-6">
             <h3 className="mb-3 text-[16px] font-semibold">How it looks</h3>
             <div className="grid grid-cols-2 gap-3"><DesignImage d={sample} className="aspect-square w-full" /><DesignImage d={sample2} className="aspect-square w-full" /></div>
-            <p className="mt-3 text-[13px] text-muted">Every post, flyer and design uses these automatically.</p>
+            <p className="mt-3 text-[13px] text-muted">Every post, picture and page uses these automatically.</p>
             <div className="mt-4 flex gap-2">
               <Button variant="accent" onClick={() => { set({ confirmed: true }); toast.success('Brand Kit saved. Every mini-tool uses it now.') }}><Check className="h-4 w-4" />{kit.confirmed ? 'Saved' : 'This is right'}</Button>
               <Button variant="ghost" onClick={() => { s.set({ brand: defaultBrand(b) }); toast('Back to what was read from your website') }}>Reset to my website</Button>

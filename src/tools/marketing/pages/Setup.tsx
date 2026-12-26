@@ -1,52 +1,48 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Check, Lock, Wand2 } from 'lucide-react'
+import { ArrowRight, Check, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { OptionCard } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import { contextFor, defaultBrand, useCtx, type Ctx } from '../brain'
 import { BUSINESS_TYPES } from '../kb/types'
-import { MINIS } from '../minis'
+import { BUILT_IN, MAIN, SETUP_VERSION } from '../tools'
 import { ensureWeek, postNetworks } from '../plan'
 import { estimateMonth } from '../predict'
-import { useMkt, type MiniId } from '../store'
+import { MAIN_IDS, useMkt, type MainId } from '../store'
 import { useStore } from '@/lib/store'
 import { ShowMore } from '../ui'
 
 /*
- * Marketing AI's first-time setup. The owner picks the mini-tools to start with, then either lets the tool set
- * them all up from what it already knows (website scan and onboarding), or goes through a short step per tool.
- * Everything here can be changed later in each mini-tool.
+ * Marketing AI's setup: 1) is this your business, 2) which of the 6 main tools to use, 3) Start.
+ * The 13 built-in parts need no setup. Bumping SETUP_VERSION makes every business go through it once more.
  */
 
-/** The mini-tools that suit this business best. The Brain is always on. */
-export function recommended(c: Ctx): MiniId[] {
+/** The main tools that suit this business best. Posts and Reviews suit everyone. */
+export function recommended(c: Ctx): MainId[] {
   const ch = c.pb.channels.slice(0, 6).map((x) => x.id)
-  const out: MiniId[] = ['brain', 'brand', 'goals', 'calendar', 'writer', 'design', 'social']
-  if (ch.includes('flyers')) out.push('flyer')
-  if (ch.includes('reviews') || c.pb.local) out.push('reviews')
-  if (ch.includes('google') || c.pb.local) out.push('google')
+  const out: MainId[] = ['posts', 'reviews', 'offers', 'leads']
+  if (ch.includes('email') || !c.pb.local) out.push('email')
   return out
 }
 
-/** What "Set it all up for me" fills in, using only this business's own details. */
-function autoSetup(c: Ctx, chosen: MiniId[]) {
+/** Fills in what it can from this business's own details. */
+function autoSetup(c: Ctx, chosen: MainId[]) {
   const s = useMkt.getState()
   const est = estimateMonth(c, s.perWeek || c.pb.perWeek, postNetworks(c))
-  const off = Object.fromEntries(MINIS.map((m) => [m.id, !chosen.includes(m.id)]))
+  const off = { ...s.off, ...Object.fromEntries(MAIN_IDS.map((id) => [id, !chosen.includes(id)])) }
   s.set({
     off,
     brand: { ...(s.brand ?? defaultBrand(c.b)), confirmed: true },
-    goal: s.goal ?? (chosen.includes('goals') ? { kind: c.pb.goals[0], target: Math.max(3, Math.round(Math.sqrt(est.customers[0] * est.customers[1]))), startedAt: new Date().toISOString(), logs: [] } : undefined),
+    goal: s.goal ?? { kind: c.pb.goals[0], target: Math.max(3, Math.round(Math.sqrt(est.customers[0] * est.customers[1]))), startedAt: new Date().toISOString(), logs: [] },
   })
 }
 
-
 export function withSetup(Page: React.ComponentType) {
   return function Gate() {
-    const done = useMkt((s) => s.setupDone)
+    const done = useMkt((s) => s.setupDone && s.setupVersion >= SETUP_VERSION)
     return done ? <Page /> : <MarketingSetup />
   }
 }
@@ -55,48 +51,62 @@ export function MarketingSetup() {
   const nav = useNavigate()
   const c = useCtx()
   const s = useMkt()
-  const [stage, setStage] = useState<'one' | 'done'>('one')
-  const [pick, setPick] = useState(false)
-  const [chosen, setChosen] = useState<MiniId[]>(() => recommended(c))
+  const [stage, setStage] = useState<'business' | 'tools' | 'done'>('business')
   const rec = recommended(c)
-  const toggle = (id: MiniId) => id !== 'brain' && setChosen((x) => (x.includes(id) ? x.filter((k) => k !== id) : [...x, id]))
+  const [chosen, setChosen] = useState<MainId[]>(() => (s.setupVersion ? MAIN_IDS.filter((id) => !s.off[id]) : rec))
+  const toggle = (id: MainId) => setChosen((x) => (x.includes(id) ? x.filter((k) => k !== id) : [...x, id]))
+  const again = s.setupDone && s.setupVersion < SETUP_VERSION
+  const finish = (to: string) => { s.set({ setupDone: true, setupVersion: SETUP_VERSION }); nav(to) }
 
   const start = () => {
+    if (!chosen.length) return toast.error('Pick at least one tool')
     autoSetup(c, chosen)
     s.set({ auto: true })
-    const n = ensureWeek(contextFor(useStore.getState().business))
+    const n = chosen.includes('posts') ? ensureWeek(contextFor(useStore.getState().business)) : 0
     setStage('done')
     if (n) toast.success(`Made ${n} posts for this week`)
   }
 
-  if (stage === 'done') return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card mx-auto max-w-2xl p-8 text-center">
-      <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-accent/10 text-accent"><Check className="h-6 w-6" /></span>
-      <h2 className="mt-3 text-[22px] font-semibold">You’re all set</h2>
-      <p className="mt-1 text-[14.5px] text-muted">This week’s posts are made and waiting for your OK. Every Monday it makes the next week’s.</p>
-      <div className="mt-5 flex justify-center gap-2">
-        <Button variant="accent" onClick={() => { s.set({ setupDone: true }); nav('/tools/marketing/approve') }}>See this week’s posts</Button>
-        <Button variant="secondary" onClick={() => { s.set({ setupDone: true }); nav('/tools/marketing') }}>Go to Home</Button>
-      </div>
-    </motion.div>
-  )
-
+  const steps = ['Your business', 'Your tools', 'Ready']
+  const at = stage === 'business' ? 0 : stage === 'tools' ? 1 : 2
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl">
+    <motion.div key={stage} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl">
+      <div className="mb-4 flex items-center justify-center gap-2">{steps.map((t, i) => (
+        <div key={t} className="flex items-center gap-2"><span className={cn('grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold', i <= at ? 'bg-accent text-white' : 'bg-subtle text-muted')}>{i < at ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : i + 1}</span><span className={cn('text-[13px]', i === at ? 'font-semibold' : 'text-muted')}>{t}</span>{i < 2 && <span className="mx-1 h-px w-8 bg-line" />}</div>
+      ))}</div>
+      {again && stage === 'business' && <p className="mb-3 rounded-xl bg-accent/10 px-4 py-2.5 text-center text-[13.5px]">Marketing AI has been redesigned to be simpler. This quick setup takes under a minute.</p>}
       <div className="card p-7">
-        <BusinessStep c={c} />
-        {s.pro && (
-          <div className="mt-5 border-t border-line pt-4">
-            <button onClick={() => setPick((p) => !p)} className="text-[13.5px] font-medium text-muted hover:text-ink">{pick ? 'Hide tools' : 'Choose which mini-tools to use'}</button>
-            {pick && (
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                {MINIS.map((m) => <OptionCard key={m.id} multi selected={chosen.includes(m.id)} onClick={() => toggle(m.id)} icon={m.id === 'brain' ? <Lock className="h-4 w-4" /> : <m.icon className="h-4 w-4" />} sub={m.id === 'brain' ? 'Always on' : rec.includes(m.id) ? 'Suggested' : undefined}>{m.name}</OptionCard>)}
-              </div>
-            )}
+        {stage === 'business' && (<>
+          <BusinessStep c={c} />
+          <Button className="mt-6 w-full" size="lg" variant="accent" onClick={() => setStage('tools')}>Looks right<ArrowRight className="h-5 w-5" /></Button>
+        </>)}
+        {stage === 'tools' && (<>
+          <p className="label">Your tools</p>
+          <h2 className="text-[24px] font-semibold tracking-tight">What do you want help with?</h2>
+          <p className="mt-1 text-[14.5px] text-muted">We ticked the ones that suit a {c.profile.type.toLowerCase()}. You can turn any of them on or off later in Settings.</p>
+          <div className="mt-4 space-y-2">{MAIN.map((m) => (
+            <OptionCard key={m.id} multi selected={chosen.includes(m.id)} onClick={() => toggle(m.id)} icon={<m.icon className="h-4 w-4" />} sub={m.desc}>{m.name}{rec.includes(m.id) ? <span className="ml-2 rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent">Suggested</span> : null}</OptionCard>
+          ))}</div>
+          <ShowMore className="mt-3" label="What else is included?">
+            <p className="mb-2 text-[13px] text-muted">These are built in and just work. Nothing to set up:</p>
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">{BUILT_IN.map((x) => <li key={x.id}><b>{x.name}</b> <span className="text-muted">({x.where})</span></li>)}</ul>
+          </ShowMore>
+          <div className="mt-6 flex gap-2">
+            <Button variant="secondary" size="lg" onClick={() => setStage('business')}>Back</Button>
+            <Button className="flex-1" size="lg" variant="accent" onClick={start}><Wand2 className="h-5 w-5" />Start getting customers</Button>
+          </div>
+        </>)}
+        {stage === 'done' && (
+          <div className="text-center">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-accent/10 text-accent"><Check className="h-6 w-6" /></span>
+            <h2 className="mt-3 text-[22px] font-semibold">You’re all set</h2>
+            <p className="mt-1 text-[14.5px] text-muted">{chosen.includes('posts') ? 'This week’s posts are made and waiting for your OK. Every Monday it makes the next week’s.' : 'Your jobs for this week are on Home.'}</p>
+            <div className="mt-5 flex justify-center gap-2">
+              {chosen.includes('posts') && <Button variant="accent" onClick={() => finish('/tools/marketing/approve')}>See this week’s posts</Button>}
+              <Button variant={chosen.includes('posts') ? 'secondary' : 'accent'} onClick={() => finish('/tools/marketing')}>Go to Home</Button>
+            </div>
           </div>
         )}
-        <Button className="mt-6 w-full" size="lg" variant="accent" onClick={start}><Wand2 className="h-5 w-5" />Start getting customers</Button>
-        <p className="mt-2 text-center text-[12.5px] text-muted">It uses your website and business details. You can change anything later.</p>
       </div>
     </motion.div>
   )

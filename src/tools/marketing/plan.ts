@@ -8,7 +8,7 @@ import { adjustments, provenNetworks } from './learn'
 /*
  * The weekly plan. Every Monday (or when the owner asks) the Brain fills the week with posts at the best times
  * for this kind of business, a seasonal post when something is coming up, a Google Business update, review
- * requests and a flyer drop for local businesses. All from the playbook and the calendar, no AI.
+ * requests and offers, for any business. All from the playbook and the calendar, no AI.
  */
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -124,7 +124,6 @@ export function planWeek(c: Ctx, monday = mondayOf()): { posts: Post[]; tasks: T
   const adj = adjustments()
   if (top.includes('reviews') || c.pb.local || adj.moreReviews) tasks.push({ id: newId(), date: ymd(addDays(monday, 1)), kind: 'reviews', title: 'Ask this week’s happy customers for a Google review', done: false, from: 'reviews' })
   if (adj.moreReviews) tasks.push({ id: newId(), date: ymd(addDays(monday, 4)), kind: 'reviews', title: 'Ask a few more happy customers for a review', done: false, from: 'reviews' })
-  if ((top.includes('flyers') && wk % 2 === 0) || adj.flyerWeekly) tasks.push({ id: newId(), date: ymd(addDays(monday, 2)), kind: 'flyer', title: `Flyer drop${c.area ? ' in ' + c.area : ' near your last job'}`, done: false, from: 'flyer' })
   return { posts, tasks, designs }
 }
 

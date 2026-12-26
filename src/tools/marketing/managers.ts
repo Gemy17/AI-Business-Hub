@@ -213,3 +213,111 @@ export function checkCalendar(posts: Post[], tasks: Task[], c: Ctx): string[] {
   if (!live.length) notes.push(`Nothing planned yet. Press “Plan my week” and it fills the calendar for a ${c.profile.type.toLowerCase()}.`)
   return notes
 }
+
+// ---------- Managers for the main tools added in the redesign ----------
+
+const SPAMMY = /\b(act now|100% free|click here|limited time only|urgent|winner|cash prize|risk[- ]free|buy now|once in a lifetime)\b/gi
+
+/** Email & SMS's manager: the Spam Act basics (consent, who it's from, a way to opt out), length and spammy words. */
+export function checkMessage(channel: 'email' | 'sms', subject: string, body: string, consented: number, total: number, businessName: string): string[] {
+  if (!managerOn('email')) return []
+  const notes: string[] = []
+  if (total && consented < total) notes.push(`${total - consented} of ${total} people haven’t said yes to messages. In Australia you need their OK first (the Spam Act), so they’re left out.`)
+  if (!/stop|unsubscribe|opt out/i.test(body)) notes.push('Add a way to stop getting messages (for example “Reply STOP”). The law needs one in every message.')
+  if (businessName && !body.toLowerCase().includes(businessName.toLowerCase())) notes.push(`Say who it’s from: add “${businessName}” to the message.`)
+  if (channel === 'sms') {
+    const len = body.length
+    if (len > 160) notes.push(`${len} characters is ${Math.ceil(len / 153)} texts. Under 160 is one text and cheaper.`)
+  } else {
+    if (!subject.trim()) notes.push('Add a subject line.')
+    if (subject.length > 60) notes.push('Short subject lines (under 50 characters) get opened more.')
+    if (body.length > 1500) notes.push('Long emails get skimmed. Keep it to one main point.')
+  }
+  const spam = (subject + ' ' + body).match(SPAMMY)
+  if (spam?.length) notes.push(`Words like “${spam[0]}” can send messages to spam folders.`)
+  if (/\b[A-Z]{5,}\b/.test(subject)) notes.push('Avoid capitals in the subject. It reads as shouting and looks like spam.')
+  if (body.includes('{first}') && !/\{first\}/.test(body.split('\n')[0] || '')) notes.push('The first name is used further down only. Most people expect it in the greeting.')
+  return notes
+}
+
+/** Offers' manager: clear terms, an end date and claims the ACCC would question. */
+export function checkOffer(title: string, details: string, terms: string, ends: string): string[] {
+  if (!managerOn('offers')) return []
+  const notes: string[] = []
+  if (!ends) notes.push('Add an end date. Offers with a deadline get more people to act.')
+  else if (new Date(ends).getTime() < Date.now()) notes.push('The end date has passed. Change it or switch the offer off.')
+  else if (new Date(ends).getTime() > Date.now() + 90 * 86_400_000) notes.push('Over 3 months is a long time for an offer. A shorter one feels more special.')
+  if (!terms.trim()) notes.push('Add short terms (who it’s for, one per person), so there’s no confusion later.')
+  if (/\bfree\b/i.test(title + details) && !/\bwith\b|\bwhen\b|\bfirst\b/i.test(title + details + terms)) notes.push('If “free” needs something bought first, say so. The ACCC says “free” must really be free.')
+  if (/(\d+)%/.test(title) && Number(/(\d+)%/.exec(title)![1]) >= 50) notes.push('Big discounts can cost more than they bring in. Check you still make money on it.')
+  if (/\bwas \$|\busually \$|\bnormally \$/i.test(title + details)) notes.push('Only say “was $X” if you really charged that price recently, or it can mislead.')
+  const claims = (title + ' ' + details).match(CLAIMS)
+  if (claims?.length) notes.push(`“${claims[0]}” is a claim you’d need to prove.`)
+  if (title.length > 60) notes.push('Shorter offer names are easier to remember.')
+  return notes
+}
+
+export function checkReferral(give: string, get: string, code: string): string[] {
+  if (!managerOn('referrals')) return []
+  const notes: string[] = []
+  if (!give.trim() || !get.trim()) notes.push('Say what the friend gets and what the customer gets. Both sides should win.')
+  if (!/^[A-Z0-9]{4,12}$/.test(code)) notes.push('Use a short code with letters and numbers only (4 to 12), so it’s easy to type.')
+  return notes
+}
+
+export function checkPage(head: string, sub: string, link: string, area: string): string[] {
+  if (!managerOn('pages')) return []
+  const notes: string[] = []
+  if (head.length > 70) notes.push('The heading is long. Under 60 characters also fits Google’s results.')
+  if (sub.length < 50) notes.push('Add a sentence on who you help and where. It helps people and Google.')
+  if (!link) notes.push('Add your main link (Settings), so the button goes somewhere.')
+  if (area && !(head + sub).toLowerCase().includes(area.toLowerCase())) notes.push(`Mention ${area} on the page. Local words help you show up in local searches.`)
+  return notes
+}
+
+/** Leads' manager: nobody left waiting. */
+export function checkLeads(leads: { name: string; contact: string; status: string; at: string; next?: string }[]): string[] {
+  if (!managerOn('leads')) return []
+  const notes: string[] = []
+  const open = leads.filter((l) => l.status === 'new' || l.status === 'talking')
+  const stale = open.filter((l) => l.status === 'new' && Date.now() - new Date(l.at).getTime() > 86_400_000)
+  if (stale.length) notes.push(`${stale.length} new enquir${stale.length > 1 ? 'ies are' : 'y is'} over a day old. Replying within an hour wins far more jobs.`)
+  const due = open.filter((l) => l.next && new Date(l.next).getTime() < Date.now())
+  if (due.length) notes.push(`${due.length} follow-up${due.length > 1 ? 's are' : ' is'} due today.`)
+  const noContact = open.filter((l) => !l.contact.trim())
+  if (noContact.length) notes.push(`${noContact.length} enquir${noContact.length > 1 ? 'ies have' : 'y has'} no phone or email, so you can’t follow up.`)
+  return notes
+}
+
+/** Ads' manager: each network's length limits and claims. */
+export function checkAd(headline: string, text: string, link: string): string[] {
+  if (!managerOn('ads')) return []
+  const notes: string[] = []
+  if (headline.length > 30) notes.push(`Google ad headlines fit 30 characters; this one is ${headline.length}.`)
+  if (text.length > 125) notes.push('Facebook shows about 125 characters before “See more”.')
+  if (text.length > 90) notes.push('Google ad descriptions fit 90 characters.')
+  const claims = (headline + ' ' + text).match(CLAIMS)
+  if (claims?.length) notes.push(`“${claims[0]}” needs proof, and ad platforms often reject it.`)
+  if (!link) notes.push('Add your main link (Settings), so the ad sends people somewhere.')
+  return notes
+}
+
+/** Reply helpers' manager (reviews and comments): polite, private for problems, no personal details. */
+export function checkReply(text: string, mini: MiniId): string[] {
+  if (!managerOn(mini)) return []
+  const notes: string[] = []
+  if (/\b(you are wrong|that's not true|liar|never happened)\b/i.test(text)) notes.push('Arguing in public puts other customers off. Stay calm and take it to a private chat.')
+  if (PHONE.test(text) && mini === 'comments') notes.push('Check it’s your business number, never a customer’s.')
+  PHONE.lastIndex = 0
+  if (/\b(address|lives at|\d+ [a-z]+ (street|st|road|rd|ave))\b/i.test(text)) notes.push('Never post a customer’s address or private details.')
+  if (text.length > 600) notes.push('Shorter replies read better. Two or three sentences is plenty.')
+  return notes
+}
+
+export function checkVideo(caption: string): string[] {
+  if (!managerOn('video')) return []
+  const notes: string[] = []
+  if (caption.length > 150) notes.push('Short captions work best on videos. Under 150 characters.')
+  if (!/https?:|\.\w{2,}/.test(caption)) notes.push('Add your link or say where to find you.')
+  return notes
+}

@@ -13,7 +13,7 @@ import { Chip, EstimateNote, ManagerList, MiniHeader, PinStat, ShowMore, fmtDay 
 
 const HOW: Partial<Record<string, string>> = {
   google: 'Weekly update and photos', reviews: 'Ask after every job', facebook: 'Posts at the best times', instagram: 'Posts with your designs', tiktok: 'Short videos (you film, it plans)',
-  youtube: 'Short how-to videos', flyers: 'A flyer drop every 2 weeks', referrals: 'Ask happy customers to tell friends', email: 'A short email to past customers each month',
+  youtube: 'Short how-to videos', referrals: 'Ask happy customers to tell friends', email: 'A short email to past customers each month',
   linkedin: 'Helpful posts for business people', x: 'Short updates', reddit: 'Helpful answers in local groups', website: 'Keep your services page up to date',
 }
 
@@ -60,7 +60,7 @@ export function GoalsPage() {
               <div className="mt-2 h-2.5 rounded-full bg-subtle"><div className="h-2.5 rounded-full bg-accent" style={{ width: `${Math.min(100, (done / g.target) * 100)}%` }} /></div>
               <div className="mt-4 flex items-center gap-2">
                 <input type="number" min={1} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))} className="h-10 w-20 rounded-xl border border-line bg-surface px-3 text-center" aria-label="How many" />
-                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Where from? (optional, e.g. flyers)" className="h-10 flex-1 rounded-xl border border-line bg-surface px-3 text-[14px]" />
+                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Where from? (optional, e.g. Google)" className="h-10 flex-1 rounded-xl border border-line bg-surface px-3 text-[14px]" />
                 <Button variant="accent" onClick={log}>Add</Button>
               </div>
               <ShowMore label="History" className="mt-2">
@@ -89,7 +89,7 @@ export function GoalsPage() {
           </div>
           <div className="mt-4">
             <p className="text-[14px] font-semibold">Offer ideas that suit you</p>
-            <div className="mt-2 flex flex-wrap gap-2">{c.pb.offers.map((o) => <button key={o} onClick={() => { s.set({ offer: o }); toast.success('Offer saved. Posts and flyers will use it.') }} className={cn('rounded-full px-3 py-1.5 text-[13px] ring-1 ring-inset', c.offer === o ? 'bg-ink text-bg ring-ink' : 'ring-line hover:bg-subtle')}>{o}</button>)}</div>
+            <div className="mt-2 flex flex-wrap gap-2">{c.pb.offers.map((o) => <button key={o} onClick={() => { s.set({ offer: o }); toast.success('Offer saved. Posts and emails will use it.') }} className={cn('rounded-full px-3 py-1.5 text-[13px] ring-1 ring-inset', c.offer === o ? 'bg-ink text-bg ring-ink' : 'ring-line hover:bg-subtle')}>{o}</button>)}</div>
           </div>
         </section>
       </div>

@@ -42,7 +42,7 @@ export function CalendarPage() {
         <span className="flex-1" />
         <PinStat id="calendar.week" />
         <Segmented id="cal-view" value={view} onChange={(v) => { setView(v); setStart(v === 'week' ? mondayOf() : new Date()) }} options={[{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
-        <Button variant="secondary" onClick={() => nav('/tools/marketing/tools/writer')}><Plus className="h-4 w-4" />Add a post</Button>
+        <Button variant="secondary" onClick={() => nav('/tools/marketing/approve?tab=write')}><Plus className="h-4 w-4" />Add a post</Button>
         {view === 'week' && <Button variant="accent" onClick={() => { const n = ensureWeek(c, start, s.planned.includes(ymd(start))); toast.success(n ? `Planned ${n} posts` : 'Already planned') }}><Sparkles className="h-4 w-4" />Plan this week for me</Button>}
       </div>
       <div className={cn('grid grid-cols-7 gap-2', view === 'month' && 'gap-1.5')}>

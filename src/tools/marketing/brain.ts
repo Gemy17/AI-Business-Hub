@@ -51,7 +51,7 @@ export function useCtx(): Ctx {
 
 export const tidyLink = (u: string) => u.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '')
 
-function vars(c: Ctx, extra: Record<string, string> = {}, seed = 0): Record<string, string> {
+export function vars(c: Ctx, extra: Record<string, string> = {}, seed = 0): Record<string, string> {
   const services = c.profile.services.length ? c.profile.services : [c.profile.type.toLowerCase()]
   const sv = (i: number) => (services[(seed + i) % services.length] || services[0]).toLowerCase()
   return {

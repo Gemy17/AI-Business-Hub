@@ -33,7 +33,7 @@ export function PostCard({ p, c, actions = true }: { p: Post; c: Ctx; actions?: 
       <div className="w-[150px] shrink-0">
         <DesignImage d={design} className="aspect-square w-full" scale={0.3} />
         <div className="mt-2 flex flex-col gap-1">
-          <Button size="sm" variant="ghost" onClick={() => nav(`/tools/marketing/tools/design${design ? `?edit=${design.id}` : `?post=${p.id}`}`)}>{design ? 'Change picture' : 'Add picture'}</Button>
+          <Button size="sm" variant="ghost" onClick={() => nav(`/tools/marketing/approve?tab=pictures&${design ? `edit=${design.id}` : `post=${p.id}`}`)}>{design ? 'Change picture' : 'Add picture'}</Button>
           {p.networks.some((n) => n === 'youtube' || n === 'tiktok') && <Button size="sm" variant="ghost" onClick={pickVideo}><Video className="h-3.5 w-3.5" />{p.video ? 'Change video' : 'Pick video'}</Button>}
         </div>
       </div>

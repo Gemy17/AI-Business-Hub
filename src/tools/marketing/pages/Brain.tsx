@@ -30,7 +30,7 @@ export function noticed(c: Ctx, s: ReturnType<typeof useMkt.getState>): { text: 
   if (dueSoon) out.push({ text: `${dueSoon} post${dueSoon > 1 ? 's go' : ' goes'} out in the next day but still need${dueSoon > 1 ? '' : 's'} your OK.`, link: 'approve', action: 'Review' })
   if (!Object.values(s.accounts).some((a) => a?.linked)) out.push({ text: 'No accounts linked yet. Until then, each post has a “Post it yourself” button that copies the words and saves the picture for you.', link: 'social', action: 'Link accounts' })
   if (!c.b?.website?.pages?.length) out.push({ text: 'Add your website in Settings, Business, so the Brain can read your services and area.' })
-  if (!s.brand?.confirmed) out.push({ text: 'Check your Brand Kit once, so every post and flyer looks like you.', link: 'tools/brand', action: 'Check it' })
+  if (!s.brand?.confirmed) out.push({ text: 'Check your Brand Kit once, so every post looks like you.', link: 'tools/brand', action: 'Check it' })
   if (!s.goal) out.push({ text: 'Pick a goal so the plan knows what to aim for.', link: 'tools/goals', action: 'Pick a goal' })
   if (c.pb.channels.slice(0, 4).some((x) => x.id === 'reviews') && !s.reviews.some((r) => Date.now() - new Date(r.at).getTime() < 7 * 86_400_000)) out.push({ text: `Reviews bring ${c.pb.noun.customer} to a ${c.profile.type.toLowerCase()}. No review requests went out this week.`, link: 'tools/reviews', action: 'Ask for reviews' })
   if (c.profile.sure < 0.35) out.push({ text: `Not fully sure what kind of business this is (best guess: ${c.profile.type}). Check it under “How the Brain sees your business”.` })

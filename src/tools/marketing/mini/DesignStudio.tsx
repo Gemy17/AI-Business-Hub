@@ -40,7 +40,7 @@ export function DesignStudioPage() {
   const save = () => {
     const final = checked
     s.saveDesign(final)
-    if (forPost) { s.updatePost(forPost, { designId: final.id }); setParams({}); toast.success('Picture added to the post'); nav('/tools/marketing/approve'); return final }
+    if (forPost) { s.updatePost(forPost, { designId: final.id }); setParams({ tab: 'week' }); toast.success('Picture added to the post'); nav('/tools/marketing/approve'); return final }
     toast.success(isNew ? 'Design saved' : 'Design updated')
     return final
   }
@@ -106,7 +106,7 @@ export function DesignStudioPage() {
             <div className="grid grid-cols-6 gap-3">
               {s.designs.map((x) => (
                 <div key={x.id} className="group relative">
-                  <button onClick={() => setParams({ edit: x.id })} className="block w-full"><DesignImage d={x} className="aspect-square w-full" scale={0.18} /></button>
+                  <button onClick={() => setParams({ tab: 'pictures', edit: x.id })} className="block w-full"><DesignImage d={x} className="aspect-square w-full" scale={0.18} /></button>
                   <button onClick={() => { s.removeDesign(x.id); toast('Design deleted') }} className="absolute right-1.5 top-1.5 rounded-lg bg-surface/90 p-1 opacity-0 shadow group-hover:opacity-100" aria-label="Delete design"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               ))}

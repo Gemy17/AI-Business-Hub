@@ -115,8 +115,8 @@ export async function publish(p: Post): Promise<PostResult[]> {
       useMkt.getState().updatePost(p.id, { results, status: allDone ? 'posted' : anyFail ? 'failed' : p.status })
       const ok = out.filter((r) => r.ok).map((r) => NETWORK_NAME[r.network])
       const bad = out.filter((r) => !r.ok)
-      if (ok.length) s.notify({ toolId: 'marketing', title: `Posted to ${ok.join(' and ')}`, body: p.text.slice(0, 120), kind: 'success', link: '/tools/marketing/social' })
-      if (bad.length) s.notify({ toolId: 'marketing', title: `A post didn’t go out on ${bad.map((r) => NETWORK_NAME[r.network]).join(' and ')}`, body: bad[0].error || 'Open Social Autopilot to try again.', kind: 'action', link: '/tools/marketing/social' })
+      if (ok.length) s.notify({ toolId: 'marketing', title: `Posted to ${ok.join(' and ')}`, body: p.text.slice(0, 120), kind: 'success', link: '/tools/marketing/approve?tab=accounts' })
+      if (bad.length) s.notify({ toolId: 'marketing', title: `A post didn’t go out on ${bad.map((r) => NETWORK_NAME[r.network]).join(' and ')}`, body: bad[0].error || 'Open Posts, then Accounts, to try again.', kind: 'action', link: '/tools/marketing/approve?tab=accounts' })
     }
     return out
   } finally { running.delete(p.id) }
@@ -141,7 +141,7 @@ export function startScheduler() {
       if (new Date(p.when).getTime() < now - 3 * 86_400_000) continue
       // The Social Autopilot manager looks at the schedule one last time before anything goes out.
       const { post, notes } = checkSchedule(p, c, m.posts)
-      if (post.when !== p.when) { useMkt.getState().updatePost(p.id, { when: post.when }); if (notes.length) st.notify({ toolId: 'marketing', title: 'The manager moved a post', body: notes[0], kind: 'info', link: '/tools/marketing/social' }); continue }
+      if (post.when !== p.when) { useMkt.getState().updatePost(p.id, { when: post.when }); if (notes.length) st.notify({ toolId: 'marketing', title: 'The manager moved a post', body: notes[0], kind: 'info', link: '/tools/marketing/approve?tab=accounts' }); continue }
       await publish(p)
     }
   }
