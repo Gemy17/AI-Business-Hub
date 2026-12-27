@@ -1,4 +1,4 @@
-import { Home, Inbox, Mail, Megaphone, Settings, Sparkles, Star, Tag } from 'lucide-react'
+import { Home, Inbox, LayoutDashboard, Mail, Megaphone, Settings, Sparkles, Star, Tag } from 'lucide-react'
 import type { ToolDef } from '../types'
 import { resetMarketing } from './reset'
 import { MarketingDashboard } from './pages/Dashboard'
@@ -47,6 +47,7 @@ export const marketingTool: ToolDef = {
   // 6 main tools (each can be switched off in Settings) + Home. The 13 built-in parts live inside these pages.
   pages: [
     { slug: '', title: 'Home', icon: Home, component: withSetup(MarketingHome), wide: true },
+    { slug: 'dashboard', title: 'Dashboard', icon: LayoutDashboard, component: withSetup(MarketingDashboard), wide: true },
     { slug: 'approve', title: 'Posts', icon: Megaphone, component: withSetup(PostsPage), wide: true, hidden: off('posts') },
     { slug: 'reviews', title: 'Reviews', icon: Star, component: withSetup(ReviewsHub), wide: true, hidden: off('reviews') },
     { slug: 'email', title: 'Email & SMS', icon: Mail, component: withSetup(EmailPage), wide: true, hidden: off('email') },
@@ -55,7 +56,6 @@ export const marketingTool: ToolDef = {
     { slug: 'ads', title: 'Ads', icon: Sparkles, component: withSetup(AdsPage), wide: true, hidden: off('ads') },
     // Old links keep working.
     { slug: 'social', title: 'Accounts', icon: Megaphone, component: withSetup(SocialPage), wide: true, hidden: always },
-    { slug: 'dashboard', title: 'Dashboard', icon: Megaphone, component: withSetup(MarketingDashboard), wide: true, hidden: always },
     { slug: 'brain', title: 'Brain', icon: Megaphone, component: withSetup(BrainPage), wide: true, hidden: always },
     { slug: 'tools', title: 'Built-in', icon: Megaphone, component: withSetup(MiniToolsPage), wide: true, hidden: always },
     { slug: 'settings', title: 'Settings', icon: Settings, component: MarketingSettings },

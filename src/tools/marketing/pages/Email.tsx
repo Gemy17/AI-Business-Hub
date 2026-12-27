@@ -8,7 +8,7 @@ import { useCtx } from '../brain'
 import { upcoming } from '../kb/seasons'
 import { checkMessage } from '../managers'
 import { newId, useMkt, type CampaignKind } from '../store'
-import { ComingSoon, copyText, ManagerNotesList, OffNote, SubTabs, ToolTop, useTab, fmtDay } from '../ui'
+import { copyText, ManagerNotesList, OffNote, PinStat, SubTabs, ToolTop, useTab, fmtDay } from '../ui'
 import { CAMPAIGN_NAME, campaignWords } from '../words'
 
 type Tab = 'write' | 'people' | 'sent'
@@ -88,7 +88,6 @@ function Write({ goPeople }: { goPeople: () => void }) {
           <Button variant="accent" onClick={sendAll}><Send className="h-4 w-4" />Send to {okPeople.length} {okPeople.length === 1 ? 'person' : 'people'}</Button>
           <Button variant="ghost" onClick={() => copyText(channel === 'email' ? `${subj}\n\n${text}` : text)}><Copy className="h-4 w-4" />Copy</Button>
         </div>
-        <ComingSoon className="mt-4" what="Sending by itself, on a schedule" />
       </section>
       <section className="card p-6">
         <h3 className="text-[15px] font-semibold">Send one by one</h3>
@@ -151,7 +150,7 @@ function People() {
         </section>
       </div>
       <section className="card p-6">
-        <h3 className="mb-3 text-[16px] font-semibold">Your customers ({s.contacts.length})</h3>
+        <div className="mb-3 flex items-center gap-2"><h3 className="flex-1 text-[16px] font-semibold">Your customers ({s.contacts.length})</h3><PinStat id="email.people" /></div>
         {s.contacts.length ? (
           <div className="max-h-[560px] divide-y divide-line overflow-auto">{s.contacts.map((p) => (
             <div key={p.id} className="flex items-center gap-3 py-2">

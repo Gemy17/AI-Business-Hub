@@ -40,24 +40,24 @@ export const headlineFor = (c: Ctx, pillar: Pillar, text: string, event?: string
   const svc = c.profile.services[0] || c.profile.type
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
   switch (pillar) {
-    case 'offer': return { headline: cap(c.offer || c.pb.offers[0] || 'Special offer'), sub: c.link || name, template: 'offer' }
+    case 'offer': return { headline: cap(c.offer || c.pb.offers[0] || 'Special offer'), sub: c.area ? `For ${c.area} locals. Limited time.` : 'Limited time only.', template: 'offer' }
     case 'tip': return { headline: 'Quick tip', sub: (c.pb.tips.find((t) => text.includes(t.slice(0, 20))) || c.pb.tips[0] || '').slice(0, 110), template: 'tip' }
-    case 'proof': return { headline: `Another happy ${c.pb.noun.customer.replace(/s$/, '')}!`, sub: `Thank you for choosing ${name}`, template: 'quote' }
-    case 'seasonal': return { headline: event || 'Coming up', sub: `${cap(svc)} · ${c.link || name}`, template: 'event' }
+    case 'proof': return { headline: `Another happy ${c.pb.noun.customer.replace(/s$/, '')}!`, sub: `A ${name} customer`, template: 'quote' }
+    case 'seasonal': return { headline: event || 'Coming up', sub: `${cap(svc)}${c.area ? ` in ${c.area}` : ''}. Book early, spots go fast.`, template: 'event' }
     case 'intro': return { headline: `Meet ${name}`, sub: c.brand.tagline || cap(svc), template: 'headline' }
     case 'faq': return { headline: 'You asked', sub: text.split(/(?<=[?!.”"])\s/)[0].slice(0, 100), template: 'tip' }
     case 'team': return { headline: 'Meet the team', sub: name, template: 'photo' }
     case 'question': return { headline: 'Your turn', sub: text.split(/(?<=[?])\s/)[0].slice(0, 100), template: 'headline' }
     case 'behind': return { headline: 'Behind the scenes', sub: name, template: 'photo' }
-    case 'local': return { headline: c.area ? `Proudly local in ${c.area}` : 'Proudly local', sub: name, template: 'headline' }
-    default: return { headline: cap(svc), sub: `${c.pb.cta} · ${c.link || name}`, template: 'headline' }
+    case 'local': return { headline: c.area ? `Proudly local in ${c.area}` : 'Proudly local', sub: `${cap(svc)} from people who live and work here.`, template: 'headline' }
+    default: return { headline: cap(svc), sub: c.brand.tagline || `${name}${c.area ? `, proudly serving ${c.area}` : ''}.`, template: 'headline' }
   }
 }
 
 /** A matching picture for a post, drawn later by Design Studio in the brand's colours. */
 export function designForPost(c: Ctx, pillar: Pillar, text: string, event?: string, seed = 0): Design {
   const h = headlineFor(c, pillar, text, event)
-  const d: Design = { id: newId(), createdAt: new Date().toISOString(), template: h.template, size: 'square', headline: h.headline, sub: h.sub, scheme: seed % 3 }
+  const d: Design = { id: newId(), createdAt: new Date().toISOString(), template: h.template, size: 'square', headline: h.headline, sub: h.sub, scheme: seed % 3, cta: c.pb.cta }
   return checkDesign(d, c)
 }
 
@@ -100,7 +100,7 @@ export function planWeek(c: Ctx, monday = mondayOf()): { posts: Post[]; tasks: T
     if (when.getTime() < now) when = soonest(now, i)
     const quiet = upcoming(when, 0, AU(c)).find((e) => e.quiet)
     if (quiet) when = addDays(when, 1)
-    const ev = i === 1 ? events[0] : undefined
+    const ev = i === 1 ? events.find((e) => e.end.getTime() >= when.getTime()) : undefined
     const pillar: Pillar = ev ? 'seasonal' : pillars[(wk * 3 + i) % pillars.length]
     const w = writePost(c, pillar, { seed: wk * 7 + i, event: ev?.hook, used })
     used.push(w.template)

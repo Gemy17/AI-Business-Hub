@@ -79,6 +79,10 @@ export interface Design {
   image?: string
   /** The Canva design this was sent to or came from, so it can be opened and brought back again. */
   canva?: { id: string; edit: string; title?: string }
+  /** Words on the button-style call to action (e.g. "Book online"). The website shows when it's empty. */
+  cta?: string
+  /** The owner's own design file (not from Canva). */
+  own?: boolean
 }
 
 export type FlyerSize = 'A5' | 'A4' | 'DL' | 'A3'

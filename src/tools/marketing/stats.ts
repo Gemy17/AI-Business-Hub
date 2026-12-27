@@ -3,7 +3,7 @@ import { mondayOf } from './plan'
 import { estimateMonth, range } from './predict'
 import { postNetworks } from './plan'
 import { GOAL_NAME } from './kb/playbooks'
-import type { MiniId } from './store'
+import { WIN_NAME, type MiniId, type WinSource } from './store'
 import { useMkt } from './store'
 
 /*
@@ -19,6 +19,13 @@ const inWeek = (iso?: string) => { if (!iso) return false; const m = mondayOf().
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '—')
 
 export const STATS: Stat[] = [
+  { id: 'results.wins', mini: 'results', label: 'New customers this month', link: '', get: (s) => { const n = s.wins.filter((w) => inMonth(w.at)).length; return { value: String(n), sub: n ? 'that you told Marketing AI about' : 'Tap “I got a new customer” on Home' } } },
+  { id: 'results.top', mini: 'results', label: 'What brings customers in', link: '', get: (s) => { const counts: Record<string, number> = {}; s.wins.forEach((w) => { counts[w.source] = (counts[w.source] || 0) + 1 }); const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]; return top ? { value: WIN_NAME[top[0] as WinSource], sub: `${top[1]} customer${top[1] > 1 ? 's' : ''} so far` } : { value: 'Not sure yet', sub: 'Shows up after a few new customers' } } },
+  { id: 'leads.open', mini: 'leads', label: 'Open enquiries', link: 'leads', get: (s) => { const open = s.leads.filter((l) => l.status === 'new' || l.status === 'talking'); const due = open.filter((l) => l.next && new Date(l.next).getTime() < Date.now()).length; return { value: String(open.length), sub: due ? `${due} need a follow-up` : 'All followed up' } } },
+  { id: 'leads.won', mini: 'leads', label: 'Enquiries won this month', link: 'leads', get: (s) => { const m = s.leads.filter((l) => inMonth(l.at)); const won = m.filter((l) => l.status === 'won').length; return { value: String(won), sub: m.length ? `${Math.round((won / m.length) * 100)}% of ${m.length} enquiries` : 'No enquiries yet', pct: m.length ? Math.round((won / m.length) * 100) : undefined } } },
+  { id: 'email.people', mini: 'email', label: 'Customers on your list', link: 'email?tab=people', get: (s) => ({ value: String(s.contacts.length), sub: `${s.contacts.filter((x) => x.consent).length} happy to hear from you` }) },
+  { id: 'email.last', mini: 'email', label: 'Last message sent', link: 'email?tab=sent', get: (s) => { const c = s.campaigns[0]; return c ? { value: new Date(c.at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }), sub: `to ${c.sentTo} ${c.sentTo === 1 ? 'person' : 'people'}` } : { value: 'Not yet', sub: 'Once a month keeps you in mind' } } },
+  { id: 'offers.now', mini: 'offers', label: 'Offer running now', link: 'offers', get: (s) => { const o = s.offers.find((x) => x.active && new Date(x.ends).getTime() > Date.now()); if (!o) return { value: 'None', sub: 'Make a deal in Offers' }; const days = Math.ceil((new Date(o.ends).getTime() - Date.now()) / 86_400_000); return { value: o.title, sub: `${days} day${days === 1 ? '' : 's'} left` } } },
   { id: 'brain.waiting', mini: 'brain', label: 'Ready to approve', link: 'approve', get: (s) => { const n = s.posts.filter((p) => p.status === 'waiting').length; return { value: String(n), sub: n ? 'posts waiting for you' : 'Nothing waiting' } } },
   { id: 'brain.week', mini: 'brain', label: 'Planned this week', link: '', get: (s) => ({ value: String(s.posts.filter((p) => inWeek(p.when) && p.status !== 'skipped').length), sub: 'posts and updates' }) },
   { id: 'brain.estimate', mini: 'brain', label: 'Estimated new customers a month', link: 'tools/goals', estimate: true, get: (s, c) => { const e = estimateMonth(c, s.perWeek || c.pb.perWeek, postNetworks(c)); return { value: range(e.customers), sub: `from about ${range(e.reach)} people seeing your posts` } } },
@@ -37,5 +44,5 @@ export const STATS: Stat[] = [
   { id: 'social.failed', mini: 'social', label: 'Posts that need you', link: 'approve?tab=accounts', get: (s) => { const n = s.posts.filter((p) => p.status === 'failed').length; return { value: String(n), sub: n ? 'didn’t go out' : 'All good' } } },
 ]
 
-export const DEFAULT_PINS = ['brain.waiting', 'goals.progress', 'design.month', 'social.posted', 'calendar.next', 'brain.estimate']
+export const DEFAULT_PINS = ['results.wins', 'brain.waiting', 'leads.open', 'calendar.next', 'results.top', 'brain.estimate']
 export const statById = (id: string) => STATS.find((s) => s.id === id)

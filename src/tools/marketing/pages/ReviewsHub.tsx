@@ -1,16 +1,17 @@
 import { useState } from 'react'
-import { Copy, ExternalLink, MessageSquareReply, Send, Star } from 'lucide-react'
+import { Copy, ExternalLink, MessageCircle, MessageSquareReply, Send, Star } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { useCtx } from '../brain'
 import { Embedded } from '../embed'
 import { checkReply } from '../managers'
 import { ReviewsPage } from '../mini/Reviews'
+import { CommentHelper } from '../mini/Comments'
 import { useMkt } from '../store'
 import { copyText, ManagerNotesList, OffNote, SubTabs, useTab } from '../ui'
 import { reviewReplies } from '../words'
 
-type Tab = 'ask' | 'reply'
+type Tab = 'ask' | 'reply' | 'comments'
 
 /** Reviews (main tool): ask happy customers for a review, and reply to the reviews you get. */
 export function ReviewsHub() {
@@ -19,8 +20,8 @@ export function ReviewsHub() {
   if (!on) return <OffNote name="Reviews" />
   return (
     <div>
-      <SubTabs tabs={[{ id: 'ask', label: 'Ask for reviews', icon: Send }, { id: 'reply', label: 'Reply to a review', icon: MessageSquareReply }]} value={tab} onChange={setTab} />
-      <Embedded.Provider value>{tab === 'ask' ? <ReviewsPage /> : <ReviewReply />}</Embedded.Provider>
+      <SubTabs tabs={[{ id: 'ask', label: 'Ask for reviews', icon: Send }, { id: 'reply', label: 'Reply to a review', icon: MessageSquareReply }, { id: 'comments', label: 'Reply to a comment', icon: MessageCircle }]} value={tab} onChange={setTab} />
+      <Embedded.Provider value>{tab === 'ask' ? <ReviewsPage /> : tab === 'reply' ? <ReviewReply /> : <CommentHelper />}</Embedded.Provider>
     </div>
   )
 }
