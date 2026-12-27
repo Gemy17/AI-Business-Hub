@@ -3,19 +3,17 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, CalendarDays, Check, ExternalLink, Inbox, Mail, MapPin, Megaphone, PartyPopper, Plus, Search, Sparkles, Star, Tag, Trash2, TrendingUp, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { Switch } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
 import { cn } from '@/lib/cn'
 import { useStore } from '@/lib/store'
 import { useCtx } from '../brain'
-import { CHANNEL_NAME } from '../kb/playbooks'
 import { upcoming } from '../kb/seasons'
 import { adjustments, recentWins, working } from '../learn'
 import { ensureWeek, mondayOf, ymd } from '../plan'
 import { seoTips } from '../seo'
 import { CHECKS } from '../mini/GoogleBusiness'
 import { newId, useMkt, WIN_NAME, type WinSource } from '../store'
-import { ShowMore, fmtDay } from '../ui'
+import { PinStat, ShowMore, fmtDay } from '../ui'
 
 /*
  * Home: the Marketing Brain's jobs for this week, Results (what's working), Trends & Competitors, and tips from
@@ -59,17 +57,16 @@ export function MarketingHome() {
   const nextEvent = events.find((e) => new Date(e.start).getTime() > Date.now())
   if (on('posts') && nextEvent && new Date(nextEvent.start).getTime() - Date.now() < 14 * 86_400_000) jobs.push({ id: 'event', title: `Get ready for ${nextEvent.name}`, sub: 'A post about it is in your plan. Check it looks right.', icon: CalendarDays, to: 'approve?tab=calendar', action: 'See plan' })
   if (on('leads') && newLeads.length && !dueLeads.length) jobs.push({ id: 'leads2', title: `${newLeads.length} new enquir${newLeads.length > 1 ? 'ies' : 'y'}`, sub: 'Reply while they’re still keen.', icon: Inbox, to: 'leads', action: 'Open' })
-  const shown = jobs.slice(0, 5)
+  const shown = jobs.slice(0, 3)
   const done = shown.filter((j) => j.done).length
 
   // ---- Results ----
   const month = new Date()
   const thisMonth = (iso: string) => { const d = new Date(iso); return d.getMonth() === month.getMonth() && d.getFullYear() === month.getFullYear() }
   const numbers = [
-    { n: s.wins.filter((w) => thisMonth(w.at)).length, l: 'new customers' },
-    { n: s.leads.filter((l) => thisMonth(l.at)).length, l: 'enquiries' },
-    { n: s.posts.filter((p) => p.status === 'posted' && thisMonth(p.when)).length, l: 'posts out' },
-    { n: s.reviews.filter((r) => thisMonth(r.at)).length, l: 'reviews asked for' },
+    { n: s.wins.filter((w) => thisMonth(w.at)).length, l: 'new customers', pin: 'results.wins' },
+    { n: s.leads.filter((l) => thisMonth(l.at)).length, l: 'enquiries', pin: 'leads.won' },
+    { n: s.posts.filter((p) => p.status === 'posted' && thisMonth(p.when)).length, l: 'posts out', pin: 'writer.posted' },
   ]
   const work = useMemo(() => working(s.wins), [s.wins])
   const adj = useMemo(() => adjustments(), [s.wins])
@@ -80,7 +77,7 @@ export function MarketingHome() {
   const gbpLeft = CHECKS.filter((x) => !s.gbp.checklist[x.id]).length
   const tips = [
     ...(c.pb.local && gbpLeft > 0 ? [{ id: 'gbp', icon: MapPin, text: `Finish your Google profile (${gbpLeft} things left)`, why: 'Most people find local businesses on Google Maps.', to: 'tools/google' }] : []),
-    ...seo.filter((t) => !t.ok).slice(0, 3).map((t) => ({ id: t.id, icon: Search, text: t.text, why: t.why, to: '' })),
+    ...seo.filter((t) => !t.ok).slice(0, c.pb.local && gbpLeft > 0 ? 1 : 2).map((t) => ({ id: t.id, icon: Search, text: t.text, why: t.why, to: '' })),
   ]
 
   return (
@@ -121,8 +118,8 @@ export function MarketingHome() {
             )}
           </AnimatePresence>
           <p className="label mt-5">This month</p>
-          <div className="mt-1.5 grid grid-cols-4 gap-3">{numbers.map((x) => <div key={x.l} className="rounded-2xl bg-subtle px-4 py-3"><p className="text-[26px] font-semibold leading-none tabular-nums">{x.n}</p><p className="mt-1.5 text-[12.5px] text-muted">{x.l}</p></div>)}</div>
-          <div className="mt-5 flex items-center gap-2"><Sparkles className="h-4 w-4 text-accent" /><h3 className="text-[15px] font-semibold">What’s working</h3></div>
+          <div className="mt-1.5 grid grid-cols-3 gap-3">{numbers.map((x) => <div key={x.l} className="rounded-2xl bg-subtle px-4 py-3"><div className="flex items-start justify-between"><p className="text-[26px] font-semibold leading-none tabular-nums">{x.n}</p><PinStat id={x.pin} /></div><p className="mt-1.5 text-[12.5px] text-muted">{x.l}</p></div>)}</div>
+          <div className="mt-5 flex items-center gap-2"><Sparkles className="h-4 w-4 text-accent" /><h3 className="flex-1 text-[15px] font-semibold">What’s working</h3><PinStat id="results.top" /></div>
           {work.length ? (
             <div className="mt-2 space-y-2">
               {work.slice(0, 4).map((w) => (
@@ -152,13 +149,6 @@ export function MarketingHome() {
             ))}</div>
           </section>
         )}
-        <section className="card flex items-center gap-4 p-6">
-          <div className="flex-1"><h3 className="text-[15px] font-semibold">Do it for me every week</h3><p className="text-[13px] text-muted">Every Monday it makes the week’s posts and jobs. Nothing goes out until you say yes.</p></div>
-          <Switch label="Do it for me every week" checked={s.auto} onChange={(v) => s.set({ auto: v })} />
-        </section>
-        <ShowMore label="Where your customers are">
-          <ol className="mt-1 space-y-1.5 text-[13.5px] text-muted">{c.pb.channels.filter((x) => x.id !== 'flyers').slice(0, 5).map((x, i) => <li key={x.id}><b className="text-ink">{i + 1}. {CHANNEL_NAME[x.id]}</b>: {x.why}</li>)}</ol>
-        </ShowMore>
       </div>
     </div>
   )
@@ -180,7 +170,8 @@ function Trends({ events }: { events: { id: string; name: string; start: Date }[
     <section className="card p-6">
       <div className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-accent" /><h3 className="text-[16px] font-semibold">Coming up</h3></div>
       {events.length ? <ul className="mt-2 space-y-1.5">{events.slice(0, 4).map((e) => <li key={e.id + e.start.toISOString()} className="flex items-center justify-between text-[14px]"><span>{e.name}</span><span className="text-[12.5px] text-muted">{e.start.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}</span></li>)}</ul> : <p className="mt-2 text-[13.5px] text-muted">Nothing big in the next few weeks.</p>}
-      <div className="mt-5 flex items-center gap-2"><h3 className="flex-1 text-[15px] font-semibold">Your competitors</h3><Button size="sm" variant="ghost" onClick={() => setAdding((a) => !a)}><Plus className="h-4 w-4" />Add</Button></div>
+      <ShowMore label={`Your competitors${s.competitors.length ? ` (${s.competitors.length})` : ''}`} className="mt-4">
+      <div className="flex items-center gap-2"><p className="flex-1 text-[13px] text-muted">Businesses like yours, to keep an eye on.</p><Button size="sm" variant="ghost" onClick={() => setAdding((a) => !a)}><Plus className="h-4 w-4" />Add</Button></div>
       {adding && (
         <div className="mt-2 space-y-2">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Their business name" className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-[13.5px] outline-none" />
@@ -196,6 +187,7 @@ function Trends({ events }: { events: { id: string; name: string; start: Date }[
           </div>
         ))}</div>
       ) : <p className="mt-1 text-[13px] text-muted">Add 2 or 3 businesses like yours. Once a month, look at what they post and what people like, and do your own version.</p>}
+      </ShowMore>
     </section>
   )
 }

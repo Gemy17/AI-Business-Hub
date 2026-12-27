@@ -21,7 +21,7 @@ export const BUILT_IN: { id: MiniId; name: string; where: string; what: string; 
   { id: 'design', name: 'Design Studio', where: 'Posts', what: 'Post pictures in your colours, fonts and logo.', icon: Image },
   { id: 'social', name: 'Social Autopilot', where: 'Posts', what: 'Links your accounts and posts at the right time.', icon: Send },
   { id: 'video', name: 'Video Planner', where: 'Posts', what: 'Simple video ideas with a shot list.', icon: Clapperboard },
-  { id: 'comments', name: 'Comment Helper', where: 'Posts', what: 'Replies ready for comments and messages.', icon: MessageCircle },
+  { id: 'comments', name: 'Comment Helper', where: 'Reviews', what: 'Replies ready for comments and messages.', icon: MessageCircle },
   { id: 'referrals', name: 'Referrals', where: 'Offers', what: 'A give-and-get reward when customers send friends.', icon: Gift },
   { id: 'pages', name: 'Page Writer', where: 'Offers', what: 'A simple web page for your offer or service.', icon: FileText },
   { id: 'brand', name: 'Brand Kit', where: 'Everywhere', what: 'Your colours, fonts and voice, used by everything.', icon: Palette },
@@ -31,3 +31,15 @@ export const BUILT_IN: { id: MiniId; name: string; where: string; what: string; 
 
 /** Bumped when the setup changes, so every business goes through the new one once. */
 export const SETUP_VERSION = 3
+
+/** How pinned numbers are grouped on the Marketing dashboard: by the tool the owner sees. */
+export const GROUPS: { name: string; icon: LucideIcon; minis: MiniId[] }[] = [
+  { name: 'Home', icon: BarChart3, minis: ['brain', 'results', 'goals', 'trends'] },
+  { name: 'Posts', icon: Megaphone, minis: ['writer', 'calendar', 'design', 'social', 'video', 'google', 'posts'] },
+  { name: 'Reviews', icon: Star, minis: ['reviews', 'comments'] },
+  { name: 'Email & SMS', icon: Mail, minis: ['email'] },
+  { name: 'Offers', icon: Tag, minis: ['offers', 'referrals', 'pages'] },
+  { name: 'Leads', icon: Inbox, minis: ['leads'] },
+  { name: 'Brand Kit', icon: Palette, minis: ['brand', 'seo', 'ads'] },
+]
+export const groupOf = (id: MiniId) => GROUPS.find((g) => g.minis.includes(id)) ?? GROUPS[0]

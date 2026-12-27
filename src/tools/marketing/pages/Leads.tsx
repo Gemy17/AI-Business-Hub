@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn'
 import { useCtx } from '../brain'
 import { checkLeads } from '../managers'
 import { newId, useMkt, WIN_NAME, type Lead, type LeadStatus, type WinSource } from '../store'
-import { copyText, ManagerNotesList, OffNote, ToolTop, fmtDay } from '../ui'
+import { copyText, ManagerNotesList, OffNote, PinStat, ToolTop, fmtDay } from '../ui'
 import { followUp } from '../words'
 
 const STATUS: Record<LeadStatus, string> = { new: 'New', talking: 'Talking', won: 'Won', lost: 'Not this time' }
@@ -58,8 +58,8 @@ export function LeadsPage() {
         </section>
       )}
       <div className="mb-4 grid grid-cols-3 gap-3">
-        {[{ n: month.length, l: 'enquiries this month' }, { n: won, l: 'won this month' }, { n: month.length ? `${Math.round((won / month.length) * 100)}%` : '–', l: 'of enquiries won' }].map((x) => (
-          <div key={x.l} className="card px-5 py-4"><p className="text-[26px] font-semibold leading-none tabular-nums">{x.n}</p><p className="mt-1.5 text-[12.5px] text-muted">{x.l}</p></div>
+        {[{ n: month.length, l: 'enquiries this month', pin: 'leads.open' }, { n: won, l: 'won this month', pin: 'leads.won' }, { n: month.length ? `${Math.round((won / month.length) * 100)}%` : '–', l: 'of enquiries won', pin: '' }].map((x) => (
+          <div key={x.l} className="card px-5 py-4"><div className="flex items-start justify-between"><p className="text-[26px] font-semibold leading-none tabular-nums">{x.n}</p>{x.pin && <PinStat id={x.pin} />}</div><p className="mt-1.5 text-[12.5px] text-muted">{x.l}</p></div>
         ))}
       </div>
       <ManagerNotesList notes={checkLeads(s.leads)} />

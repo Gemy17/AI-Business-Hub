@@ -8,7 +8,7 @@ import { applyVoice, useCtx, type Ctx } from '../brain'
 import { checkOffer, checkPage, checkPost, checkReferral } from '../managers'
 import { designForPost, postNetworks } from '../plan'
 import { newId, useMkt, type Offer, type OfferKind } from '../store'
-import { copyText, ManagerNotesList, OffNote, SubTabs, ToolTop, useTab, fmtDay } from '../ui'
+import { PinStat, ShowMore, copyText, ManagerNotesList, OffNote, SubTabs, ToolTop, useTab, fmtDay } from '../ui'
 import { makeCode, OFFER_KIND, offerWords, pageHtml, pageWords, referralWords } from '../words'
 
 type Tab = 'offer' | 'refer' | 'page'
@@ -71,17 +71,17 @@ function Deals() {
         ))}</div>
         <label className="mt-4 block text-[13px]"><span className="label mb-1 block">How much? (e.g. 10%, $20, a free check-up)</span><input value={amount} onChange={(e) => { setAmount(e.target.value); setTitle(null) }} placeholder={OFFER_KIND[kind].example} className={field} /></label>
         <label className="mt-3 block text-[13px]"><span className="label mb-1 block">Offer</span><input value={t} onChange={(e) => setTitle(e.target.value)} className={cn(field, 'font-semibold')} /></label>
-        <label className="mt-3 block text-[13px]"><span className="label mb-1 block">One line about it</span><input value={d} onChange={(e) => setDetails(e.target.value)} className={field} /></label>
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <label className="text-[13px]"><span className="label mb-1 block">Ends</span><input type="date" value={ends} onChange={(e) => setEnds(e.target.value)} className={field} /></label>
-          <label className="text-[13px]"><span className="label mb-1 block">Code (optional)</span><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} className={field} /></label>
-        </div>
-        <label className="mt-3 block text-[13px]"><span className="label mb-1 block">Small print</span><input value={tr} onChange={(e) => setTerms(e.target.value)} className={field} /></label>
+        <label className="mt-3 block text-[13px]"><span className="label mb-1 block">Ends</span><input type="date" value={ends} onChange={(e) => setEnds(e.target.value)} className={field} /></label>
+        <ShowMore label="More options" className="mt-2">
+          <label className="block text-[13px]"><span className="label mb-1 block">One line about it</span><input value={d} onChange={(e) => setDetails(e.target.value)} className={field} /></label>
+          <label className="mt-3 block text-[13px]"><span className="label mb-1 block">Code (optional)</span><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} className={field} /></label>
+          <label className="mt-3 block text-[13px]"><span className="label mb-1 block">Small print</span><input value={tr} onChange={(e) => setTerms(e.target.value)} className={field} /></label>
+        </ShowMore>
         <ManagerNotesList notes={notes} />
         <div className="mt-2 flex gap-2"><Button variant="accent" onClick={save}>Save this offer</Button></div>
       </section>
       <section className="card p-6">
-        <h3 className="mb-3 text-[16px] font-semibold">Your offers</h3>
+        <div className="mb-3 flex items-center gap-2"><h3 className="flex-1 text-[16px] font-semibold">Your offers</h3><PinStat id="offers.now" /></div>
         {s.offers.length ? <div className="space-y-3">{s.offers.map((o) => {
           const over = new Date(o.ends).getTime() < Date.now()
           return (

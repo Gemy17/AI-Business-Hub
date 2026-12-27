@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Download, ExternalLink, ImagePlus, Loader2, RotateCcw, Save, Send, Trash2, X } from 'lucide-react'
+import { Download, ExternalLink, ImagePlus, Loader2, RotateCcw, Save, Send, Trash2, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { toast } from '@/components/ui/Toast'
 import { useStore } from '@/lib/store'
@@ -26,7 +26,7 @@ export function DesignStudioPage() {
     const ex = editId ? s.designs.find((d) => d.id === editId) : undefined
     if (ex) return ex
     const h = headlineFor(c, 'service', '')
-    return { id: newId(), createdAt: new Date().toISOString(), template: 'headline', size: 'square', headline: h.headline, sub: h.sub, scheme: 0 }
+    return { id: newId(), createdAt: new Date().toISOString(), template: 'headline', size: 'square', headline: h.headline, sub: h.sub, scheme: 0, cta: c.pb.cta }
   }
   const [d, setD] = useState<Design>(start)
   useEffect(() => { setD(start()) }, [editId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -52,40 +52,72 @@ export function DesignStudioPage() {
     s.addPosts([post])
     toast.success('Post made with this picture. It’s in Ready to approve.', { action: { label: 'Open', onClick: () => nav('/tools/marketing/approve') } })
   }
-  const monthCount = s.designs.filter((x) => new Date(x.createdAt).getMonth() === new Date().getMonth()).length
+  const own = useRef<HTMLInputElement>(null)
+  const importOwn = async (files: FileList | null) => {
+    if (!files?.length) return
+    let last: Design | undefined
+    for (const f of Array.from(files).slice(0, 10)) {
+      try {
+        const url = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Couldn’t read that file.')); r.readAsDataURL(f) })
+        const image = await shrinkDataUrl(url)
+        const img = new Image(); await new Promise((r) => { img.onload = r; img.onerror = r; img.src = image })
+        last = { id: newId(), createdAt: new Date().toISOString(), template: 'headline', size: closestSize(img.width, img.height), headline: f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' '), sub: '', scheme: 0, image, own: true }
+        s.saveDesign(last)
+      } catch { toast.error(`“${f.name}” isn’t a picture we can use. Try a PNG or JPG.`) }
+    }
+    if (!last) return
+    if (forPost) { s.updatePost(forPost, { designId: last.id }); toast.success('Your design is on the post'); nav('/tools/marketing/approve'); return }
+    setParams({ tab: 'pictures', edit: last.id })
+    toast.success(files.length > 1 ? `${files.length} designs added` : 'Your design is in. Make a post with it below.')
+  }
 
   return (
     <div>
       <MiniHeader id="design" />
+      <input ref={own} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple className="hidden" onChange={(e) => { importOwn(e.target.files); e.target.value = '' }} />
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-subtle px-5 py-4">
+        <div className="min-w-0 flex-1"><p className="text-[15px] font-semibold">Have your own designs?</p><p className="text-[13px] text-muted">Upload pictures you made yourself (PNG or JPG), or bring them in from Canva.</p></div>
+        <Button variant="secondary" onClick={() => own.current?.click()}><Upload className="h-4 w-4" />Upload my own design</Button>
+      </div>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-5">
-        <section className="card space-y-4 p-6">
-          <div>
-            <p className="label mb-2">Template</p>
-            <div className="grid grid-cols-4 gap-2">
-              {DESIGN_TEMPLATES.map((t) => <button key={t.id} onClick={() => set({ template: t.id })} className={cn('rounded-xl px-2 py-2.5 text-[12.5px] font-medium ring-1 ring-inset', d.template === t.id ? 'bg-ink text-bg ring-ink' : 'ring-line hover:bg-subtle')}>{t.name}</button>)}
+        <section className="card space-y-5 p-6">
+          {d.image ? (
+            <div className="rounded-2xl bg-subtle p-4 text-[13.5px]">
+              <p className="font-semibold">{d.own ? 'This is your own design' : 'This is your Canva design'}</p>
+              <p className="mt-0.5 text-muted">It’s used just as it is. You can still make a post with it, or go back to a template.</p>
+              <Button className="mt-3" size="sm" variant="secondary" onClick={() => set({ image: undefined, own: undefined })}><RotateCcw className="h-3.5 w-3.5" />Use a template instead</Button>
             </div>
-          </div>
-          <div>
-            <p className="label mb-2">Size</p>
-            <div className="flex flex-wrap gap-2">
-              {(Object.keys(SIZES) as DesignSize[]).map((k) => <button key={k} onClick={() => set({ size: k })} title={SIZES[k].use} className={cn('rounded-xl px-3 py-2 text-[13px] font-medium ring-1 ring-inset', d.size === k ? 'bg-ink text-bg ring-ink' : 'ring-line hover:bg-subtle')}>{SIZES[k].label}</button>)}
+          ) : (<>
+            <div>
+              <p className="label mb-2">Pick a style</p>
+              <div className="grid grid-cols-4 gap-2">
+                {DESIGN_TEMPLATES.map((t) => (
+                  <button key={t.id} onClick={() => set({ template: t.id })} className={cn('overflow-hidden rounded-xl text-left ring-2 transition', d.template === t.id ? 'ring-ink' : 'ring-transparent hover:ring-line')}>
+                    <DesignImage d={{ ...d, template: t.id, size: 'square', id: `style-${t.id}`, image: undefined }} className="aspect-square w-full rounded-none ring-0" scale={0.16} />
+                    <span className="block truncate px-1.5 py-1 text-[11.5px] font-medium">{t.name}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-          <label className="block"><span className="label mb-1 block">Headline</span><input value={d.headline} onChange={(e) => set({ headline: e.target.value })} className="h-11 w-full rounded-xl border border-line bg-surface px-3 text-[15px] outline-none focus:border-ink/40" /></label>
-          <label className="block"><span className="label mb-1 block">Small text</span><textarea value={d.sub} onChange={(e) => set({ sub: e.target.value })} rows={2} className="w-full rounded-xl border border-line bg-surface p-3 text-[14px] outline-none focus:border-ink/40" /></label>
-          <div>
-            <p className="label mb-2">Colours</p>
-            <div className="flex gap-2">
-              {[0, 1, 2, 3].map((i) => { const p = palette(c.brand, i); return <button key={i} onClick={() => set({ scheme: i })} aria-label={`Colour set ${i + 1}`} className={cn('grid h-11 w-14 place-items-center rounded-xl text-[13px] font-bold ring-2', d.scheme === i ? 'ring-ink' : 'ring-transparent')} style={{ background: p.bg, color: p.ink }}>Aa</button> })}
+            <label className="block"><span className="label mb-1 block">Big words</span><input value={d.headline} onChange={(e) => set({ headline: e.target.value })} className="h-11 w-full rounded-xl border border-line bg-surface px-3 text-[15px] outline-none focus:border-ink/40" /></label>
+            <label className="block"><span className="label mb-1 block">Small words</span><textarea value={d.sub} onChange={(e) => set({ sub: e.target.value })} rows={2} className="w-full rounded-xl border border-line bg-surface p-3 text-[14px] outline-none focus:border-ink/40" /></label>
+            <div className="flex flex-wrap items-center gap-2">
+              {[0, 1, 2, 3].map((i) => { const p = palette(c.brand, i); return <button key={i} onClick={() => set({ scheme: i })} aria-label={`Colour set ${i + 1}`} className={cn('grid h-10 w-12 place-items-center rounded-xl text-[13px] font-bold ring-2', d.scheme === i ? 'ring-ink' : 'ring-transparent')} style={{ background: p.bg, color: p.ink }}>Aa</button> })}
+              <span className="mx-1 h-6 w-px bg-line" />
+              <input ref={file1} type="file" accept="image/*" className="hidden" onChange={(e) => { addPhoto(e.target.files?.[0], 'photo'); e.target.value = '' }} />
+              <input ref={file2} type="file" accept="image/*" className="hidden" onChange={(e) => { addPhoto(e.target.files?.[0], 'photo2'); e.target.value = '' }} />
+              <Button size="sm" variant="secondary" onClick={() => file1.current?.click()}><ImagePlus className="h-4 w-4" />{d.template === 'beforeafter' ? 'Before photo' : d.photo ? 'Change photo' : 'Add a photo'}</Button>
+              {d.template === 'beforeafter' && <Button size="sm" variant="secondary" onClick={() => file2.current?.click()}><ImagePlus className="h-4 w-4" />After photo</Button>}
+              {(d.photo || d.photo2) && <Button size="sm" variant="ghost" onClick={() => set({ photo: undefined, photo2: undefined })}><X className="h-4 w-4" />Remove</Button>}
             </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <input ref={file1} type="file" accept="image/*" className="hidden" onChange={(e) => { addPhoto(e.target.files?.[0], 'photo'); e.target.value = '' }} />
-            <input ref={file2} type="file" accept="image/*" className="hidden" onChange={(e) => { addPhoto(e.target.files?.[0], 'photo2'); e.target.value = '' }} />
-            <Button variant="secondary" onClick={() => file1.current?.click()}><ImagePlus className="h-4 w-4" />{d.template === 'beforeafter' ? 'Before photo' : d.photo ? 'Change photo' : 'Add a photo'}</Button>
-            {d.template === 'beforeafter' && <Button variant="secondary" onClick={() => file2.current?.click()}><ImagePlus className="h-4 w-4" />After photo</Button>}
-            {(d.photo || d.photo2) && <Button variant="ghost" onClick={() => set({ photo: undefined, photo2: undefined })}><X className="h-4 w-4" />Remove photos</Button>}
-          </div>
+            <ShowMore label="More options">
+              <p className="label mb-2 mt-1">Size</p>
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(SIZES) as DesignSize[]).map((k) => <button key={k} onClick={() => set({ size: k })} title={SIZES[k].use} className={cn('rounded-xl px-3 py-2 text-[13px] font-medium ring-1 ring-inset', d.size === k ? 'bg-ink text-bg ring-ink' : 'ring-line hover:bg-subtle')}>{SIZES[k].label}</button>)}
+              </div>
+              <label className="mt-3 block"><span className="label mb-1 block">Button words</span><input value={d.cta ?? ''} onChange={(e) => set({ cta: e.target.value })} placeholder={c.pb.cta} className="h-10 w-full rounded-xl border border-line bg-surface px-3 text-[14px] outline-none focus:border-ink/40" /></label>
+            </ShowMore>
+          </>)}
           <CanvaRow d={checked} set={set} saveNow={(x) => s.saveDesign(x)} />
           <ManagerNotes check={checked.check} />
           <div className="flex flex-wrap gap-2 border-t border-line pt-4">
@@ -95,24 +127,23 @@ export function DesignStudioPage() {
           </div>
         </section>
         <section className="card p-6">
-          <div className="mb-3 flex items-center justify-between"><h3 className="text-[16px] font-semibold">Preview</h3><span className="text-[12.5px] text-muted">{SIZES[d.size].w} × {SIZES[d.size].h} · {SIZES[d.size].use}</span></div>
-          <div className="grid place-items-center rounded-2xl bg-subtle p-4"><DesignImage d={checked} className="max-h-[520px] w-auto max-w-full" scale={0.5} /></div>
+          <div className="mb-3 flex items-center justify-between"><h3 className="text-[16px] font-semibold">Preview</h3><span className="text-[12.5px] text-muted">{SIZES[d.size].label} · {SIZES[d.size].use}</span></div>
+          <div className="grid place-items-center rounded-2xl bg-subtle p-4"><DesignImage d={checked} className="max-h-[560px] w-auto max-w-full" scale={0.5} /></div>
         </section>
       </div>
       <section className="card mt-5 p-6">
-        <div className="mb-3 flex items-center gap-2"><h3 className="flex-1 text-[16px] font-semibold">Your designs</h3><span className="text-[13px] text-muted">{monthCount} made this month</span><PinStat id="design.month" /></div>
+        <div className="mb-3 flex items-center gap-2"><h3 className="flex-1 text-[16px] font-semibold">Your designs</h3><PinStat id="design.month" /></div>
         {s.designs.length ? (
-          <ShowMore label={`Show all ${s.designs.length}`}>
-            <div className="grid grid-cols-6 gap-3">
-              {s.designs.map((x) => (
-                <div key={x.id} className="group relative">
-                  <button onClick={() => setParams({ tab: 'pictures', edit: x.id })} className="block w-full"><DesignImage d={x} className="aspect-square w-full" scale={0.18} /></button>
-                  <button onClick={() => { s.removeDesign(x.id); toast('Design deleted') }} className="absolute right-1.5 top-1.5 rounded-lg bg-surface/90 p-1 opacity-0 shadow group-hover:opacity-100" aria-label="Delete design"><Trash2 className="h-3.5 w-3.5" /></button>
-                </div>
-              ))}
-            </div>
-          </ShowMore>
-        ) : <p className="text-[13.5px] text-muted">Designs you make, and the pictures the Brain makes for your posts, show here.</p>}
+          <div className="grid grid-cols-8 gap-3">
+            {s.designs.slice(0, 16).map((x) => (
+              <div key={x.id} className="group relative">
+                <button onClick={() => setParams({ tab: 'pictures', edit: x.id })} className="block w-full"><DesignImage d={x} className="aspect-square w-full" scale={0.18} /></button>
+                {x.own && <span className="absolute left-1.5 top-1.5 rounded-md bg-surface/90 px-1.5 py-0.5 text-[10.5px] font-semibold shadow">Yours</span>}
+                <button onClick={() => { s.removeDesign(x.id); toast('Design deleted') }} className="absolute right-1.5 top-1.5 rounded-lg bg-surface/90 p-1 opacity-0 shadow group-hover:opacity-100" aria-label="Delete design"><Trash2 className="h-3.5 w-3.5" /></button>
+              </div>
+            ))}
+          </div>
+        ) : <p className="text-[13.5px] text-muted">Designs you make or upload, and the pictures made for your posts, show here.</p>}
       </section>
     </div>
   )
@@ -152,14 +183,12 @@ function CanvaRow({ d, set, saveNow }: { d: Design; set: (p: Partial<Design>) =>
   return (
     <div className="rounded-2xl bg-subtle px-4 py-3">
       <div className="flex items-center gap-2"><CanvaMark size={22} /><span className="text-[13.5px] font-medium">Canva{st.name ? ` · ${st.name}` : ''}</span></div>
-      {d.image && <p className="mt-2 text-[12.5px] text-muted">This design uses your Canva picture, so the template settings above don’t change it.</p>}
       <div className="mt-2.5 flex flex-wrap gap-2">
         {d.canva
           ? <Button size="sm" variant="secondary" onClick={() => window.open(d.canva!.edit, '_blank')}><ExternalLink className="h-3.5 w-3.5" />Open in Canva</Button>
           : <Button size="sm" variant="secondary" disabled={!!busy} onClick={send}>{busy === 'send' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />}Edit in Canva</Button>}
         {d.canva && <Button size="sm" variant="secondary" disabled={!!busy} onClick={back}>{busy === 'back' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Bring back from Canva</Button>}
         <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setPicking(true)}><ImagePlus className="h-3.5 w-3.5" />Use a Canva design</Button>
-        {d.image && <Button size="sm" variant="ghost" onClick={() => set({ image: undefined })}><RotateCcw className="h-3.5 w-3.5" />Back to the template</Button>}
       </div>
       <CanvaPicker open={picking} onClose={() => setPicking(false)} width={1080} onPick={async (png, cd) => {
         set({ image: await shrinkDataUrl(png), size: closestSize(cd.w, cd.h), canva: { id: cd.id, edit: cd.edit, title: cd.title }, headline: d.headline || cd.title })

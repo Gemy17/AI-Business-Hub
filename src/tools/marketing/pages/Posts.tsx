@@ -1,4 +1,4 @@
-import { CalendarDays, Clapperboard, Image, Link2, Megaphone, MessageCircle, PenLine, Plus, RefreshCw } from 'lucide-react'
+import { CalendarDays, Clapperboard, Image, Link2, Megaphone, PenLine, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { toast } from '@/components/ui/Toast'
 import { useCtx, writePost } from '../brain'
@@ -21,7 +21,6 @@ const TABS: { id: Tab; label: string; icon: typeof Megaphone }[] = [
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'pictures', label: 'Pictures', icon: Image },
   { id: 'videos', label: 'Videos', icon: Clapperboard },
-  { id: 'comments', label: 'Replies to comments', icon: MessageCircle },
   { id: 'accounts', label: 'Accounts', icon: Link2 },
 ]
 
@@ -69,7 +68,6 @@ function WeekPosts({ onWrite }: { onWrite: () => void }) {
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={makeOne}><Plus className="h-4 w-4" />Make another post</Button>
         <Button variant="ghost" onClick={onWrite}><PenLine className="h-4 w-4" />Write my own</Button>
-        <Button variant="ghost" onClick={redo}><RefreshCw className="h-4 w-4" />Remake this week’s posts</Button>
       </div>
       <ApprovePage />
       {upcoming.length > 0 && (
@@ -82,6 +80,7 @@ function WeekPosts({ onWrite }: { onWrite: () => void }) {
       {posted.length > 0 && (
         <ShowMore label={`Show ${posted.length} posted`}><div className="space-y-3">{posted.slice(0, 15).map((p) => <PostCard key={p.id} p={p} c={c} actions={false} />)}</div></ShowMore>
       )}
+      <button onClick={redo} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink"><RefreshCw className="h-3.5 w-3.5" />Don’t like this week’s posts? Make new ones</button>
     </div>
   )
 }

@@ -181,15 +181,75 @@ export function adWords(c: Ctx, seed = 0) {
 
 // ---------- Video Planner ----------
 
-export function videoIdeas(c: Ctx) {
-  const v = vars(c)
-  return [
-    { title: 'Behind the scenes', length: '15–30 seconds', shots: [`Show yourself getting ready for a ${c.pb.noun.job}`, 'A close-up of your tools or workspace', 'Wave and say your business name'], caption: `A day at ${v.name} 👋 ${v.link}` },
-    { title: 'Before and after', length: '10–20 seconds', shots: ['Film the “before” for 3 seconds', 'Film the “after” from the same spot', 'End on your logo or a thumbs up'], caption: `Before ➜ after. ${c.pb.cta}: ${v.link}` },
-    { title: 'Quick tip', length: '20–40 seconds', shots: ['Look at the camera and say “Here’s a quick tip”', `Show the tip: ${v.tip || 'something useful your customers should know'}`, 'Say “Follow for more”'], caption: `Quick tip from ${v.name}. ${v.link}` },
-    { title: 'Meet the team', length: '15–30 seconds', shots: ['Each person says their name and one fun fact', 'A group wave at the end'], caption: `The people behind ${v.name} 💛` },
-    { title: 'Answer a question', length: '20–45 seconds', shots: ['Read out a question customers often ask', 'Answer it simply in under 30 seconds', `Finish with “${c.pb.cta}”`], caption: `You asked, we answered. ${v.link}` },
+export interface Scene { time: string; film: string; say: string; text?: string }
+export interface VideoScript { id: string; title: string; why: string; length: string; scenes: Scene[]; caption: string; tips: string[] }
+
+/** Full video scripts, scene by scene: what to film, what to say and the words to put on screen. Free, from templates. */
+export function videoScripts(c: Ctx, seed = 0): VideoScript[] {
+  const v = vars(c, {}, seed)
+  const tips = c.pb.tips.length ? c.pb.tips : ['Ask questions before you book, a good business is happy to explain.']
+  const tip = (i: number) => tips[(seed + i) % tips.length].replace(/\.$/, '')
+  const where = v.areaName ? ` in ${v.areaName}` : ''
+  const tags = c.pb.hashtags.slice(0, 4).map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')
+  const cta = `${v.cta}${v.link ? `: ${v.link}` : ''}`
+  const shared = ['Hold your phone upright (vertical) and film near a window or outside for good light.', 'Say the first line in the first 2 seconds: that’s when people decide to keep watching.', 'Add the on-screen words in the TikTok, Instagram or CapCut app (all free).']
+  const list: VideoScript[] = [
+    { id: 'signs', title: `3 things every ${v.customerOne} should know`, why: 'Useful videos get saved and shared, and show you know your stuff.', length: '25–35 seconds',
+      scenes: [
+        { time: '0–2s', film: 'You, looking at the camera, holding up three fingers.', say: `Three things every ${v.customerOne} should know.`, text: `3 things you should know` },
+        { time: '2–10s', film: 'Show the first problem up close.', say: `Number one: ${tip(0).toLowerCase()}.`, text: '1' },
+        { time: '10–18s', film: 'Show the second problem.', say: `Number two: ${tip(1).toLowerCase()}.`, text: '2' },
+        { time: '18–26s', film: 'Show the third problem, or you fixing it.', say: `And number three: ${tip(2).toLowerCase()}.`, text: '3' },
+        { time: '26–32s', film: 'Back to you, smiling. Point at the screen.', say: `Need a hand? We’re ${v.name}${where}. ${v.cta}.`, text: cta },
+      ], caption: `3 things every ${v.customerOne} should know. Save this for later! ${cta} ${tags}`, tips: shared },
+    { id: 'before', title: 'Before and after', why: 'The most watched kind of video for anyone who makes things better.', length: '10–20 seconds',
+      scenes: [
+        { time: '0–3s', film: 'The “before”, filmed from one spot. Move slowly.', say: '(No talking. Use a trending sound.)', text: 'Before 😬' },
+        { time: '3–4s', film: 'Snap your fingers or cover the lens with your hand.', say: '', text: '' },
+        { time: '4–10s', film: 'The “after”, from exactly the same spot and angle.', say: '', text: 'After ✨' },
+        { time: '10–14s', film: 'A slow close-up of the best detail.', say: '', text: `${v.name}${where}` },
+      ], caption: `Before ➜ after. Swipe-worthy? ${cta} ${tags}`, tips: ['Mark where you stand with tape so the before and after line up.', ...shared.slice(0, 1)] },
+    { id: 'tip', title: 'One quick tip', why: 'Shows you know your stuff, and people save and share it.', length: '20–30 seconds',
+      scenes: [
+        { time: '0–3s', film: 'Close to the camera, like you’re telling a friend a secret.', say: `Here’s a tip most people don’t know.`, text: `${v.customers.charAt(0).toUpperCase() + v.customers.slice(1)}, save this 📌` },
+        { time: '3–18s', film: 'Show the tip with your hands, step by step.', say: `${tip(0)}.`, text: tip(0).slice(0, 60) },
+        { time: '18–24s', film: 'Back to your face.', say: `It can save you a lot of hassle. Follow for more tips from ${v.name}.`, text: 'Follow for more' },
+      ], caption: `Quick tip from ${v.name} 💡 Save it for later. ${tags}`, tips: shared },
+    { id: 'day', title: 'A day at work', why: 'People choose businesses they feel they know.', length: '15–30 seconds',
+      scenes: [
+        { time: '0–2s', film: 'Your morning: coffee, keys, opening up, or loading the van.', say: `Come to work with me at ${v.name}.`, text: 'A day in my life 👋' },
+        { time: '2–15s', film: `4 or 5 quick clips (2 seconds each) of a real ${v.job}.`, say: '(Music only, or say one word over each clip.)', text: '' },
+        { time: '15–22s', film: 'A happy customer, or the finished result.', say: 'And that’s why I love what I do.', text: '' },
+        { time: '22–26s', film: 'You waving goodbye.', say: `See you next time${where}!`, text: cta },
+      ], caption: `A day at ${v.name} ${tags}`, tips: ['Film lots of short clips during the day; you only need 2 seconds of each.', ...shared.slice(0, 1)] },
+    { id: 'price', title: '“How much will it cost?”', why: 'The question everyone wants answered before they call.', length: '30–45 seconds',
+      scenes: [
+        { time: '0–3s', film: 'You, straight to camera.', say: `“How much will it cost?” It’s the question we get the most, so let me explain.`, text: `How much does it cost? 💸` },
+        { time: '3–20s', film: 'Talk through the 2 or 3 things that change the price, counting on your fingers.', say: `It depends on a few things: how big the ${v.job} is, what’s needed, and the time it takes.`, text: 'What changes the price' },
+        { time: '20–32s', film: 'Show an example of your work.', say: `We always give you a clear price before we start, so there are no surprises.`, text: 'No surprises' },
+        { time: '32–38s', film: 'Back to you.', say: `${v.cta} and we’ll give you a price for yours.`, text: cta },
+      ], caption: `The honest answer to “how much?” ${cta} ${tags}`, tips: ['Don’t give exact prices unless they’re always the same; explain what changes them.', ...shared.slice(0, 2)] },
+    { id: 'owner', title: 'Meet the owner', why: 'A face and a story build trust fast.', length: '20–40 seconds',
+      scenes: [
+        { time: '0–3s', film: 'You at work, then turning to the camera.', say: `Hi, I’m the owner of ${v.name}.`, text: `Meet the owner 👋` },
+        { time: '3–18s', film: 'Old photos, or you doing what you love.', say: `I started ${v.name} because I wanted ${v.customers}${where} to get ${v.service} done properly.`, text: 'Why I started' },
+        { time: '18–28s', film: 'A finished job or a happy customer.', say: `What I love most is seeing ${v.customers} happy at the end.`, text: '' },
+        { time: '28–34s', film: 'Back to you, smiling.', say: `If you need ${v.service}, I’d love to help.`, text: cta },
+      ], caption: `The face behind ${v.name} 💛 ${tags}`, tips: ['Speak like you would to a new customer. It doesn’t need to be perfect.', ...shared.slice(0, 1)] },
+    { id: 'review', title: 'Reading a 5-star review', why: 'Shows real proof from real customers.', length: '15–25 seconds',
+      scenes: [
+        { time: '0–3s', film: 'Hold your phone up showing a review (blur the surname).', say: 'This review made our week.', text: '⭐⭐⭐⭐⭐' },
+        { time: '3–15s', film: 'Read the best line out loud, then show the work it was about.', say: '“(read the best line of the review)”', text: '' },
+        { time: '15–20s', film: 'You or the team, saying thanks.', say: `Thank you! Reviews like this help a small business like ours so much.`, text: 'Thank you 🙏' },
+      ], caption: `Thank you for the kind words! ${cta} ${tags}`, tips: ['Ask the customer first, and only show their first name.', ...shared.slice(0, 1)] },
   ]
+  if (v.offer) list.push({ id: 'offer', title: 'Your offer, in 15 seconds', why: 'Gives people a reason to act now.', length: '10–15 seconds',
+    scenes: [
+      { time: '0–3s', film: 'You, excited, pointing at the screen.', say: `Quick one: we’ve got a deal on.`, text: '🔥 Special offer' },
+      { time: '3–10s', film: 'Show the service or product the deal is for.', say: `Right now it’s ${v.offer}.`, text: v.offer },
+      { time: '10–14s', film: 'Back to you.', say: `Not for long, so ${v.ctaLower}.`, text: cta },
+    ], caption: `${v.offer.charAt(0).toUpperCase() + v.offer.slice(1)} for a limited time! ${cta} ${tags}`, tips: shared.slice(0, 2) })
+  return list
 }
 
 // ---------- Comment Helper ----------

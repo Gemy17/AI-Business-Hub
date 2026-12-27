@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { cn } from '@/lib/cn'
 import { useCtx } from '../brain'
-import { MINIS } from '../minis'
+import { GROUPS, groupOf } from '../tools'
 import { DEFAULT_PINS, STATS, statById } from '../stats'
 import { useMkt, type Pin } from '../store'
 import { EstimateNote } from '../ui'
@@ -40,7 +40,7 @@ export function MarketingDashboard() {
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-[20px] font-semibold tracking-tight">Your marketing at a glance</h2>
-          <p className="text-[14px] text-muted">Pin numbers from any mini-tool, then arrange them how you like.</p>
+          <p className="text-[14px] text-muted">Pin the numbers you care about from any tool, then arrange them how you like.</p>
         </div>
         {edit && <Button variant="secondary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add a number</Button>}
         <Button variant={edit ? 'accent' : 'secondary'} onClick={() => setEdit((e) => !e)}><Settings2 className="h-4 w-4" />{edit ? 'Done' : 'Arrange'}</Button>
@@ -49,7 +49,7 @@ export function MarketingDashboard() {
       {!pins.length ? (
         <div className="card grid place-items-center gap-3 p-12 text-center">
           <p className="text-[15px] font-medium">Nothing pinned yet</p>
-          <p className="max-w-md text-[14px] text-muted">Press Pin next to any number in a mini-tool, or add one here.</p>
+          <p className="max-w-md text-[14px] text-muted">Press Pin next to a number in any tool, or add one here.</p>
           <Button variant="accent" onClick={() => { setEdit(true); setAdding(true) }}><Plus className="h-4 w-4" />Add a number</Button>
         </div>
       ) : (
@@ -57,7 +57,7 @@ export function MarketingDashboard() {
           {pins.map((p, i) => {
             const st = statById(p.id)!
             const v = st.get(s, c)
-            const mini = MINIS.find((m) => m.id === st.mini)!
+            const mini = groupOf(st.mini)
             return (
               <motion.section
                 key={p.id}
@@ -98,11 +98,11 @@ export function MarketingDashboard() {
 
       <Sheet open={adding} onClose={() => setAdding(false)} title="Add a number">
         <div className="space-y-5">
-          {MINIS.map((m) => {
-            const list = STATS.filter((x) => x.mini === m.id)
+          {GROUPS.map((m) => {
+            const list = STATS.filter((x) => m.minis.includes(x.mini))
             if (!list.length) return null
             return (
-              <div key={m.id}>
+              <div key={m.name}>
                 <p className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-muted"><m.icon className="h-4 w-4" />{m.name}</p>
                 <div className="space-y-1.5">
                   {list.map((x) => {
