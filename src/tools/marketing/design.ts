@@ -69,11 +69,12 @@ function pill(ctx: C2, text: string, x: number, y: number, size: number, bg: str
   const t = upper ? text.toUpperCase() : text
   ctx.font = font(700, size, fam)
   ;(ctx as C2 & { letterSpacing?: string }).letterSpacing = upper ? `${size * 0.08}px` : '0px'
-  const pw = ctx.measureText(t).width + size * 2.0, ph = size * 2.3
+  // Some canvases ignore letter spacing when measuring, so allow for it on top.
+  const pw = ctx.measureText(t).width + size * 2.2 + (upper ? t.length * size * 0.08 : 0), ph = size * 2.3
   const px = align === 'center' ? x + (w - pw) / 2 : x
   rounded(ctx, px, y, pw, ph, ph / 2); ctx.fillStyle = bg; ctx.fill()
   ctx.fillStyle = ink; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'
-  ctx.fillText(t, px + size, y + ph / 2 + 1)
+  ctx.fillText(t, px + size * 1.1, y + ph / 2 + 1)
   ;(ctx as C2 & { letterSpacing?: string }).letterSpacing = '0px'
   return { w: pw, h: ph }
 }
