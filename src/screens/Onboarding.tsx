@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, ArrowRight, Check, CornerDownLeft, Home, Hammer, Expand, RefreshCw, House, Building, Warehouse, Plus, ImagePlus, X, Calculator, MessageCircle, Megaphone, FileText, UserPlus, ClipboardList, Globe, Table2, Ban, HardHat, Wrench, ShoppingBag, Coffee, Briefcase, HeartPulse, Smartphone } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CornerDownLeft, Home, Hammer, Expand, RefreshCw, House, Building, Warehouse, Plus, ImagePlus, X, Calculator, MessageCircle, Megaphone, FileText, UserPlus, ClipboardList, Globe, Table2, Ban, HardHat, Wrench, ShoppingBag, Coffee, Briefcase, HeartPulse, Smartphone, UsersRound, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { OptionCard } from '@/components/ui/Controls'
@@ -11,6 +11,8 @@ import { ToolIcon } from '@/components/ToolIcon'
 import { toast } from '@/components/ui/Toast'
 import { uid, useStore } from '@/lib/store'
 import { useCanva } from '@/lib/canva'
+import { JoinTeam } from './Team'
+import { joinTeam } from '@/lib/account'
 import { CanvaLinkCard } from '@/components/Canva'
 import { TOOLS } from '@/tools/registry'
 import { cn } from '@/lib/cn'
@@ -67,6 +69,8 @@ export function Onboarding() {
   const user = useStore((s) => s.account?.user)
   const complete = useStore((s) => s.completeOnboarding)
   const nav = useNavigate()
+  const notice = useStore((s) => s.notice)
+  const [joining, setJoining] = useState(() => !!useStore.getState().account?.team)
   const [step, setStep] = useState(0)
   const [dir, setDir] = useState(1)
   const [finishing, setFinishing] = useState(false)
@@ -131,11 +135,17 @@ export function Onboarding() {
   const skip = () => { if (s.key === 'abn') set({ abn: '' }); if (s.key === 'website') set({ site: undefined, design: undefined }); setDir(1); setStep((n) => n + 1) }
 
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement) && !(s.key === 'website' && !d.site)) { e.preventDefault(); next() } }
+    const k = (e: KeyboardEvent) => { if (joining) return; if (e.key === 'Enter' && !e.shiftKey && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement) && !(s.key === 'website' && !d.site)) { e.preventDefault(); next() } }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   })
 
+  if (joining) return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative flex h-full flex-col">
+      <TitleBar />
+      <JoinTeam onBack={() => setJoining(false)} onJoin={joinTeam} />
+    </motion.div>
+  )
   if (finishing) return <Finishing name={d.name} logo={d.logo} design={d.design === 'business' && !!preview} />
 
   return (
@@ -199,10 +209,18 @@ export function Onboarding() {
           <div className="mx-auto flex min-h-full w-full max-w-[560px] flex-col px-8 pb-8 pt-12 xl:pt-20">
             <AnimatePresence mode="wait" custom={dir} initial={false}>
               <motion.div key={s.key} initial={{ opacity: 0, y: dir * 18 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: dir * -12 }} transition={{ duration: 0.3, ease }} className="flex-1">
+                {step === 0 && notice && <p className="mb-5 rounded-xl bg-subtle px-4 py-3 text-[14px]">{notice}</p>}
                 <p className="text-[13px] font-medium tabular-nums text-muted">Question {step + 1} of {steps.length}</p>
                 <h1 className="mt-2 text-balance text-[32px] font-semibold leading-[1.1] tracking-[-0.025em]">{s.q}</h1>
                 <p className="mt-2.5 text-[16px] text-muted">{s.sub}</p>
                 <div className="mt-9">{s.key === 'design' && preview ? <DesignChoice theme={preview} value={d.design} onChange={(v) => set({ design: v })} name={d.name.trim() || d.site?.name || 'Your business'} logo={d.logo} /> : s.key === 'canva' ? <CanvaLinkCard business={bizId} /> : <StepBody k={s.key === 'what' ? (building ? 'build' : 'about') : s.key} d={d} set={set} />}</div>
+                {step === 0 && !d.site && (
+                  <button onClick={() => setJoining(true)} className="focus-ring mt-8 flex w-full items-center gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left transition-colors hover:border-ink/25">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-subtle"><UsersRound className="h-[18px] w-[18px]" /></span>
+                    <span className="flex-1"><span className="block text-[15px] font-semibold tracking-tightish">I’m part of a team</span><span className="block text-[13.5px] text-muted">Join someone else’s business with a code</span></span>
+                    <ChevronRight className="h-4 w-4 text-muted" />
+                  </button>
+                )}
               </motion.div>
             </AnimatePresence>
             <div className="sticky bottom-0 -mx-8 mt-10 flex items-center gap-2 bg-gradient-to-t from-bg via-bg to-bg/0 px-8 pb-2 pt-6">

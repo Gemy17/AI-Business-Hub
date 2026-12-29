@@ -14,6 +14,8 @@ import { ToolsPage } from './screens/Tools'
 import { ToolSection } from './screens/ToolSection'
 import { NotificationsPage } from './screens/Notifications'
 import { SettingsPage } from './screens/Settings'
+import { TeamPage } from './screens/Team'
+import { startSync } from './lib/sync'
 
 export default function App() {
   useThemeSync()
@@ -23,6 +25,7 @@ export default function App() {
   // A different business on this computer: start its tools fresh, so they never see the last business's info.
   const businessId = useStore((st) => st.business?.id ?? '')
   useEffect(() => { if (scopeToolsTo(businessId)) window.location.reload() }, [businessId])
+  useEffect(startSync, [])
   const top = location.pathname.split('/')[1] || 'home'
 
   let routes: React.ReactNode
@@ -49,6 +52,7 @@ export default function App() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/tools/:toolId/*" element={<ToolSection />} />
+          <Route path="/team" element={<TeamPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/settings/*" element={<SettingsPage />} />
         </Route>

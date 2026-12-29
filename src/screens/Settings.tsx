@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Building2, LogOut, Monitor, Moon, Palette, RefreshCw, Sun, User, Laptop, Trash2, Sparkles, Link2 } from 'lucide-react'
@@ -23,6 +23,7 @@ import { cn } from '@/lib/cn'
 import { SignInsCard } from '@/onboarding/SignInsCard'
 import { CanvaLinkCard } from '@/components/Canva'
 import { wipeEverything } from '@/lib/wipe'
+import { teamApi } from '@/lib/sync'
 import type { Brand, ScanResult, ThemePref } from '@/lib/types'
 
 const TABS = [
@@ -339,6 +340,14 @@ function BusinessSettings() {
   const b = useStore((s) => s.business)!
   const update = useStore((s) => s.updateBusiness)
   const [f, setF] = useState({ name: b.name, abn: b.abn, state: b.state, about: b.about ?? '', notes: b.notes })
+  // A teammate changed something while this page is open: show it, but keep what's being typed here.
+  const shown = useRef(f)
+  useEffect(() => {
+    const now = { name: b.name, abn: b.abn, state: b.state, about: b.about ?? '', notes: b.notes }
+    const was = shown.current
+    shown.current = now
+    setF((cur) => Object.fromEntries((Object.keys(now) as (keyof typeof now)[]).map((k) => [k, cur[k] === was[k] ? now[k] : cur[k]])) as typeof now)
+  }, [b.name, b.abn, b.state, b.about, b.notes])
   const dirty = f.name !== b.name || f.abn !== b.abn || f.state !== b.state || f.about !== (b.about ?? '') || f.notes !== b.notes
   return (
     <>
@@ -405,6 +414,22 @@ function AccountSettings() {
 function AppSettings() {
   const status = useUpdateStatus()
   const [confirm, setConfirm] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const account = useStore((s) => s.account)
+  const member = account?.team?.role === 'member'
+  const what = member
+    ? 'You leave the team, and your account and everything on this computer is removed. The business stays for everyone else.'
+    : account?.token
+      ? 'Your account, your business and every tool’s data are removed here and online, for everyone in your team.'
+      : 'Your account and business details on this computer will be removed.'
+  const wipe = async () => {
+    setDeleting(true)
+    try {
+      if (account?.token) await teamApi('account.delete')
+      toast('Deleting everything…')
+      await wipeEverything()
+    } catch (e) { setDeleting(false); toast.error((e as Error).message) }
+  }
   const label = !desktop ? 'Updates work in the installed app' :
     status?.status === 'checking' ? 'Checking for updates…' :
     status?.status === 'downloading' ? `Downloading update${status.percent ? ` (${status.percent}%)` : ''}…` :
@@ -426,18 +451,18 @@ function AppSettings() {
         </Row>
         <p className="px-5 py-3 text-[12.5px] text-muted">The app checks for updates by itself and installs them the next time it opens.</p>
       </Section>
-      <Section title="Data on this computer">
+      <Section title="Your data">
         <Row className="justify-between">
-          <div><p className="text-[14px] font-medium">Delete everything and start again</p><p className="text-[12.5px] text-muted">Removes your account, business, every tool’s data and all website sign-ins from this computer.</p></div>
+          <div><p className="text-[14px] font-medium">Delete everything and start again</p><p className="text-[12.5px] text-muted">{what}</p></div>
           <Button size="sm" variant="danger" onClick={() => setConfirm(true)}><Trash2 className="h-3.5 w-3.5" /> Delete</Button>
         </Row>
       </Section>
       <Sheet open={confirm} onClose={() => setConfirm(false)} title="Delete everything">
         <h2 className="text-[18px] font-semibold tracking-tightish">Delete everything?</h2>
-        <p className="mt-1.5 text-[14px] text-muted">Your account and business details on this computer will be removed. This can’t be undone.</p>
+        <p className="mt-1.5 text-[14px] text-muted">{what} This can’t be undone.</p>
         <div className="mt-6 flex gap-2">
           <Button variant="secondary" full onClick={() => setConfirm(false)}>Cancel</Button>
-          <Button full className="!bg-bad !text-white" onClick={() => { setConfirm(false); toast('Deleting everything…'); wipeEverything() }}>Delete</Button>
+          <Button full className="!bg-bad !text-white" loading={deleting} onClick={wipe}>Delete</Button>
         </div>
       </Sheet>
     </>

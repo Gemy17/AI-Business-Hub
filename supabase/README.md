@@ -53,3 +53,10 @@ Step-by-step platform setup, quickest first: see `docs/linking-setup.md`.
 ## Reset tool (v0.9.55)
 - Each tool's settings has a "Reset tool" button. Support AI, Tutorial AI and Visitor Pulse call a new `owner.delete` action, which deletes only the bot or site that owns the caller's secret (its knowledge, chats, Q&A, tutorials, progress, answers and leads go with it through `on delete cascade`). No new tables.
 - Redeploy `support`, `tutorial` and `pulse` (Verify JWT OFF) for it to remove the online copy. Until then the Hub offers "Reset this computer only".
+
+## Accounts and teams (v0.9.60)
+- `migrations_012_team.sql`: accounts, sessions, businesses, members, invite codes, shared Hub data. Run once in the SQL editor.
+- `functions/team/index.ts`: its edge function, at `/functions/v1/team`. Deployed from the dashboard editor with **Verify JWT OFF**. Calls no AI.
+- `src/lib/sync.ts` keeps every computer in a team in step (one row per part of the Hub, `src/lib/merge.ts` combines two people's edits). Every call is limited to the caller's own business.
+- Not shared: website sign-ins, linked Canva and social accounts, light or dark mode. Each computer has its own.
+- Removing someone changes the tools' private keys, so the old ones on their computer stop working.
