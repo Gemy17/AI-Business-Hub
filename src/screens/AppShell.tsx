@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Bell, ChevronDown, Home, LayoutGrid, LogOut, Settings, User } from 'lucide-react'
+import { Bell, ChevronDown, Home, LayoutGrid, LogOut, Settings, User, UsersRound } from 'lucide-react'
 import { LogoMark } from '@/components/Logo'
 import { Avatar } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
@@ -14,6 +14,7 @@ import { useBusinessRepairs } from '@/lib/repair'
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/tools', label: 'Tools', icon: LayoutGrid },
+  { to: '/team', label: 'Team', icon: UsersRound },
   { to: '/notifications', label: 'Notifications', icon: Bell },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]

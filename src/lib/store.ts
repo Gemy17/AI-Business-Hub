@@ -3,10 +3,8 @@ import { persist } from 'zustand/middleware'
 import type { Business, Notification, Settings, ThemePref, User } from './types'
 
 /*
- * App data, saved on this computer.
+ * App data, saved on this computer and shared online with the business's team (see sync.ts).
  * Only real information the person enters is stored: no sample data.
- * The shape matches the future cloud database (one record per business,
- * shared by every tool), so swapping this for a server later changes no screen.
  */
 
 export const useSubscription = (toolId: string) => useStore((s) => s.subscriptions.find((x) => x.toolId === toolId))
@@ -14,7 +12,10 @@ export const useIsPinned = (toolId: string, widgetId: string) => useStore((s) =>
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
-interface Account { user: User; passwordHash: string }
+/** The business this person's online account belongs to. */
+export interface TeamRef { businessId: string; businessName: string; role: 'owner' | 'member' }
+/** `token` is this computer's key to the online account. Without it the account is only on this computer (older Hubs). */
+export interface Account { user: User; passwordHash: string; token?: string; team?: TeamRef }
 
 export interface Subscription {
   toolId: string
@@ -41,9 +42,11 @@ interface State {
   /** Tool widgets pinned to the main dashboard, in order. */
   pinned: Pin[]
   settings: Settings
+  /** Shown once on the setup screen, e.g. after leaving a team. */
+  notice?: string
 
   /** fresh: someone else's account was on this computer, so start with nothing of theirs. */
-  signUp: (name: string, email: string, password: string, fresh?: boolean) => void
+  signUp: (name: string, email: string, password: string, fresh?: boolean, online?: { id: string; token: string }) => void
   logIn: (email: string, password: string) => boolean
   /** Stand-in until real sign-in: sets a new password when the email matches this computer's account. */
   resetPassword: (email: string, password: string) => boolean
@@ -67,13 +70,16 @@ interface State {
 }
 
 // Stand-in until real sign-in is connected. Not real security.
-const hash = (s: string) => {
+export const hash = (s: string) => {
   let h = 0
   for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0
   return String(h)
 }
 
-const initial = {
+export const passwordFits = (a: Account | undefined, email: string, password: string) =>
+  !!a && a.user.email === email.trim().toLowerCase() && a.passwordHash === hash(password)
+
+export const initial = {
   account: undefined,
   signedIn: false,
   onboarded: false,
@@ -84,6 +90,7 @@ const initial = {
   subscriptions: [] as Subscription[],
   pinned: [] as Pin[],
   settings: { theme: 'system', emailUpdates: true } as Settings,
+  notice: undefined as string | undefined,
 }
 
 export const useStore = create<State>()(
@@ -91,17 +98,16 @@ export const useStore = create<State>()(
     (set, get) => ({
       ...initial,
 
-      signUp: (name, email, password, fresh) =>
+      signUp: (name, email, password, fresh, online) =>
         set({
           ...(fresh ? { ...initial, settings: get().settings } : {}),
-          account: { user: { id: uid(), name, email: email.trim().toLowerCase(), provider: 'email' }, passwordHash: hash(password) },
+          account: { token: online?.token, user: { id: online?.id ?? uid(), name, email: email.trim().toLowerCase(), provider: 'email' }, passwordHash: hash(password) },
           signedIn: true,
           onboarded: false,
           introSeen: true,
         }),
       logIn: (email, password) => {
-        const a = get().account
-        if (!a || a.user.email !== email.trim().toLowerCase() || a.passwordHash !== hash(password)) return false
+        if (!passwordFits(get().account, email, password)) return false
         set({ signedIn: true })
         return true
       },
@@ -119,6 +125,7 @@ export const useStore = create<State>()(
         set({
           business,
           onboarded: true,
+          notice: undefined,
           waitlist: interested,
           notifications: [{
             id: uid(), toolId: 'hub', createdAt: new Date().toISOString(), read: false, kind: 'success',

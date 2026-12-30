@@ -4,7 +4,8 @@ import { desktop } from '@/lib/system'
 import { contextFor, formatFor } from '../brain'
 import { renderDesign } from '../draw'
 import { checkSchedule } from '../managers'
-import { ensureWeek } from '../plan'
+import { ensureWeek, mondayOf, ymd } from '../plan'
+import { claimJob, finishJob, syncNow } from '@/lib/sync'
 import { NETWORK_NAME, useMkt, type Network, type Post, type PostResult } from '../store'
 
 /*
@@ -103,13 +104,18 @@ export async function publish(p: Post): Promise<PostResult[]> {
     for (const n of p.networks) {
       if (p.results?.some((r) => r.network === n && r.ok)) continue
       if (!acc[n]?.linked) continue
+      // With a team, two Hubs can be open at once: only one of them sends it.
+      const job = `post:${p.id}:${n}`
+      if (!(await claimJob(job))) continue
       const f = formatFor(n, p, c)
       const link = c.link ? (c.link.startsWith('http') ? c.link : `https://${c.link}`) : undefined
-      const r = await mkt.post({ business: biz, platform: n, text: f.text, title: f.title, image, video: p.video, link, target: acc[n]?.target })
+      const r = await mkt.post({ business: biz, platform: n, text: f.text, title: f.title, image, video: p.video, link, target: acc[n]?.target }).catch((e: Error) => ({ ok: false as const, error: e.message }))
+      await finishJob(job, r.ok)
       out.push(r.ok ? { network: n, ok: true, url: r.result.url, at: new Date().toISOString() } : { network: n, ok: false, error: r.error, at: new Date().toISOString() })
     }
     if (out.length) {
-      const results = [...(p.results || []).filter((r) => !out.some((o) => o.network === r.network)), ...out]
+      const now = useMkt.getState().posts.find((x) => x.id === p.id) ?? p
+      const results = [...(now.results || []).filter((r) => !out.some((o) => o.network === r.network)), ...out]
       const allDone = p.networks.every((n) => results.some((r) => r.network === n && r.ok))
       const anyFail = out.some((r) => !r.ok)
       useMkt.getState().updatePost(p.id, { results, status: allDone ? 'posted' : anyFail ? 'failed' : p.status })
@@ -128,6 +134,9 @@ export function startScheduler() {
   if (started) return
   started = true
   const tick = async () => {
+    if (!useStore.getState().signedIn) return
+    // Get the team's latest first, so a post someone else already sent or changed isn't sent from here.
+    if (!(await syncNow())) return
     const st = useStore.getState()
     if (!st.subscriptions.some((x) => x.toolId === 'marketing') || !st.business) return
     const m = useMkt.getState()
@@ -135,7 +144,8 @@ export function startScheduler() {
     const c = contextFor(st.business)
     const now = Date.now()
     // "Do it all for me": plan this week by itself if it hasn't been planned yet.
-    if (m.auto && !m.off.brain) ensureWeek(c)
+    const week = 'plan:' + mondayOf().toDateString()
+    if (m.auto && !m.off.brain && !m.planned.includes(ymd(mondayOf())) && (await claimJob(week))) { ensureWeek(c); await finishJob(week, true) }
     for (const p of m.posts) {
       if (p.status !== 'approved' || new Date(p.when).getTime() > now) continue
       if (new Date(p.when).getTime() < now - 3 * 86_400_000) continue

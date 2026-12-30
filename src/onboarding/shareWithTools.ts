@@ -41,7 +41,7 @@ function pagesText(t: AccessType, site: string) {
 export async function shareWithSupport() {
   if (!useSupport.getState().secret) return 0
   const a = useAccess.getState()
-  const types = a.types.filter((t) => t.signedIn && t.pages.length)
+  const types = a.types.filter((t) => (t.signedIn || t.email) && t.pages.length) // email: a teammate signed this type in on their computer
   if (!types.length) return 0
   const { items } = await supportApi<{ items: KnowledgeItem[] }>('owner.knowledge')
   let n = 0

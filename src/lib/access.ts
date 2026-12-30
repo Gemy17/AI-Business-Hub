@@ -116,6 +116,8 @@ export const accessBridge = (desktop as unknown as { access?: AccessBridge } | u
 /** Signs every type out and forgets their saved details. */
 export async function forgetAllSignIns() {
   await accessBridge?.forget().catch(() => {})
+  // A team member only signs out here. What the team learned about the website stays.
+  if (useStore.getState().account?.team?.role === 'member') { useAccess.setState((s) => ({ types: s.types.map((t) => ({ ...t, signedIn: false })) })); return }
   useAccess.getState().reset()
 }
 
