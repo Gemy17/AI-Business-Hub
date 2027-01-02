@@ -91,7 +91,7 @@ export function MarketingSettings() {
         <p className="mt-1 text-[13.5px] text-muted">Sign-ins are locked on this computer and only used for this business.</p>
         <Button className="mt-3" size="sm" variant="danger" onClick={forgetAll}><Trash2 className="h-4 w-4" />Unlink every account</Button>
       </section>
-      <ResetToolCard toolId="marketing" removes={['Every post, plan and scheduled post', 'Your designs, review requests, emails, offers and enquiries', 'Your linked social accounts and Marketing settings']} />
+      <ResetToolCard toolId="marketing" removes={['Every post, chat, plan and scheduled post', 'Your designs, review requests, emails, offers and enquiries', 'Your linked social accounts and Marketing settings']} />
     </div>
   )
 }

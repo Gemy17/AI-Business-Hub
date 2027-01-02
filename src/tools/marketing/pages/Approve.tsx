@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, CheckCheck, ExternalLink, Pencil, RotateCcw, Send, Trash2, Video } from 'lucide-react'
+import { Check, CheckCheck, ExternalLink, MessagesSquare, Pencil, RotateCcw, Send, Trash2, Video } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Empty } from '@/components/ui/Controls'
 import { toast } from '@/components/ui/Toast'
@@ -60,6 +60,7 @@ export function PostCard({ p, c, actions = true }: { p: Post; c: Ctx; actions?: 
             {p.status === 'waiting' && <Button variant="accent" onClick={approve}><Check className="h-4 w-4" />Approve</Button>}
             {(p.status === 'approved' || p.status === 'failed') && p.networks.some((n) => s.accounts[n]?.linked) && <Button variant="accent" onClick={async () => { const r = await publish(p); if (!r.length && await videoElsewhere(p)) return toast.error('That video is on another computer. Press Change video to pick it here.'); toast(r.length ? (r.every((x) => x.ok) ? 'Posted' : 'Some didn’t go out. See below.') : 'Nothing to post to a linked account') }}><Send className="h-4 w-4" />Post now</Button>}
             {!editing && p.status !== 'posted' && <Button variant="secondary" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" />Edit</Button>}
+            {!editing && p.status !== 'posted' && <Button variant="ghost" onClick={() => nav(`/tools/marketing/chat?post=${p.id}`)}><MessagesSquare className="h-4 w-4" />Edit in chat</Button>}
             {p.status === 'approved' && <Button variant="ghost" onClick={() => s.updatePost(p.id, { status: 'waiting' })}><RotateCcw className="h-4 w-4" />Un-approve</Button>}
             {p.status !== 'posted' && <Button variant="ghost" onClick={() => { s.updatePost(p.id, { status: 'skipped' }); toast('Skipped') }}><Trash2 className="h-4 w-4" />Skip</Button>}
           </div>

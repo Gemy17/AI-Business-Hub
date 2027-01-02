@@ -66,7 +66,7 @@ export function checkPost(p: Post, c: Ctx, others: Post[] = []): Post {
   }
   for (const claim of new Set((text.match(CLAIMS) || []).map((x) => x.toLowerCase()))) { unsure = true; notes.push(`Can you prove “${claim}”? Claims like this must be true under consumer law.`) }
 
-  if (['offer', 'cta', 'service', 'intro'].includes(p.pillar) && c.link && !text.includes(c.link)) { text = `${text} ${c.link}`; fixed = true; notes.push('Added your link so people know where to go.') }
+  if (['offer', 'cta', 'service', 'intro'].includes(p.pillar) && !p.noLink && c.link && !text.includes(c.link)) { text = `${text} ${c.link}`; fixed = true; notes.push('Added your link so people know where to go.') }
 
   const recent = others.filter((o) => o.id !== p.id && Date.now() - new Date(o.when).getTime() < 30 * 86_400_000)
   const twin = recent.find((o) => similar(o.text, text) > 0.8)
@@ -80,7 +80,7 @@ export function checkPost(p: Post, c: Ctx, others: Post[] = []): Post {
   } else {
     const n = new Set(p.networks)
     if (n.has('instagram') && !p.designId) { unsure = true; notes.push('Instagram needs a picture. Add one from Design Studio.') }
-    if ((n.has('youtube') || n.has('tiktok')) && !p.video) { unsure = true; notes.push(`${[n.has('youtube') && 'YouTube', n.has('tiktok') && 'TikTok'].filter(Boolean).join(' and ')} need a video. Pick one, or take those off this post.`) }
+    if ((n.has('youtube') || n.has('tiktok')) && !p.video) { unsure = true; const v = [n.has('youtube') && 'YouTube', n.has('tiktok') && 'TikTok'].filter(Boolean); notes.push(`${v.join(' and ')} ${v.length > 1 ? 'need' : 'needs'} a video. Pick one on the Posts page, or take ${v.length > 1 ? 'those' : 'it'} off this post.`) }
     if (n.has('x') && text.length > 280) notes.push('X allows 280 characters, so its version is shortened automatically.')
     if (n.has('reddit')) notes.push('Reddit: only post where the group allows business posts, and read its rules first.')
   }
