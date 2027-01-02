@@ -3,7 +3,7 @@ import { Check, ExternalLink, Link2, Loader2, Search, Unlink } from 'lucide-reac
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { toast } from '@/components/ui/Toast'
-import { canvaDesigns, canvaPicture, linkCanva, refreshCanva, unlinkCanva, useCanva, type CanvaDesign } from '@/lib/canva'
+import { cancelCanva, canvaDesigns, canvaPicture, linkCanva, refreshCanva, unlinkCanva, useCanva, type CanvaDesign } from '@/lib/canva'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 
@@ -57,13 +57,16 @@ export function CanvaLinkCard({ business, compact }: { business?: string; compac
         </div>
         {linked
           ? <Button variant="ghost" size="sm" onClick={unlink}><Unlink className="h-3.5 w-3.5" />Unlink</Button>
-          : <Button variant="accent" onClick={link} loading={st.busy} disabled={st.busy}><Link2 className="h-4 w-4" />Link Canva</Button>}
+          : st.busy
+            ? <Button variant="secondary" onClick={cancelCanva}><Loader2 className="h-4 w-4 animate-spin" />Cancel</Button>
+            : <Button variant="accent" onClick={link}><Link2 className="h-4 w-4" />Link Canva</Button>}
       </div>
+      {st.busy && <p className="mt-3 rounded-xl bg-subtle px-3.5 py-2.5 text-[13px] text-muted">Finish signing in to Canva in your web browser, then come back here.</p>}
       {msg && <p className="mt-3 rounded-xl bg-subtle px-3.5 py-2.5 text-[13px] text-muted">{msg}</p>}
       {!compact && (
         <ul className="mt-4 space-y-1.5 border-t border-line pt-4 text-[13px] text-muted">
           {USES.map((u) => <li key={u} className="flex gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />{u}</li>)}
-          <li className="pt-1 text-[12.5px] text-faint">Only your business uses this link. It stays on this computer, locked with its own key.</li>
+          <li className="pt-1 text-[12.5px] text-faint">Only your business uses this link. It stays on this computer, locked with its own key. Teammates link their own Canva on their computers.</li>
         </ul>
       )}
     </div>

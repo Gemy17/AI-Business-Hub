@@ -2,7 +2,7 @@
 // Settings → Linked accounts. Every tool then uses that link through this file, with plain code and no AI:
 // list the owner's designs, bring one in as a picture, send a picture to Canva and open it there to edit.
 //
-// Linking works like the social accounts (social.cjs): Canva's own sign-in opens in a window, the Hub's
+// Linking works like the social accounts (social.cjs): Canva's own sign-in opens in the person's browser, the Hub's
 // "social" backend swaps the sign-in code for tokens (it holds the Canva app's secret), and the tokens are kept
 // here, encrypted with this computer's key, per business. They never reach the app's screens, and one business's
 // Canva is never used for another.
@@ -10,7 +10,7 @@ const { app, safeStorage, session } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
-const { signIn, backend, b64url, safeId } = require('./social.cjs')
+const { signInBrowser, backend, b64url, safeId } = require('./social.cjs')
 
 const API = 'https://api.canva.com/rest/v1'
 const file = () => path.join(app.getPath('userData'), 'canva-accounts.json')
@@ -45,8 +45,7 @@ async function connect({ business }) {
   const verifier = b64url(crypto.randomBytes(48))
   const state = b64url(crypto.randomBytes(16))
   const q = new URLSearchParams({ client_id: c.clientId, redirect_uri: c.redirect, response_type: 'code', scope: c.scope, state, code_challenge: b64url(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256' })
-  const { code, state: back } = await signIn(business, `${c.authorize}?${q}`, c.redirect, partition(business), 'Link your Canva account')
-  if (back !== state) throw new Error('The sign-in didn’t match. Please try again.')
+  const code = await signInBrowser(`${c.authorize}?${q}`, state)
   const t = await backend({ op: 'exchange', platform: 'canva', code, verifier })
   const d = { ...t, linkedAt: new Date().toISOString() }
   save(business, d)

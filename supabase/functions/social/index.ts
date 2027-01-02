@@ -18,7 +18,9 @@
 //                                              (default http://127.0.0.1:53682/callback; Meta uses its own)
 const env = (k: string) => Deno.env.get(k) ?? ''
 const REDIRECT = env('SOCIAL_REDIRECT') || 'http://127.0.0.1:53682/callback'
-const CANVA_REDIRECT = env('CANVA_REDIRECT') || REDIRECT
+// Canva won't approve an app that sends people back to an address on their own computer. So Canva sends them to this
+// function's /callback, which passes them straight on to the Hub on their computer.
+const CANVA_REDIRECT = env('CANVA_REDIRECT') || `${env('SUPABASE_URL')}/functions/v1/social/callback`
 const META_REDIRECT = 'https://www.facebook.com/connect/login_success.html'
 const GRAPH = 'https://graph.facebook.com/v21.0'
 const UA = 'AIBusinessHub/1.0 (marketing tool)'
@@ -49,7 +51,7 @@ function config() {
     scope: 'pages_show_list,pages_manage_posts,pages_read_engagement,business_management,instagram_basic,instagram_content_publish',
   }
   if (env('GOOGLE_CLIENT_ID') && env('GOOGLE_CLIENT_SECRET')) {
-    const g = { authorize: 'https://accounts.google.com/o/oauth2/v2/auth', clientId: env('GOOGLE_CLIENT_ID'), redirect: REDIRECT, pkce: true, extra: { access_type: 'offline', prompt: 'consent' } }
+    const g = { authorize: 'https://accounts.google.com/o/oauth2/v2/auth', clientId: env('GOOGLE_CLIENT_ID'), redirect: REDIRECT, pkce: true, extra: { access_type: 'offline', prompt: 'select_account consent' } }
     c.google = { ...g, scope: 'https://www.googleapis.com/auth/business.manage' }
     c.youtube = { ...g, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly' }
   }
@@ -85,9 +87,12 @@ async function exchange(p: string, code: string, verifier: string) {
       const t = await call('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ code, client_id: env('GOOGLE_CLIENT_ID'), client_secret: env('GOOGLE_CLIENT_SECRET'), redirect_uri: REDIRECT, grant_type: 'authorization_code', code_verifier: verifier }) })
       const auth = { Authorization: `Bearer ${t.access_token}` }
       if (p === 'youtube') {
+        // Google lets people untick permissions one by one.
+        if (!String(t.scope || '').includes('youtube.upload')) fail(400, 'Google wasn’t given permission to upload videos. Link again and tick every box.')
         const ch = await call('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true', { headers: auth })
         const c0 = ch.items?.[0]
-        return { access: t.access_token, refresh: t.refresh_token, expires: expiry(t.expires_in), name: c0?.snippet?.title || 'YouTube channel', channel: c0?.id }
+        if (!c0) fail(400, 'This Google account has no YouTube channel yet. Make one on YouTube, then link again.')
+        return { access: t.access_token, refresh: t.refresh_token, expires: expiry(t.expires_in), name: c0.snippet?.title || 'YouTube channel', channel: c0.id }
       }
       const accts = await call('https://mybusinessaccountmanagement.googleapis.com/v1/accounts', { headers: auth })
       const locations: { id: string; name: string }[] = []
@@ -184,6 +189,8 @@ async function upload(dataUrl: string, platform: string, token: string) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  const at = new URL(req.url)
+  if (req.method === 'GET' && at.pathname.endsWith('/callback')) return new Response(null, { status: 302, headers: { Location: REDIRECT + at.search, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } })
   try {
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {}
     const op = String(body.op || new URL(req.url).searchParams.get('op') || '')

@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld('desktop', {
     setTarget: (o) => ipcRenderer.invoke('social:target', o),
     forget: (o) => ipcRenderer.invoke('social:forget', o),
     post: (o) => ipcRenderer.invoke('social:post', o),
+    cancel: () => ipcRenderer.invoke('social:cancel'),
+    hasFile: (o) => ipcRenderer.invoke('social:hasFile', o),
     pickVideo: () => ipcRenderer.invoke('mkt:video'),
     pdf: (o) => ipcRenderer.invoke('mkt:pdf', o),
     keepRunning: (on) => ipcRenderer.invoke('bg:keep', on),

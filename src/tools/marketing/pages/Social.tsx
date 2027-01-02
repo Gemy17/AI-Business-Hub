@@ -31,7 +31,7 @@ export function SocialPage() {
     if (!mkt) return toast.error('Open the AI Business Hub desktop app to link accounts.')
     setBusy(n)
     const r = await mkt.connect({ business, platform: n })
-    setBusy(null)
+    setBusy((b) => (b === n ? null : b))
     if (!r.ok) {
       if (r.error.includes('NOT_READY')) { setWhy(n); refresh() }
       else if (r.error.includes('NO_INTERNET')) toast.error('No internet connection. Try again when you’re back online.')
@@ -92,9 +92,10 @@ export function SocialPage() {
                       ) : status && !ready ? (
                         <Button size="sm" variant="ghost" onClick={() => setWhy(why === n ? null : n)}>Why not yet?</Button>
                       ) : (
-                        <Button size="sm" variant="secondary" disabled={busy === n} onClick={() => connect(n)}>{busy === n ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}Link</Button>
+                        <Button size="sm" variant="secondary" onClick={() => (busy === n ? mkt?.cancel() : connect(n))}>{busy === n ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}{busy === n ? 'Cancel' : 'Link'}</Button>
                       )}
                     </div>
+                    {busy === n && n !== 'facebook' && <p className="mt-2 rounded-xl bg-subtle px-4 py-3 text-[13px] text-muted">Finish signing in to {NETWORK_NAME[n]} in your web browser, then come back here.{n === 'youtube' ? ' Google may say it hasn’t verified the Hub yet: click Advanced, then go on, and tick every box.' : ''}</p>}
                     {why === n && !a?.linked && (
                       <div className="mt-2 rounded-xl bg-subtle px-4 py-3 text-[13px] text-muted">
                         <p><b className="text-ink">Linking {NETWORK_NAME[n]} isn’t open yet.</b> {NETWORK_NAME[n]} has to approve the AI Business Hub before it can post for you. Until then, each post has a <b className="text-ink">Post it yourself</b> button: it copies the words, saves the picture and opens {NETWORK_NAME[n]} for you.</p>
