@@ -56,7 +56,16 @@ export interface Post {
   template?: string
   results?: PostResult[]
   check?: Check
+  /** What the owner asked for in the chat, so it can be written again in different words. */
+  topic?: string
+  /** The owner asked for no hashtags, or no link, on this post. */
+  noTags?: boolean
+  noLink?: boolean
 }
+
+/** A chat where the owner builds and changes posts by typing (chat/engine.ts). */
+export interface ChatMsg { id: string; at: string; who: 'you' | 'ai'; text: string; posts?: string[]; chips?: string[]; link?: { label: string; to: string }; photo?: boolean }
+export interface Chat { id: string; title: string; createdAt: string; updatedAt: string; /** The post being worked on now. */ postId?: string; postIds: string[]; msgs: ChatMsg[] }
 
 export type TaskKind = 'flyer' | 'reviews' | 'google' | 'other'
 export interface Task { id: string; date: string; kind: TaskKind; title: string; done: boolean; from: MiniId }
@@ -173,6 +182,9 @@ interface MarketingState {
   referral: Referral
   leads: Lead[]
   competitors: Competitor[]
+  chats: Chat[]
+  saveChat: (c: Chat) => void
+  removeChat: (id: string) => void
   addWin: (source: WinSource) => void
   set: (p: Partial<MarketingState>) => void
   addPosts: (p: Post[]) => void
@@ -222,8 +234,11 @@ export const useMkt = create<MarketingState>()(
       referral: { give: '', get: '', code: '', on: false },
       leads: [],
       competitors: [],
+      chats: [],
       planned: [],
       set: (p) => set(p),
+      saveChat: (c) => set((s) => ({ chats: [{ ...c, msgs: c.msgs.slice(-80) }, ...s.chats.filter((x) => x.id !== c.id)].slice(0, 40) })),
+      removeChat: (id) => set((s) => ({ chats: s.chats.filter((x) => x.id !== id) })),
       addWin: (source) => set((s) => ({ wins: [{ id: newId(), at: new Date().toISOString(), source }, ...s.wins].slice(0, 2000) })),
       addPosts: (p) => set((s) => ({ posts: [...s.posts, ...p].slice(-600) })),
       updatePost: (id, p) => set((s) => ({ posts: s.posts.map((x) => (x.id === id ? { ...x, ...p } : x)) })),

@@ -1,4 +1,5 @@
-import { CalendarDays, Clapperboard, Image, Link2, Megaphone, PenLine, Plus, RefreshCw } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { CalendarDays, Clapperboard, Image, Link2, Megaphone, MessagesSquare, PenLine, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { toast } from '@/components/ui/Toast'
 import { useCtx, writePost } from '../brain'
@@ -46,6 +47,7 @@ export function PostsPage() {
 }
 
 function WeekPosts({ onWrite }: { onWrite: () => void }) {
+  const nav = useNavigate()
   const c = useCtx()
   const s = useMkt()
   const upcoming = s.posts.filter((p) => p.status === 'approved').sort((a, b) => a.when.localeCompare(b.when))
@@ -67,6 +69,7 @@ function WeekPosts({ onWrite }: { onWrite: () => void }) {
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={makeOne}><Plus className="h-4 w-4" />Make another post</Button>
+        <Button variant="secondary" onClick={() => nav('/tools/marketing/chat?new=1')}><MessagesSquare className="h-4 w-4" />Build one by chatting</Button>
         <Button variant="ghost" onClick={onWrite}><PenLine className="h-4 w-4" />Write my own</Button>
       </div>
       <ApprovePage />

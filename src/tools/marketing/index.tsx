@@ -1,9 +1,10 @@
-import { Home, Inbox, LayoutDashboard, Mail, Megaphone, Settings, Sparkles, Star, Tag } from 'lucide-react'
+import { Home, Inbox, LayoutDashboard, Mail, Megaphone, MessagesSquare, Settings, Sparkles, Star, Tag } from 'lucide-react'
 import type { ToolDef } from '../types'
 import { resetMarketing } from './reset'
 import { MarketingDashboard } from './pages/Dashboard'
 import { BrainPage } from './pages/Brain'
 import { MarketingHome } from './pages/Home'
+import { ChatPage } from './pages/Chat'
 import { PostsPage } from './pages/Posts'
 import { ReviewsHub } from './pages/ReviewsHub'
 import { EmailPage } from './pages/Email'
@@ -36,6 +37,7 @@ export const marketingTool: ToolDef = {
     highlights: [
       'Knows hundreds of business types and plans for yours',
       'Posts with branded pictures, made for you every week',
+      'Chat to build and change posts in your own words',
       'Asks happy customers for Google reviews and helps you reply',
       'Emails and texts to your customers, offers and refer-a-friend',
       'Keeps track of every enquiry and reminds you to follow up',
@@ -47,6 +49,7 @@ export const marketingTool: ToolDef = {
   // 6 main tools (each can be switched off in Settings) + Home. The 13 built-in parts live inside these pages.
   pages: [
     { slug: '', title: 'Home', icon: Home, component: withSetup(MarketingHome), wide: true },
+    { slug: 'chat', title: 'Chat', icon: MessagesSquare, component: withSetup(ChatPage), wide: true, hidden: off('posts') },
     { slug: 'dashboard', title: 'Dashboard', icon: LayoutDashboard, component: withSetup(MarketingDashboard), wide: true },
     { slug: 'approve', title: 'Posts', icon: Megaphone, component: withSetup(PostsPage), wide: true, hidden: off('posts') },
     { slug: 'reviews', title: 'Reviews', icon: Star, component: withSetup(ReviewsHub), wide: true, hidden: off('reviews') },

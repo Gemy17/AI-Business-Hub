@@ -136,10 +136,10 @@ export function hashtagsFor(c: Ctx, n: number) {
 }
 
 /** The version of a post for one network: its length, link and hashtag rules. */
-export function formatFor(n: Network, p: Pick<Post, 'text' | 'title' | 'edits'>, c: Ctx): { text: string; title?: string } {
+export function formatFor(n: Network, p: Pick<Post, 'text' | 'title' | 'edits' | 'noTags'>, c: Ctx): { text: string; title?: string } {
   if (p.edits?.[n]) return { text: p.edits[n]!, title: p.title }
   let t = p.text.trim()
-  const tags = hashtagsFor(c, HASHTAGS[n])
+  const tags = p.noTags ? [] : hashtagsFor(c, HASHTAGS[n])
   const link = c.link
   switch (n) {
     case 'instagram':

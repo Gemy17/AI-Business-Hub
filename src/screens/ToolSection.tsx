@@ -57,8 +57,8 @@ export function ToolSection() {
           {pages.map((p) => {
             const active = p.slug === page?.slug
             return (
-              <NavLink key={p.slug} to={`/tools/${tool.id}${p.slug ? '/' + p.slug : ''}`} className={cn('relative flex items-center gap-2 px-4 pb-3.5 pt-1 text-[15px] font-medium transition-colors', active ? 'text-ink' : 'text-muted hover:text-ink')}>
-                <p.icon className="h-[18px] w-[18px]" />{p.title}
+              <NavLink key={p.slug} to={`/tools/${tool.id}${p.slug ? '/' + p.slug : ''}`} className={cn('relative flex items-center gap-2 whitespace-nowrap px-4 pb-3.5 pt-1 text-[15px] font-medium transition-colors', pages.length > 8 && 'max-[1280px]:px-2.5 max-[1280px]:text-[14px]', active ? 'text-ink' : 'text-muted hover:text-ink')}>
+                <p.icon className={cn('h-[18px] w-[18px] shrink-0', pages.length > 8 && 'max-[1280px]:hidden')} />{p.title}
                 {active && <motion.span layoutId={`tab-${tool.id}`} className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-ink" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
               </NavLink>
             )
