@@ -1,6 +1,6 @@
 import { hash, passwordFits, useStore, initial, type TeamRef } from './store'
 import { TeamError, openTeam, syncNow, teamApi } from './sync'
-import { clearToolDataForNewAccount } from './wipe'
+import { clearToolDataForNewAccount, wipeEverything } from './wipe'
 
 /* Signing up and in. Accounts are online, so the same one works on any computer. */
 
@@ -70,4 +70,20 @@ export async function joinTeam(code: string) {
     useStore.setState((s) => ({ account: s.account && { ...s.account, team: r.team } }))
   }
   await openTeam()
+}
+
+/**
+ * "Restart sign up": clears this computer and goes back to the first screen. An account that was only just made, and
+ * isn't in any business, is removed online too, so the same email can sign up again. A business online is never touched.
+ */
+export async function restartSignUp() {
+  const s = useStore.getState()
+  if (s.signedIn && !s.onboarded && s.account?.token && !s.account.team) {
+    try {
+      // Ask first: it may have joined a team without this computer hearing back.
+      const now = await teamApi<Online>('account.me')
+      if (!now.team) await teamApi('account.delete')
+    } catch { /* offline, or already gone: still start again here */ }
+  }
+  await wipeEverything()
 }

@@ -23,6 +23,8 @@ interface Bridge {
   setTarget: (o: { business: string; platform: Network; target: string }) => Res<boolean>
   forget: (o: { business: string; platform: Network | 'all' }) => Res<boolean>
   post: (o: { business: string; platform: Network; text: string; title?: string; image?: string; video?: string; link?: string; target?: string }) => Res<{ url?: string }>
+  cancel: () => Res<boolean>
+  hasFile: (o: { path: string }) => Res<boolean>
   pickVideo: () => Res<{ path: string; name: string; size: number } | null>
   pdf: (o: { image: string; wmm: number; hmm: number; name: string }) => Res<string | null>
   keepRunning: (on: boolean) => Promise<boolean>
@@ -34,7 +36,7 @@ export const PLATFORM_NEEDS: Record<Network, { app: string; time: string; note: 
   facebook: { app: 'A Meta developer app with Facebook Login, approved by Meta App Review, plus Meta business verification', time: 'Usually 1 to 4 weeks', note: 'Posts go to a Facebook Page (not a personal profile).' },
   instagram: { app: 'The same Meta app (Instagram content publishing permission)', time: 'Same review as Facebook', note: 'Needs an Instagram business or creator account linked to the Facebook Page.' },
   google: { app: 'A Google Cloud app with Business Profile API access (Google must approve it)', time: 'Usually a few days to 2 weeks', note: 'The Business Profile must be verified and active for 60+ days.' },
-  youtube: { app: 'The same Google Cloud app with the YouTube Data API switched on, plus Google’s app verification', time: 'Usually 1 to 6 weeks', note: 'Until verified, uploads may be limited or set to private.' },
+  youtube: { app: 'The same Google Cloud app with the YouTube Data API switched on, plus Google’s app verification for other businesses', time: 'Same day for your own channel', note: 'Until Google verifies the Hub, its sign-in page shows a warning first.' },
   x: { app: 'An X developer account and app (API access may cost money on X’s current plans)', time: 'Same day', note: 'Check X’s developer pricing before switching it on for everyone.' },
   reddit: { app: 'A Reddit “installed app” registered at reddit.com/prefs/apps', time: 'Same day', note: 'Only post where a group’s rules allow business posts.' },
   tiktok: { app: 'A TikTok developer app with the Content Posting API, plus TikTok’s audit', time: '1 to 4 weeks', note: 'Until TikTok audits the app, posts can only be private.' },
@@ -88,6 +90,14 @@ export async function postYourself(p: Post, n: Network) {
 }
 
 const running = new Set<string>()
+const needsVideo = (n: Network) => n === 'youtube' || n === 'tiktok'
+const told = new Set<string>()
+/** The post's video was picked on a teammate's computer, so only that computer can upload it. */
+export async function videoElsewhere(p: Post) {
+  if (!p.video || !p.networks.some(needsVideo) || !mkt?.hasFile) return false
+  const r = await mkt.hasFile({ path: p.video }).catch(() => null)
+  return !!r?.ok && !r.result
+}
 
 /** Posts one item to every linked network that hasn't had it yet. */
 export async function publish(p: Post): Promise<PostResult[]> {
@@ -101,9 +111,18 @@ export async function publish(p: Post): Promise<PostResult[]> {
     const d = p.designId ? useMkt.getState().designs.find((x) => x.id === p.designId) : undefined
     const image = d ? await renderDesign(d, c.brand, s.business) : undefined
     const out: PostResult[] = []
+    const elsewhere = await videoElsewhere(p)
     for (const n of p.networks) {
       if (p.results?.some((r) => r.network === n && r.ok)) continue
       if (!acc[n]?.linked) continue
+      if (elsewhere && needsVideo(n)) {
+        // Leave it for the computer that has the video. Still waiting after 15 minutes: say how to fix it.
+        if (Date.now() - new Date(p.when).getTime() > 15 * 60_000 && !told.has(p.id)) {
+          told.add(p.id)
+          s.notify({ toolId: 'marketing', title: `A video for ${NETWORK_NAME[n]} is waiting`, body: 'The video file is on another computer. Open the Hub there with this account linked, or press Change video on the post to pick it here.', kind: 'action', link: '/tools/marketing/approve' })
+        }
+        continue
+      }
       // With a team, two Hubs can be open at once: only one of them sends it.
       const job = `post:${p.id}:${n}`
       if (!(await claimJob(job))) continue

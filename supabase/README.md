@@ -47,7 +47,7 @@ Step-by-step platform setup, quickest first: see `docs/linking-setup.md`.
 
 - Each business links its OWN Canva account (free is fine) in onboarding or Settings → Linked accounts. Tools use it with plain code (no AI): Marketing AI sends pictures and flyers to Canva to edit, brings them back, and uses Canva designs in posts; Visitor Pulse can use a Canva design as the pop-up logo.
 - Uses the same `social` function: set `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET` and redeploy it (Verify JWT OFF). Until they're set, the Link Canva button says linking isn't switched on yet.
-- Canva Developer Portal (canva.dev → Your integrations): make a **public** integration; scopes `profile:read`, `design:meta:read`, `design:content:read` + `write`, `asset:read` + `write`; redirect URL `http://127.0.0.1:53682/callback` (or set `CANVA_REDIRECT`). Canva needs multi-factor sign-in on the developer account. Until Canva reviews and approves the integration, only the developer's own Canva account can link.
+- Canva Developer Portal (canva.dev → Your integrations): make a **public** integration; scopes `profile:read`, `design:meta:read`, `design:content:read` + `write`, `asset:read` + `write`; redirect URL `https://jclxybujlsmbaevxpdim.supabase.co/functions/v1/social/callback` (or set `CANVA_REDIRECT`). Canva needs multi-factor sign-in on the developer account. Until Canva reviews and approves the integration, only the developer's own Canva account can link.
 - Tokens stay on the owner's computer in `canva-accounts.json`, locked with safeStorage, per business (`electron/canva.cjs`). Canva refresh tokens work once, so only one refresh runs at a time. "Delete everything" and a new account remove every Canva link on that computer.
 
 ## Reset tool (v0.9.55)

@@ -1,13 +1,15 @@
 // Marketing AI: linking social accounts and posting to them, from the owner's own computer.
 //
-// Linking: opens the platform's own sign-in page in a window, catches the sign-in code when the platform sends
-// the owner back, and asks the Hub's "social" backend (which keeps the developer-app secrets) to swap it for
-// tokens. Tokens are saved here, encrypted with the computer's own key (Electron safeStorage), per business, and
+// Linking: opens the platform's own sign-in page in the person's normal web browser (Google refuses to sign people
+// in inside an app's window), catches the sign-in code at an address on this computer when the platform sends them
+// back, and asks the Hub's "social" backend (which keeps the developer-app secrets) to swap it for
+// tokens. Facebook is the exception: it still uses a window in the Hub. Tokens are saved here, encrypted with the computer's own key (Electron safeStorage), per business, and
 // never handed to the app's screens. Each business signs in in its own browser session, so one business's
 // logins never show up for another.
 //
 // Posting: straight from this computer to each platform's official API.
-const { app, BrowserWindow, safeStorage, session } = require('electron')
+const { app, BrowserWindow, safeStorage, session, shell } = require('electron')
+const http = require('node:http')
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
@@ -46,7 +48,54 @@ async function config() {
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
-/** Opens the platform's sign-in and waits for it to send the owner back with a code. */
+const LOCAL = { host: '127.0.0.1', port: 53682, path: '/callback' }
+const page = (title, text) => `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px system-ui,sans-serif;background:#0a0a0a;color:#fff;display:grid;place-items:center;height:100vh;margin:0;text-align:center"><div><h1 style="font-size:26px;margin:0 0 8px">${title}</h1><p style="color:#aaa;margin:0">${text}</p></div>`
+
+let stopWaiting = null
+/** Stops waiting for a sign-in in the browser (the person pressed Cancel, or started another one). */
+function cancelSignIn() { stopWaiting?.(new Error('Linking was cancelled.')); return true }
+
+/**
+ * Opens the platform's sign-in in the person's own browser and waits for the code to come back to this computer.
+ * Only an answer carrying this sign-in's own `state` is accepted.
+ */
+async function signInBrowser(url, state) {
+  cancelSignIn()
+  let finish
+  const answer = new Promise((resolve, reject) => { finish = (err, code) => (err ? reject(err) : resolve(code)) })
+  answer.catch(() => {})
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, `http://${LOCAL.host}`)
+    const say = (status, title, text) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' }); res.end(page(title, text)) }
+    if (u.pathname !== LOCAL.path) return say(404, 'Nothing here', '')
+    if (u.searchParams.get('state') !== state) return say(400, 'That sign-in has run out', 'Go back to AI Business Hub and press Link again.')
+    const code = u.searchParams.get('code')
+    if (code) { say(200, 'Almost done', 'You can close this tab and go back to AI Business Hub.'); return finish(null, code) }
+    say(200, 'Not linked', 'You can close this tab and go back to AI Business Hub.')
+    const err = u.searchParams.get('error') || ''
+    finish(new Error(!err || /denied|cancel/i.test(err) ? 'Linking was cancelled.' : `The platform said: ${u.searchParams.get('error_description') || err}`))
+  })
+  const stop = (err) => finish(err)
+  stopWaiting = stop
+  const timer = setTimeout(() => finish(new Error('That took too long, so the sign-in stopped. Press Link to try again.')), 10 * 60_000)
+  try {
+    // A sign-in that was just cancelled may need a moment to let go of the address.
+    for (let i = 0; ; i++) {
+      try { await new Promise((ok, no) => { server.once('error', no); server.listen(LOCAL.port, LOCAL.host, () => { server.removeListener('error', no); ok() }) }); break } catch (e) {
+        if (i >= 10) throw new Error('Another program on this computer is using what the Hub needs to link accounts. Restart the computer and try again.')
+        await new Promise((r) => setTimeout(r, 200))
+      }
+    }
+    if (stopWaiting === stop) await shell.openExternal(url)
+    return await answer
+  } finally {
+    clearTimeout(timer)
+    if (stopWaiting === stop) stopWaiting = null
+    server.close(); server.closeIdleConnections?.()
+  }
+}
+
+/** Facebook only: its sign-in in a window of the Hub, until it sends the owner back with a code. */
 function signIn(biz, url, redirect, partition = `persist:mkt-${safeId(biz)}`, title = 'Link your account') {
   return new Promise((resolve, reject) => {
     const w = new BrowserWindow({ width: 520, height: 720, title, autoHideMenuBar: true, webPreferences: { session: session.fromPartition(partition), sandbox: true, contextIsolation: true } })
@@ -71,16 +120,22 @@ function signIn(biz, url, redirect, partition = `persist:mkt-${safeId(biz)}`, ti
 }
 
 async function connect({ business, platform }) {
-  const cfg = await config().catch((e) => { throw new Error(e.message === 'NO_INTERNET' ? 'NO_INTERNET' : 'NOT_READY') })
+  let cfg = await config().catch((e) => { throw new Error(e.message === 'NO_INTERNET' ? 'NO_INTERNET' : 'NOT_READY') })
   const p = platform === 'instagram' ? 'facebook' : platform
+  // Not ready a moment ago? Ask again, in case it has just been switched on.
+  if (!cfg[p]) { cfgCache = null; cfg = await config().catch(() => ({})) }
   const c = cfg[p]
   if (!c) throw new Error('NOT_READY')
   const verifier = b64url(crypto.randomBytes(32))
   const state = b64url(crypto.randomBytes(12))
   const q = new URLSearchParams({ [c.clientParam || 'client_id']: c.clientId, redirect_uri: c.redirect, response_type: 'code', scope: c.scope, state, ...(c.extra || {}) })
   if (c.pkce) { q.set('code_challenge', b64url(crypto.createHash('sha256').update(verifier).digest())); q.set('code_challenge_method', 'S256') }
-  const { code, state: back } = await signIn(business, `${c.authorize}?${q}`, c.redirect)
-  if (back && back !== state) throw new Error('The sign-in didn’t match. Please try again.')
+  let code
+  if (p === 'facebook') {
+    const r = await signIn(business, `${c.authorize}?${q}`, c.redirect)
+    if (r.state && r.state !== state) throw new Error('The sign-in didn’t match. Please try again.')
+    code = r.code
+  } else code = await signInBrowser(`${c.authorize}?${q}`, state)
   const data = await backend({ op: 'exchange', platform: p, code, verifier })
   if (p === 'facebook') {
     const pages = data.pages || []
@@ -111,7 +166,12 @@ async function token(business, p) {
   const d = load(business, p)
   if (!d) throw new Error('This account isn’t linked any more. Link it again in Social Autopilot.')
   if (d.expires && Date.now() > d.expires && d.refresh) {
-    const t = await backend({ op: 'refresh', platform: p, refresh: d.refresh })
+    let t
+    try { t = await backend({ op: 'refresh', platform: p, refresh: d.refresh }) } catch (e) {
+      // Taken back by the owner, or too old: show it as not linked, so the Link button comes back.
+      if (/expired or revoked|invalid_grant|token (was|is) (revoked|invalid)/i.test(e.message)) { drop(business, p); throw new Error('This account’s link ran out. Link it again in Posts, then Accounts.') }
+      throw e
+    }
     Object.assign(d, t)
     save(business, p, d)
   }
@@ -138,6 +198,11 @@ function dataUrlToBlob(dataUrl) {
 
 // The backend only stores a picture for someone who proves they have a linked Instagram or Google account.
 async function publicImage(image, platform, accessToken) { return (await backend({ op: 'upload', image, platform, token: accessToken })).url }
+
+/** YouTube refuses < and > in titles and descriptions. */
+const ytText = (s) => String(s || '').replace(/[<>]/g, '').trim()
+/** Is this video on this computer? A teammate's Hub knows about the post, but not the file. */
+const hasFile = ({ path: f }) => !!f && fs.existsSync(f)
 
 /** Posts one item to one platform. Returns { url } of the post when the platform gives one. */
 async function post({ business, platform, text, title, image, video, link, target }) {
@@ -204,7 +269,7 @@ async function post({ business, platform, text, title, image, video, link, targe
       const init = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
         method: 'POST',
         headers: { Authorization: `Bearer ${d.access}`, 'Content-Type': 'application/json', 'X-Upload-Content-Length': String(size), 'X-Upload-Content-Type': 'video/*' },
-        body: JSON.stringify({ snippet: { title: (title || text).slice(0, 100), description: text.slice(0, 5000) }, status: { privacyStatus: 'public', selfDeclaredMadeForKids: false } }),
+        body: JSON.stringify({ snippet: { title: ytText(title || text).replace(/\s+/g, ' ').slice(0, 100) || 'New video', description: ytText(text).slice(0, 4900) }, status: { privacyStatus: 'public', selfDeclaredMadeForKids: false } }),
       })
       if (!init.ok) throw new Error(`YouTube said no (${init.status}): ${(await init.text()).slice(0, 200)}`)
       const up = await fetch(init.headers.get('location'), { method: 'PUT', headers: { 'Content-Length': String(size) }, body: fs.readFileSync(video) })
@@ -247,4 +312,4 @@ async function status({ business }) {
   return { ready, linked, error }
 }
 
-module.exports = { connect, setTarget, forget, post, status, signIn, backend, b64url, safeId }
+module.exports = { connect, setTarget, forget, post, status, hasFile, cancelSignIn, signInBrowser, backend, b64url, safeId }

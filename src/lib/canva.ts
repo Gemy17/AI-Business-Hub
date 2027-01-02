@@ -68,6 +68,9 @@ export async function linkCanva(business = bizId()) {
   } finally { useCanva.setState({ busy: false }) }
 }
 
+/** Stops waiting for the sign-in in the browser. */
+export const cancelCanva = () => (desktop as unknown as { marketing?: { cancel?: () => Promise<unknown> } } | undefined)?.marketing?.cancel?.()
+
 export async function unlinkCanva(business = bizId()) {
   await unwrap(canvaBridge?.forget({ business }))
   await refreshCanva(business)

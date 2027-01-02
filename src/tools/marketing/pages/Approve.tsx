@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn'
 import { formatFor, LIMITS, useCtx, type Ctx } from '../brain'
 import { checkPost } from '../managers'
 import { NETWORKS, NETWORK_NAME, useMkt, type Network, type Post } from '../store'
-import { mkt, postYourself, publish } from '../social/api'
+import { mkt, postYourself, publish, videoElsewhere } from '../social/api'
 import { Chip, DesignImage, ManagerNotes, ShowMore, fmtWhen } from '../ui'
 
 const toLocal = (iso: string) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16) }
@@ -58,7 +58,7 @@ export function PostCard({ p, c, actions = true }: { p: Post; c: Ctx; actions?: 
         {actions && (
           <div className="mt-3 flex flex-wrap gap-2">
             {p.status === 'waiting' && <Button variant="accent" onClick={approve}><Check className="h-4 w-4" />Approve</Button>}
-            {(p.status === 'approved' || p.status === 'failed') && p.networks.some((n) => s.accounts[n]?.linked) && <Button variant="accent" onClick={async () => { const r = await publish(p); toast(r.length ? (r.every((x) => x.ok) ? 'Posted' : 'Some didn’t go out. See below.') : 'Nothing to post to a linked account') }}><Send className="h-4 w-4" />Post now</Button>}
+            {(p.status === 'approved' || p.status === 'failed') && p.networks.some((n) => s.accounts[n]?.linked) && <Button variant="accent" onClick={async () => { const r = await publish(p); if (!r.length && await videoElsewhere(p)) return toast.error('That video is on another computer. Press Change video to pick it here.'); toast(r.length ? (r.every((x) => x.ok) ? 'Posted' : 'Some didn’t go out. See below.') : 'Nothing to post to a linked account') }}><Send className="h-4 w-4" />Post now</Button>}
             {!editing && p.status !== 'posted' && <Button variant="secondary" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" />Edit</Button>}
             {p.status === 'approved' && <Button variant="ghost" onClick={() => s.updatePost(p.id, { status: 'waiting' })}><RotateCcw className="h-4 w-4" />Un-approve</Button>}
             {p.status !== 'posted' && <Button variant="ghost" onClick={() => { s.updatePost(p.id, { status: 'skipped' }); toast('Skipped') }}><Trash2 className="h-4 w-4" />Skip</Button>}
