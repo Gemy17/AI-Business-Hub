@@ -7,7 +7,7 @@ import { useStore } from '@/lib/store'
 import { cn } from '@/lib/cn'
 import { useCtx, writePost } from '../brain'
 import { DESIGN_TEMPLATES, SIZES, closestSize, download, fileName, palette, renderDesign, shrinkDataUrl, shrinkPhoto } from '../draw'
-import { CanvaMark, CanvaPicker, useCanvaStatus } from '@/components/Canva'
+import { CanvaMark, CanvaPicker, openCanva, useCanvaStatus } from '@/components/Canva'
 import { canvaPicture, editInCanva, linkCanva } from '@/lib/canva'
 import { checkDesign, checkPost } from '../managers'
 import { headlineFor, postNetworks } from '../plan'
@@ -158,7 +158,29 @@ function CanvaRow({ d, set, saveNow }: { d: Design; set: (p: Partial<Design>) =>
   const [picking, setPicking] = useState(false)
   const run = async (what: string, fn: () => Promise<void>) => { setBusy(what); try { await fn() } catch (e) { toast.error((e as Error).message) } finally { setBusy('') } }
   const size = SIZES[d.size]
+  const file = useRef<HTMLInputElement>(null)
 
+  // Linking isn't open yet: the same thing by hand, in their own Canva.
+  if (!st.linked && st.checked && !st.ready && !st.error) {
+    const bring = (f?: File) => f && run('bring', async () => {
+      const url = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('Couldn’t read that file.')); r.readAsDataURL(f) })
+      const img = new Image()
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error('That isn’t a picture we can use. Try a PNG or JPG.')); img.src = url })
+      set({ image: await shrinkDataUrl(url), size: closestSize(img.width, img.height) })
+      toast.success('Your Canva picture is in')
+    })
+    return (
+      <div className="rounded-2xl bg-subtle px-4 py-3">
+        <input ref={file} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => { bring(e.target.files?.[0]); e.target.value = '' }} />
+        <div className="flex items-center gap-2"><CanvaMark size={22} /><span className="text-[13.5px] font-medium">Edit in your own Canva</span></div>
+        <p className="mt-1 text-[13px] text-muted">This saves the picture to your computer and opens Canva. Drop the picture in, change it, download it as a PNG, then bring it back.</p>
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => run('send', async () => { download(await renderDesign(d, c.brand, b), fileName(d.headline, 'png')); openCanva() })}><ExternalLink className="h-3.5 w-3.5" />Save and open Canva</Button>
+          <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => file.current?.click()}><Upload className="h-3.5 w-3.5" />Bring back from Canva</Button>
+        </div>
+      </div>
+    )
+  }
   if (!st.linked) {
     return (
       <div className="flex items-center gap-3 rounded-2xl bg-subtle px-4 py-3">
