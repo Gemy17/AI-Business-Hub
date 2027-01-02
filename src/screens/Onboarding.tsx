@@ -11,7 +11,7 @@ import { TitleBar } from '@/components/TitleBar'
 import { ToolIcon } from '@/components/ToolIcon'
 import { toast } from '@/components/ui/Toast'
 import { uid, useStore } from '@/lib/store'
-import { useCanva } from '@/lib/canva'
+import { refreshCanva, useCanva } from '@/lib/canva'
 import { JoinTeam } from './Team'
 import { joinTeam } from '@/lib/account'
 import { CanvaLinkCard } from '@/components/Canva'
@@ -78,6 +78,9 @@ export function Onboarding() {
   useState(() => { autoFilled.current = {} })
   // Made now, so Canva can be linked to this business before it's saved.
   const [bizId] = useState(uid)
+  // Only asked once the Hub can really link Canva.
+  const canvaReady = useCanva((c) => c.ready || c.linked)
+  useEffect(() => { refreshCanva(bizId) }, [bizId])
   const canvaLinked = useCanva((c) => c.business === bizId && c.linked)
   const [d, setD] = useState<Data>({ siteUrl: '', name: '', industry: '', about: '', abn: '', state: '', buildTypes: [], teamSize: '', helpWith: [], currentTools: [], interested: [] })
   const set = (p: Partial<Data>) => setD((x) => ({ ...x, ...p }))
@@ -98,7 +101,7 @@ export function Onboarding() {
     { key: 'team', q: 'How big is your team?', sub: 'Including yourself.', ok: !!d.teamSize },
     { key: 'help', q: 'What do you want the most help with?', sub: 'Pick all that apply.', ok: d.helpWith.length > 0 },
     { key: 'current', q: 'What do you use right now?', sub: 'So your tools can connect to it later.', ok: d.currentTools.length > 0 },
-    { key: 'canva', q: 'Link your Canva account?', sub: 'Optional. Your tools can then make and edit pictures in your own Canva. You can do this later in Settings.', ok: true, skip: canvaLinked ? undefined : 'Skip' },
+    ...(canvaReady ? [{ key: 'canva', q: 'Link your Canva account?', sub: 'Optional. Your tools can then make and edit pictures in your own Canva. You can do this later in Settings.', ok: true, skip: canvaLinked ? undefined : 'Skip' }] : []),
     { key: 'tools', q: 'Which tools should we tell you about first?', sub: 'We’ll let you know when each one is ready.', ok: true },
   ]
   const s = steps[step]!

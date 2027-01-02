@@ -22,6 +22,9 @@ export function useCanvaStatus() {
   return st
 }
 
+/** Canva in the person's own web browser, where they may already be signed in. */
+export const openCanva = () => { window.open('https://www.canva.com/', '_blank') }
+
 const USES = [
   'Marketing AI: send any picture to Canva to edit, or use one of your Canva designs in a post',
   'Visitor Pulse AI: use a Canva design as the logo on your pop-up',
@@ -44,6 +47,8 @@ export function CanvaLinkCard({ business, compact }: { business?: string; compac
   }
   const unlink = async () => { try { await unlinkCanva(biz); toast('Canva unlinked') } catch (e) { toast.error((e as Error).message) } }
   const linked = st.business === biz && st.linked
+  // The Hub isn't registered with Canva yet, so nobody can link. Their own Canva still works: download, then upload.
+  const byHand = st.checked && !st.ready && !linked && !st.error
 
   return (
     <div className={cn('rounded-2xl border border-line bg-surface', compact ? 'p-5' : 'p-5')}>
@@ -52,18 +57,27 @@ export function CanvaLinkCard({ business, compact }: { business?: string; compac
         <div className="min-w-0 flex-1">
           <p className="text-[15.5px] font-semibold tracking-tightish">Canva</p>
           <p className="text-[13.5px] text-muted">
-            {linked ? <span className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-good" />Linked{st.name ? ` as ${st.name}` : ''}</span> : 'Make and edit your pictures in your own Canva. A free account is fine.'}
+            {linked ? <span className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-good" />Linked{st.name ? ` as ${st.name}` : ''}</span> : byHand ? 'Design in your own Canva, then bring the picture into the Hub. A free account is fine.' : 'Make and edit your pictures in your own Canva. A free account is fine.'}
           </p>
         </div>
         {linked
           ? <Button variant="ghost" size="sm" onClick={unlink}><Unlink className="h-3.5 w-3.5" />Unlink</Button>
+          : byHand
+            ? <Button variant="accent" onClick={openCanva}><ExternalLink className="h-4 w-4" />Open Canva</Button>
           : st.busy
             ? <Button variant="secondary" onClick={cancelCanva}><Loader2 className="h-4 w-4 animate-spin" />Cancel</Button>
             : <Button variant="accent" onClick={link}><Link2 className="h-4 w-4" />Link Canva</Button>}
       </div>
       {st.busy && <p className="mt-3 rounded-xl bg-subtle px-3.5 py-2.5 text-[13px] text-muted">Finish signing in to Canva in your web browser, then come back here.</p>}
       {msg && <p className="mt-3 rounded-xl bg-subtle px-3.5 py-2.5 text-[13px] text-muted">{msg}</p>}
-      {!compact && (
+      {byHand && (
+        <ol className="mt-4 list-decimal space-y-1 border-t border-line pl-5 pt-4 text-[13px] text-muted">
+          <li>Open Canva, sign in to your own account and make your picture.</li>
+          <li>In Canva, press Share, then Download, and choose PNG.</li>
+          <li>In Marketing AI, open Posts, then Pictures, and press “Upload my own design”.</li>
+        </ol>
+      )}
+      {!compact && !byHand && (
         <ul className="mt-4 space-y-1.5 border-t border-line pt-4 text-[13px] text-muted">
           {USES.map((u) => <li key={u} className="flex gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />{u}</li>)}
           <li className="pt-1 text-[12.5px] text-faint">Only your business uses this link. It stays on this computer, locked with its own key. Teammates link their own Canva on their computers.</li>

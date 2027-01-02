@@ -66,7 +66,7 @@ function LinkedAccounts() {
   return (
     <Section title="Linked accounts" action={<span className="text-[12.5px] text-muted">Shared by all your tools</span>}>
       <div className="space-y-3 p-5">
-        <p className="text-[13.5px] text-muted">Link an account once here and every tool that can use it will.</p>
+        <p className="text-[13.5px] text-muted">Use your own accounts with the Hub’s tools.</p>
         <CanvaLinkCard />
       </div>
     </Section>
