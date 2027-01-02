@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion, useAnimationControls } from 'framer-motion'
 import { ArrowLeft } from 'lucide-react'
+import { RestartSignUp } from '@/components/RestartSignUp'
 import { TitleBar } from '@/components/TitleBar'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -15,6 +16,7 @@ function AuthLayout({ title, sub, children, footer }: { title: string; sub: stri
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="relative flex min-h-full flex-col">
       <TitleBar>
+        <RestartSignUp />
         <button onClick={() => nav('/welcome')} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-muted hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" /> Back</button>
       </TitleBar>
       <main className="flex flex-1 items-center justify-center px-6 pb-10 pt-[80px]">

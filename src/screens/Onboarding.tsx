@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Input, Textarea } from '@/components/ui/Input'
 import { OptionCard } from '@/components/ui/Controls'
 import { Logo, LogoMark } from '@/components/Logo'
+import { RestartSignUp } from '@/components/RestartSignUp'
 import { TitleBar } from '@/components/TitleBar'
 import { ToolIcon } from '@/components/ToolIcon'
 import { toast } from '@/components/ui/Toast'
@@ -142,7 +143,7 @@ export function Onboarding() {
 
   if (joining) return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative flex h-full flex-col">
-      <TitleBar />
+      <TitleBar><RestartSignUp /></TitleBar>
       <JoinTeam onBack={() => setJoining(false)} onJoin={joinTeam} />
     </motion.div>
   )
@@ -200,8 +201,8 @@ export function Onboarding() {
 
       {/* Question */}
       <section className="relative flex min-w-0 flex-1 flex-col">
-        <TitleBar logo={false} className="lg:hidden" />
-        <div className="drag hidden h-[60px] lg:block" />
+        <div className="drag h-[60px]" />
+        <TitleBar logo={false}><RestartSignUp /></TitleBar>
         <div className="h-[3px] w-full bg-line/60">
           <motion.div className="h-full bg-accent" animate={{ width: `${((step + 1) / steps.length) * 100}%` }} transition={{ type: 'spring', stiffness: 160, damping: 28 }} />
         </div>
